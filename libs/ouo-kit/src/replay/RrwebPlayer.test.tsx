@@ -45,7 +45,6 @@ const { made, FakeReplayer } = vi.hoisted(() => {
 });
 type FakeReplayer = InstanceType<typeof FakeReplayer>;
 vi.mock('@rrweb/replay', () => ({ Replayer: FakeReplayer }));
-vi.mock('@rrweb/replay/dist/style.css', () => ({}));
 
 beforeEach(() => {
   made.length = 0;

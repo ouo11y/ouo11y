@@ -19,7 +19,7 @@ const player = useRef<SeekHandle>(null);
 </div>
 ```
 
-Your bundler must handle the CSS import of `@rrweb/replay/dist/style.css` (webpack with `css-loader`, Vite as is). The players' own styles are added to the page by the kit.
+No CSS import: the kit adds the players' styles (rrweb's few Replayer rules among them) to the page itself.
 
 The player picks a stream (a picker when there are several), keeps the runs that start at a keyframe and stop at a gap (Muninn spec RDR-3), and chooses a renderer by `ouo.replay.format`:
 
@@ -46,7 +46,7 @@ css({ '--ouo-player-accent': theme.colors.primary.main, '--ouo-player-bg': theme
 
 ## The recorded page
 
-`rrweb/2` recordings are replayed in an iframe with sandbox="allow-same-origin" (no scripts) that takes no pointer events. On the way in (`loadRrweb`), every recorded form field becomes a read-only plain text field with autofill and password-manager opt-outs, so the viewer's browser never offers its own details over the replay, and the page's root-relative asset URLs (`src`, `href`, `srcset`, inline `url(/…)`) are pointed at the recorded site's origin from rrweb's meta event.
+`rrweb/2` recordings are replayed in an iframe with sandbox="allow-same-origin" (no scripts) that takes no pointer events. On the way in (`loadRrweb`), every recorded form field becomes a read-only plain text field with autofill and password-manager opt-outs, so the viewer's browser never offers its own details over the replay. Their ids and names stay, so the recorded page's CSS still applies.
 
 ## `ouo-video/1`
 
@@ -54,6 +54,6 @@ css({ '--ouo-player-accent': theme.colors.primary.main, '--ouo-player-bg': theme
 
 ## Exports
 
-Key the player by replay id (`<ReplayPlayer key={replayId} …/>`) when one instance shows several replays, so its state starts fresh. The pieces are exported too: `RrwebPlayer` (takes an `RrwebFeed`: `loadRrweb` fills one as chunks arrive, `RrwebFeed.of(events)` holds a whole recording), `loadRrweb`, `defuseInputs`, `absolutize`, `VideoPlayer`, `Controls`, `mmss`, `timelineOffset`, `playableRuns`, `primaryStream`, `parseNdjson`, `formatInfo`, `parseVideoChunk`, `videoTimeline`, `locateSegment`, `touchesAt`, and the manifest, mark, seek and video header types.
+Key the player by replay id (`<ReplayPlayer key={replayId} …/>`) when one instance shows several replays, so its state starts fresh. The pieces are exported too: `RrwebPlayer` (takes an `RrwebFeed`: `loadRrweb` fills one as chunks arrive, `RrwebFeed.of(events)` holds a whole recording), `loadRrweb` (with `LoadProgress`, `LoadRrwebOptions`), `defuseInputs`, `VideoPlayer`, `Controls` (with `SPEEDS`, `JUMP_MS`), `mmss`, `timelineOffset`, `playableRuns`, `primaryStream`, `parseNdjson`, `formatInfo`, `parseVideoChunk`, `videoTimeline`, `locateSegment`, `touchesAt`, and the manifest, mark, seek and video header types.
 
 Released with release-please as component `kit` (tag `kit-v<semver>`) and published by `release-npm.yml` ([releasing](../../docs/releasing.md)). `npm run build -w libs/ouo-kit` (tsup), `npm test -w libs/ouo-kit` (Vitest), `npm run typecheck -w libs/ouo-kit`. Licence Apache-2.0.

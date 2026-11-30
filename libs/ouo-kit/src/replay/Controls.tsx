@@ -77,15 +77,20 @@ function ExpandIcon() {
   );
 }
 
-// Keys go to the player unless the viewer is typing. On a focused button or tab only Space is
-// left alone (it presses the button); after a click on a player button the arrows still work.
+// Keys go to the player unless the viewer is typing or the focus is on something of the page
+// that uses the key itself: Space presses a focused link, button or other control, and arrows
+// move inside a focused tab list, menu, list box or slider (the player's own scrubber included,
+// which takes them the same way).
 const typing = (el: EventTarget | null, key: string) =>
   typeof HTMLElement !== 'undefined' &&
   el instanceof HTMLElement &&
   (el.isContentEditable ||
     /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
-    (key === ' ' && (el.tagName === 'BUTTON' || el.getAttribute('role') === 'tab')) ||
-    (/^Arrow/.test(key) && el.getAttribute('role') === 'tab'));
+    (key === ' ' && !!el.closest(PRESSABLE)) ||
+    (/^Arrow/.test(key) && !!el.closest(ARROWED)));
+
+const PRESSABLE = 'a[href],button,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option]';
+const ARROWED = '[role=tablist],[role=menu],[role=menubar],[role=listbox],[role=radiogroup],[role=tree],[role=grid],[role=slider]:not(.ouo-controls-track)';
 
 export interface ControlsProps {
   playing: boolean;
@@ -172,6 +177,9 @@ export function Controls(props: ControlsProps) {
         aria-valuetext={`${mmss(shown)} of ${mmss(total)}`}
         tabIndex={0}
         onPointerDown={(e) => {
+          if (e.button !== 0) {
+            return; // a right or middle click does not seek
+          }
           e.currentTarget.setPointerCapture?.(e.pointerId);
           const ms = at(e.clientX);
           setDrag(ms);
@@ -188,6 +196,13 @@ export function Controls(props: ControlsProps) {
         onPointerUp={(e) => {
           if (drag !== undefined) {
             onSeek(at(e.clientX), true);
+            setDrag(undefined);
+          }
+        }}
+        onPointerCancel={() => {
+          // The browser took the pointer (a touch scroll, a system gesture): the drag ends where it is.
+          if (drag !== undefined) {
+            onSeek(drag, true);
             setDrag(undefined);
           }
         }}

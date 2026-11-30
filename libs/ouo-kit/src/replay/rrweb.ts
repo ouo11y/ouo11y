@@ -4,8 +4,7 @@ import { playableRuns } from './assemble';
 // An `rrweb/2` stream read piece by piece: every playable run, a few chunks at a time, handed to
 // the player in order as they arrive. The player starts on the first full snapshot instead of
 // waiting for the last chunk (a 12-chunk session used to wait for all 12 before the first frame).
-// On the way, the recorded forms are defused and the page's relative asset URLs are pointed at
-// the recorded site.
+// On the way, the recorded forms are defused.
 
 /** One rrweb event: `type` 2 is a full snapshot, 3 incremental, 4 meta, 5 custom. */
 export interface RrwebEvent {
@@ -24,8 +23,9 @@ export interface LoadProgress {
 /** The chunks read at once. Over HTTP/2 the browser's 6-per-host limit is gone. */
 const PARALLEL = 8;
 
-/** A recording's events as they arrive, in order. The player listens for more. */
+/** A recording's events as they arrive, kept sorted by time. The player listens for more. */
 export class RrwebFeed {
+  /** Sorted by timestamp. */
   events: RrwebEvent[] = [];
   /** Every chunk is in (or failed). */
   done = false;
@@ -47,9 +47,17 @@ export class RrwebFeed {
     };
   }
 
+  /** Adds a batch; an event earlier than the newest held is inserted at its place. */
   push(batch: RrwebEvent[]) {
-    this.events.push(...batch);
-    this.fns.forEach((f) => f(batch));
+    const sorted = [...batch].sort((a, b) => a.timestamp - b.timestamp);
+    for (const e of sorted) {
+      let i = this.events.length;
+      while (i > 0 && this.events[i - 1].timestamp > e.timestamp) {
+        i--;
+      }
+      this.events.splice(i, 0, e);
+    }
+    this.fns.forEach((f) => f(sorted));
   }
 
   finish() {
@@ -91,7 +99,7 @@ export interface LoadRrwebOptions {
   onProgress?: (p: LoadProgress) => void;
   /** Receives the events; a new one when not given. */
   feed?: RrwebFeed;
-  /** False once the caller no longer wants the events (an unmounted player): the read stops. */
+  /** False once the caller no longer wants the events (an unmounted player): the read stops and the feed is left as it is. */
   isLive?: () => boolean;
 }
 
@@ -112,10 +120,8 @@ export async function loadRrweb(
   const progress: LoadProgress = { done: 0, total: jobs.length, bytes: 0 };
   onProgress?.({ ...progress });
   const readers = runs.map(() => new LineReader());
-  const late: RrwebEvent[] = [];
-  let origin = ''; // the recorded page's own address, from rrweb's meta events
   let emitted = 0;
-  let newest = -Infinity;
+  let failed = false;
 
   // Hands the chunks that are in, in order, to the feed.
   const emit = () => {
@@ -124,27 +130,9 @@ export async function loadRrweb(
       const j = jobs[emitted++];
       const events = readers[j.run].read(bodies.get(j.seq)!, j.last);
       bodies.delete(j.seq);
-      events.sort((a, b) => a.timestamp - b.timestamp);
       for (const e of events) {
-        if (e.type === 4) {
-          const href = (e.data as { href?: string } | undefined)?.href;
-          try {
-            origin = href ? new URL(href).origin : origin;
-          } catch {
-            // keep the previous origin
-          }
-        }
         defuseInputs(e);
-        if (origin) {
-          absolutize(e, origin);
-        }
-        // Chunks overlap by a few events at most: one that goes back in time waits for the end.
-        if (e.timestamp >= newest) {
-          newest = e.timestamp;
-          batch.push(e);
-        } else {
-          late.push(e);
-        }
+        batch.push(e);
       }
     }
     if (batch.length && isLive()) {
@@ -154,9 +142,15 @@ export async function loadRrweb(
 
   let next = 0;
   const worker = async () => {
-    while (next < jobs.length && isLive()) {
+    while (next < jobs.length && isLive() && !failed) {
       const j = jobs[next++];
-      const body = await fetchChunk(stream.stream_id, j.seq);
+      let body: ArrayBuffer;
+      try {
+        body = await fetchChunk(stream.stream_id, j.seq);
+      } catch (e) {
+        failed = true; // the chunks after it cannot be fed past the gap: stop reading
+        throw e;
+      }
       bodies.set(j.seq, body);
       progress.done++;
       progress.bytes += body.byteLength;
@@ -166,13 +160,13 @@ export async function loadRrweb(
   };
   try {
     await Promise.all(Array.from({ length: Math.min(PARALLEL, jobs.length) }, worker));
-    if (late.length && isLive()) {
-      feed.push(late.sort((a, b) => a.timestamp - b.timestamp));
-    }
   } finally {
-    feed.finish();
+    // A read the caller let go of (an unmounted player) leaves the feed alone.
+    if (isLive()) {
+      feed.finish();
+    }
   }
-  return [...feed.events].sort((a, b) => a.timestamp - b.timestamp);
+  return feed.events;
 }
 
 // The rrweb-snapshot serialized node and the event shapes this file touches.
@@ -206,16 +200,11 @@ function defuseNode(n: SNode | undefined) {
     if (tag === 'input' && /^(password|email|tel|search|number|url)$/i.test(String(a.type || ''))) {
       a.type = 'text';
     }
-    // Chrome ignores autocomplete=off for addresses and guesses from ids, names and types,
-    // but it never fills a read-only field.
+    // Chrome ignores autocomplete=off for addresses and guesses from names and types, but it
+    // never fills a read-only field; ids and names stay, so the recorded page's CSS still applies.
     if (tag !== 'form') {
       a.readonly = '';
       a.tabindex = '-1';
-    }
-    for (const k of ['id', 'name', 'for']) {
-      if (typeof a[k] === 'string' && a[k]) {
-        a[k] = `rr-${a[k] as string}`;
-      }
     }
     delete a.inputmode;
     a.autocomplete = 'off';
@@ -243,60 +232,5 @@ export function defuseInputs(e: RrwebEvent) {
         x.attributes.type = 'text';
       }
     });
-  }
-}
-
-const URL_ATTRS = ['src', 'href', 'poster', 'data-src'];
-
-const abs = (v: string, origin: string) => (v.startsWith('/') && !v.startsWith('//') ? origin + v : v);
-
-function absAttrs(a: Record<string, unknown> | undefined, origin: string) {
-  if (!a) {
-    return;
-  }
-  for (const k of URL_ATTRS) {
-    if (typeof a[k] === 'string') {
-      a[k] = abs(a[k] as string, origin);
-    }
-  }
-  for (const k of ['srcset', 'imagesrcset']) {
-    if (typeof a[k] !== 'string') {
-      continue;
-    }
-    a[k] = (a[k] as string)
-      .split(',')
-      .map((part) => {
-        const [u, ...rest] = part.trim().split(/\s+/);
-        return [abs(u, origin), ...rest].join(' ');
-      })
-      .join(', ');
-  }
-  if (typeof a.style === 'string') {
-    a.style = (a.style as string).replace(/url\((['"]?)(\/[^/'")][^'")]*)\1\)/g, (_m, q: string, u: string) => `url(${q}${origin}${u}${q})`);
-  }
-}
-
-function absNode(n: SNode | undefined, origin: string) {
-  if (!n) {
-    return;
-  }
-  absAttrs(n.attributes, origin);
-  n.childNodes?.forEach((c) => absNode(c, origin));
-}
-
-/**
- * Points the recorded page's root-relative asset URLs (`/logo.png`, srcset, inline `url(/…)`) at
- * the recorded site, in place: replayed in the host page they would resolve against the host.
- */
-export function absolutize(e: RrwebEvent, origin: string) {
-  const d = e.data as Touched;
-  if (!d) {
-    return;
-  }
-  if (e.type === 2) {
-    absNode(d.node, origin);
-  } else if (e.type === 3 && d.source === 0) {
-    d.adds?.forEach((x) => absNode(x.node, origin));
-    d.attributes?.forEach((x) => absAttrs(x.attributes, origin));
   }
 }

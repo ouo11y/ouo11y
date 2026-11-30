@@ -85,6 +85,31 @@ describe('ReplayPlayer', () => {
     expect(seeks).toEqual([42]);
   });
 
+  it('reads a stream once when the parent passes an equal manifest again, and once more under StrictMode', async () => {
+    const f = fetcher();
+    const onEvents = vi.fn();
+    const { rerender } = render(<ReplayPlayer manifest={manifest} fetchChunk={f} onEvents={onEvents} />);
+    await screen.findByTestId('rrweb');
+    await act(async () => rerender(<ReplayPlayer manifest={structuredClone(manifest)} fetchChunk={f} onEvents={onEvents} />));
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('rrweb').textContent).toBe('2 events');
+    expect(onEvents.mock.calls.map((c) => c[0].length)).toEqual([1, 2, 2]);
+    cleanup();
+
+    // StrictMode mounts, unmounts and mounts again: the first read is let go of, and its late
+    // finish must not end the second read's feed.
+    const g = fetcher();
+    const strictEvents = vi.fn();
+    render(
+      <React.StrictMode>
+        <ReplayPlayer manifest={manifest} fetchChunk={g} onEvents={strictEvents} />
+      </React.StrictMode>,
+    );
+    expect((await screen.findByTestId('rrweb')).textContent).toBe('2 events');
+    expect(strictEvents.mock.calls.map((c) => c[0].length)).not.toContain(0);
+    expect(strictEvents.mock.lastCall?.[0]).toHaveLength(2);
+  });
+
   it('says why the recording failed when the first chunk cannot be fetched', async () => {
     render(<ReplayPlayer manifest={manifest} fetchChunk={async () => Promise.reject(new Error('HTTP 403'))} />);
     expect((await screen.findByRole('alert')).textContent).toMatch(/HTTP 403/);

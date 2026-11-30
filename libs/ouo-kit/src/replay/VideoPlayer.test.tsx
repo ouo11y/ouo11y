@@ -231,6 +231,8 @@ describe('VideoPlayer', () => {
     const marks = [
       { time: 12_000, kind: 'tap' as const },
       { time: 16_000, kind: 'error' as const },
+      { time: 5_000, kind: 'page' as const }, // before the recording: left off
+      { time: 99_000, kind: 'page' as const }, // after it: left off
     ];
     render(<VideoPlayer ref={ref} chunks={[chunk(0), chunk(1)]} fetchChunk={async (seq) => body(seq)} onTime={onTime} marks={marks} />);
     await loaded(0);

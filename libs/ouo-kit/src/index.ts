@@ -16,7 +16,6 @@ export {
 } from './replay/Controls';
 export {
   RrwebFeed,
-  absolutize,
   defuseInputs,
   loadRrweb,
   type LoadProgress,

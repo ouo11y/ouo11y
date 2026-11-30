@@ -50,6 +50,37 @@ describe('Controls', () => {
     fireEvent.keyDown(input, { key: 'l' });
     expect(props.onSeek).toHaveBeenCalledTimes(2);
     input.remove();
+    // Space on a focused link stays the link's; arrows in a list box stay the list box's; a
+    // role on a page-wide ancestor takes nothing away.
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '#x';
+    fireEvent.keyDown(link, { key: ' ' });
+    const list = document.body.appendChild(document.createElement('div'));
+    list.setAttribute('role', 'listbox');
+    const option = list.appendChild(document.createElement('div'));
+    fireEvent.keyDown(option, { key: 'ArrowRight' });
+    expect(props.onPlay).toHaveBeenCalledTimes(1);
+    expect(props.onSeek).toHaveBeenCalledTimes(2);
+    const main = document.body.appendChild(document.createElement('div'));
+    main.setAttribute('role', 'main');
+    const inner = main.appendChild(document.createElement('div'));
+    fireEvent.keyDown(inner, { key: ' ' });
+    expect(props.onPlay).toHaveBeenCalledTimes(2);
+    [link, list, main].forEach((el) => el.remove());
+  });
+
+  it('ends a drag the browser cancels and ignores a right click', () => {
+    const { props, track } = setup();
+    fireEvent.pointerDown(track, { clientX: 70, pointerId: 1, button: 2 });
+    expect(props.onSeek).not.toHaveBeenCalled();
+    fireEvent.pointerDown(track, { clientX: 30, pointerId: 1 });
+    fireEvent.pointerCancel(track, { pointerId: 1 });
+    expect(vi.mocked(props.onSeek).mock.calls).toEqual([
+      [30_000, false],
+      [30_000, true],
+    ]);
+    fireEvent.pointerMove(track, { clientX: 60, pointerId: 1 });
+    expect(props.onSeek).toHaveBeenCalledTimes(2);
   });
 
   it('shows the time, the picked speed and the optional buttons', () => {

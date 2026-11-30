@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 // The players' look, as one stylesheet the kit adds to the page once: no CSS import for the
-// caller's bundler and no theme library. Every colour is a custom property with a fallback taken
+// caller's bundler and no theme library (rrweb's Replayer's own few rules are in it too). Every colour is a custom property with a fallback taken
 // from the text colour around the player, so it reads in a light and a dark page as it is; a host
 // sets the properties to match its own theme (a Grafana plugin from its theme, for example):
 //
@@ -29,6 +29,15 @@ export const CSS = `
 .ouo-player-mount{transform-origin:0 0;position:absolute;left:0;top:0}
 .ouo-player-mount .replayer-wrapper{position:absolute;left:0;top:0;transform:none;margin:0}
 .ouo-player-mount .replayer-wrapper iframe{pointer-events:none;border:0;background:#fff}
+.ouo-player-mount .replayer-mouse{position:absolute;width:20px;height:20px;transition:left .05s linear,top .05s linear;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 2l13 7-6 1.5L7.5 17z' fill='%23fff' stroke='%23000' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E");border-color:transparent}
+.ouo-player-mount .replayer-mouse::after{content:'';display:inline-block;width:20px;height:20px;border-radius:50%;background:${accent};transform:translate(-50%,-50%);opacity:.3}
+.ouo-player-mount .replayer-mouse.active::after{animation:ouo-click .2s ease-in-out 1}
+.ouo-player-mount .replayer-mouse.touch-device{background-image:none;width:70px;height:70px;margin:-37px 0 0 -37px;border:4px solid transparent;border-radius:50%;transition:left 0s linear,top 0s linear,border-color .2s ease-in-out}
+.ouo-player-mount .replayer-mouse.touch-device.touch-active{border-color:${accent};transition:left .25s linear,top .25s linear,border-color .2s ease-in-out}
+.ouo-player-mount .replayer-mouse.touch-device::after{opacity:0}
+.ouo-player-mount .replayer-mouse.touch-device.active::after{animation:ouo-click .2s ease-in-out 1}
+.ouo-player-mount .replayer-mouse-tail{position:absolute;pointer-events:none}
+@keyframes ouo-click{0%{opacity:.3;width:20px;height:20px}50%{opacity:.5;width:10px;height:10px}}
 .ouo-player-note{color:${muted};font-size:12px;padding:2px 8px}
 .ouo-player-error{color:${error};padding:4px 8px}
 .ouo-player-empty{color:${muted};padding:24px;text-align:center}

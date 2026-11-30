@@ -1,6 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Replayer } from '@rrweb/replay';
-import '@rrweb/replay/dist/style.css';
 import { Controls, type OnTime, type ReplayMark, type SeekHandle } from './Controls';
 import type { RrwebFeed } from './rrweb';
 import { fitScale, useBox, useKitStyles } from './styles';
@@ -46,7 +45,7 @@ export const RrwebPlayer = forwardRef<SeekHandle, RrwebPlayerProps>(function Rrw
   const [total, setTotal] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [skip, setSkip] = useState(true);
-  const [, setCount] = useState(feed.events.length);
+  const [, setTick] = useState(0);
   const wasPlaying = useRef<boolean | undefined>(undefined);
   const start = feed.events[0]?.timestamp ?? 0;
   const ready = feed.ready;
@@ -59,8 +58,9 @@ export const RrwebPlayer = forwardRef<SeekHandle, RrwebPlayerProps>(function Rrw
   const reportRef = useRef(report);
   reportRef.current = report;
 
-  // Re-render as the feed grows: it decides when the Replayer can start and when loading ends.
-  useEffect(() => feed.on(() => setCount(feed.events.length)), [feed]);
+  // Re-render as the feed grows and when it is done: it decides when the Replayer can start and
+  // when loading ends.
+  useEffect(() => feed.on(() => setTick((t) => t + 1)), [feed]);
 
   // One Replayer per feed, started once the feed is playable; later events are added to it.
   useEffect(() => {
@@ -93,6 +93,8 @@ export const RrwebPlayer = forwardRef<SeekHandle, RrwebPlayerProps>(function Rrw
       const x = d as { width: number; height: number };
       setPage({ w: x.width, h: x.height });
     });
+    // At the end of what is loaded rrweb stops; it does not go on by itself when more arrives
+    // (Play goes on from there).
     r.on('finish', () => setPlaying(false));
     setTotal(r.getMetaData().totalTime);
     r.pause(0);
@@ -187,7 +189,7 @@ export const RrwebPlayer = forwardRef<SeekHandle, RrwebPlayerProps>(function Rrw
         buffered={loading ? total : undefined}
         speed={speed}
         marks={(marks ?? []).map((m) => ({ at: m.time - start, kind: m.kind })).filter((m) => m.at >= 0 && m.at <= length)}
-        onPlay={(p) => go(p && offset >= total ? 0 : offset, p)}
+        onPlay={(p) => go(p && !loading && offset >= total ? 0 : offset, p)}
         onSeek={(ms, final) => {
           if (!final) {
             if (wasPlaying.current === undefined) {

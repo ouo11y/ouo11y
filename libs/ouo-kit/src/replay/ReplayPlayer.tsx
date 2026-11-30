@@ -117,33 +117,47 @@ const RrwebStream = forwardRef<
     onEvents?: (events: RrwebEvent[]) => void;
   }
 >(function RrwebStream({ stream, fetchChunk, onTime, marks, onEvents }, ref) {
-  const [feed] = useState(() => new RrwebFeed());
+  // One feed per load, read once per stream: a new manifest object for the same stream (a parent
+  // that refetches it) does not read it again, and a StrictMode remount starts a fresh feed
+  // instead of feeding the same events twice. A recording that grew since is read again when the
+  // player is keyed anew (by replay id) or the stream changes.
+  const [feed, setFeed] = useState<RrwebFeed>();
   const [ready, setReady] = useState(false);
+  const [done, setDone] = useState(false);
   const [progress, setProgress] = useState<LoadProgress>();
   const [error, setError] = useState<string>();
   const onEventsRef = useRef(onEvents);
   onEventsRef.current = onEvents;
   const fetchRef = useRef(fetchChunk);
   fetchRef.current = fetchChunk;
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
   // The recording's end from the manifest: the scrubber's length before the last chunk is in.
   const expectedEnd = useMemo(() => Math.max(0, ...(stream.chunks ?? []).map((c) => c.end_time ?? 0)) || undefined, [stream]);
 
   useEffect(() => {
     let live = true;
-    const off = feed.on(() => {
+    const f = new RrwebFeed();
+    setFeed(f);
+    setReady(false);
+    setDone(false);
+    setProgress(undefined);
+    setError(undefined);
+    const off = f.on(() => {
       if (live) {
-        setReady(feed.ready);
-        onEventsRef.current?.([...feed.events].sort((a, b) => a.timestamp - b.timestamp));
+        setReady(f.ready);
+        setDone(f.done);
+        onEventsRef.current?.(f.events.slice()); // a new array, so a setState consumer re-renders
       }
     });
-    loadRrweb(stream, (id, seq) => fetchRef.current(id, seq), { feed, onProgress: (p) => live && setProgress(p), isLive: () => live }).catch(
+    loadRrweb(streamRef.current, (id, seq) => fetchRef.current(id, seq), { feed: f, onProgress: (p) => live && setProgress(p), isLive: () => live }).catch(
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
       off();
     };
-  }, [stream, feed]);
+  }, [stream.stream_id]);
 
   if (error && !ready) {
     return (
@@ -152,8 +166,8 @@ const RrwebStream = forwardRef<
       </div>
     );
   }
-  if (!ready) {
-    if (feed.done) {
+  if (!ready || !feed) {
+    if (done) {
       return <div className="ouo-player-empty">The recording has nothing to show yet.</div>;
     }
     const pct = progress?.total ? Math.round((100 * progress.done) / progress.total) : 0;

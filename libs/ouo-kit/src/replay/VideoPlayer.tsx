@@ -357,7 +357,10 @@ export const VideoPlayer = forwardRef<SeekHandle, VideoPlayerProps>(function Vid
         offset={offset}
         total={total}
         speed={speed}
-        marks={(marks ?? []).map((m) => ({ at: timelineOffset(segments, m.time), kind: m.kind }))}
+        marks={(marks ?? [])
+          // Like the rrweb player: a mark outside the recording is left off.
+          .filter((m) => segments.length > 0 && m.time >= segments[0].chunk.start_time && m.time <= segments[segments.length - 1].chunk.start_time + segments[segments.length - 1].duration)
+          .map((m) => ({ at: timelineOffset(segments, m.time), kind: m.kind }))}
         onPlay={play}
         onSeek={(ms) => seek(ms)}
         onSpeed={setSpeed}
