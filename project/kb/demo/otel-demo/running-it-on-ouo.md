@@ -17,7 +17,7 @@ What running the OpenTelemetry Demo 3.1.0 on an ouo env (`ouo-env up <env> --mun
 
 ## Baggage: whose `session.id`
 
-Both upstream clients put the shop's anonymous user id into `baggage: session.id` through the OTel API. With ouo, `session.id` is the RUM session, sent by the SDK (`propagation.sessionBaggage`). The web patch keeps only `enduser.id` in the app's baggage; the RN patch drops the proxy (it needed the OTel API, which the app no longer has). The SDKs get the shop's user id through `setUser`.
+Both upstream clients put the shop's anonymous user id into `baggage: session.id` through the OTel API (a Proxy around the API gateway). With ouo, `session.id` is the RUM session, sent by the SDK (`propagation.sessionBaggage`). The SDKs' propagators inject only `traceparent` and `baggage: session.id`; they do not forward baggage the app puts in the OTel context (`RumPropagator` in `sdk/browser/src/pipeline/otel.ts`). So both patches drop the Proxy, and the shop's user id reaches the SDK through `setUser`. Same-origin requests get `traceparent` without `propagation.urls`; listing `/.*/` there would also send the session id to every cross-origin host.
 
 ## What works, checked
 

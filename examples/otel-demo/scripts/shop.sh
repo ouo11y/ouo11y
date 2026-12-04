@@ -2,13 +2,14 @@
 # Run the OpenTelemetry Demo 3.1.0 ("Astronomy Shop") on an ouo env.
 #
 #   scripts/shop.sh up   [--env <ouo env>]   fetch 3.1.0, apply our patches, build, start
-#   scripts/shop.sh down                     stop the shop (its volumes are kept)
+#   scripts/shop.sh down                     stop the shop (its volumes are kept; no --env needed)
 #   scripts/shop.sh ps | logs [service]      compose status / logs
 #   scripts/shop.sh flag <name> <variant>    flip a flagd feature flag (e.g. paymentFailure 50%)
 #
-# The ouo side runs first: deploy/envs/ouo-env up <env> --muninn. The shop reads that env's
-# published OTLP port from `ouo-env env <env>`. Shop UI: http://localhost:8080, Locust at
-# http://localhost:8080/loadgen/, flags at http://localhost:8080/feature/.
+# The ouo side runs first: deploy/envs/ouo-env up <env> --muninn (<env> defaults to the branch
+# slug). `up` joins that env's network and exports to its collector container.
+# Shop UI: http://localhost:8080, Locust at http://localhost:8080/loadgen/, flags at
+# http://localhost:8080/feature/.
 set -euo pipefail
 
 TAG=3.1.0
@@ -41,26 +42,28 @@ fetch() {
   done
 }
 
-ouo_port() {
-  # OUO_OTLP_PORT from the env's published ingest port (ouo-env ls INGEST column).
-  "$REPO/deploy/envs/ouo-env" ls 2>/dev/null | awk -v e="$ENV_NAME" '$1==e {print $NF}' | tr -d ':'
+ouo_env() {
+  # The ouo env's compose project names its network and its collector container.
+  local vars; vars="$("$REPO/deploy/envs/ouo-env" env "$ENV_NAME")" || { echo "start it first: deploy/envs/ouo-env up $ENV_NAME --muninn" >&2; exit 1; }
+  eval "$vars"
+  export OUO_NETWORK="${OUO_COMPOSE_PROJECT}_default" OUO_COLLECTOR="${OUO_COMPOSE_PROJECT}-otel-collector-1"
 }
 
 compose() {
-  OUO_OTLP_PORT="$(ouo_port)"
-  [[ -n "$OUO_OTLP_PORT" ]] || { echo "ouo env '$ENV_NAME' not found: deploy/envs/ouo-env up $ENV_NAME --muninn" >&2; exit 1; }
-  export OUO_NETWORK="ouo-$ENV_NAME"_default OUO_COLLECTOR="ouo-$ENV_NAME-otel-collector-1"
-  export OUO_OTLP_PORT OUO_SHOP_DIR="$HERE/shop" OUO_UPSTREAM_DIR="$UP" DEMO_VERSION="$TAG" IMAGE_VERSION="$TAG"
+  # down, ps and logs do not need the ouo env: the override only needs its names to parse.
+  : "${OUO_NETWORK:=unused}" "${OUO_COLLECTOR:=unused}"
+  export OUO_NETWORK OUO_COLLECTOR OUO_SHOP_DIR="$HERE/shop" OUO_UPSTREAM_DIR="$UP" DEMO_VERSION="$TAG" IMAGE_VERSION="$TAG"
   docker compose -p "$PROJECT" --project-directory "$UP" --env-file "$UP/.env" \
     -f "$UP/compose.yaml" -f "$HERE/shop/compose.ouo.yaml" "$@"
 }
 
 case "$cmd" in
   up)
+    ouo_env
     fetch
     docker build -q -t "ouo-otel-demo:$TAG-frontend" -f "$UP/src/frontend/Dockerfile" "$UP" >/dev/null
     compose up -d --no-build --pull missing
-    echo "shop on ouo env $ENV_NAME (OTLP :$(ouo_port)):"
+    echo "shop on ouo env $ENV_NAME:"
     echo "  shop     http://localhost:8080"
     echo "  locust   http://localhost:8080/loadgen/"
     echo "  flags    http://localhost:8080/feature/"
@@ -84,5 +87,5 @@ json.dump(d, open(path, "w"), indent=2)
 print(f"{name} -> {variant}")
 PY
     ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

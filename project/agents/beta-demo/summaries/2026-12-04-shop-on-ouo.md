@@ -5,11 +5,11 @@ The founder's brief for this round: run the OpenTelemetry Demo, put its web fron
 ## Done
 
 - `examples/otel-demo/`: `scripts/shop.sh` fetches OTel Demo 3.1.0 (pinned commit) into a git-ignored `upstream/`, applies `patches/*.patch` (only the ones not yet in the tree), builds the patched frontend image and starts the core `compose.yaml` with `shop/compose.ouo.yaml`. The shop's collector exports to the env's ouo-collector, and Envoy routes `/ouo/` to ouo-collector (first-party ingest). The demo's own observability stack is not started.
-- `patches/frontend.patch`: `@ouo11y/browser` 0.4.1 (`init` with replay, session baggage, `setUser`, `trackNavigation` with the Next.js route template, `recordException` on failed API calls); the Envoy route.
+- `patches/frontend.patch`: `@ouo11y/browser` 0.4.1 (`init` with replay, session baggage, `setUser` (the API gateway's baggage Proxy removed), `trackNavigation` with the Next.js route template, `recordException` on failed API calls); the Envoy route.
 - `patches/react-native-app.patch`: `@ouo11y/react-native` 0.4.0 (`initRUM`, `pixel/video` replay, `RUMProvider`, expo-router navigation, `captureError`); the OTel web packages removed; Expo 57.0.26 and the UIScene config plugin for iOS 27.
 - `patches/load-generator.patch`: a Playwright `browse_and_checkout` task.
 - `scripts/mobile.sh`: Release build of the app in the iOS Simulator.
-- `scripts/loadtest.py`: staged Locust load with flag flips, samples ouo-collector's own metrics from Mimir and container stats, counts what arrived in Loki, writes `project/agents/beta-demo/reports/loadtest.{html,json}`.
+- `scripts/loadtest.py`: staged Locust load with flag flips, samples ouo-collector's own metrics from Mimir and container stats, counts what arrived in Loki, writes `loadtest.{html,json}` (default `examples/otel-demo/reports/`, git-ignored; this run used `--out project/agents/beta-demo/reports`).
 - kb: [running-it-on-ouo.md](../../../kb/demo/otel-demo/running-it-on-ouo.md), [load-test-2026-12-04.md](../../../kb/demo/otel-demo/load-test-2026-12-04.md).
 
 ## Verified, and how

@@ -34,21 +34,50 @@ index 7fbe8ac..b4ca110 100644
        type: STRICT_DNS
        lb_policy: ROUND_ROBIN
 diff --git a/src/frontend/gateways/Api.gateway.ts b/src/frontend/gateways/Api.gateway.ts
-index 5cb8ee8..071c2a6 100644
+index 5cb8ee8..208ba32 100644
 --- a/src/frontend/gateways/Api.gateway.ts
 +++ b/src/frontend/gateways/Api.gateway.ts
-@@ -107,9 +107,8 @@ const ApiGateway = new Proxy(Apis(), {
-     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-     return function (...args: any[]) {
-       const baggage = propagation.getActiveBaggage() || propagation.createBaggage();
+@@ -4,9 +4,7 @@
+ import { Ad, Address, Cart, CartItem, Money, PlaceOrderRequest, Product } from '../protos/demo';
+ import { IProductCart, IProductCartItem, IProductCheckout } from '../types/Cart';
+ import request from '../utils/Request';
+-import { AttributeNames } from '../utils/enums/AttributeNames';
+ import SessionGateway from './Session.gateway';
+-import { context, propagation } from "@opentelemetry/api";
+ 
+ const { userId } = SessionGateway.getSession();
+ 
+@@ -93,29 +91,6 @@ const Apis = () => ({
+   },
+ });
+ 
+-/**
+- * Extends all the API calls to set baggage automatically.
+- */
+-const ApiGateway = new Proxy(Apis(), {
+-  get(target, prop, receiver) {
+-    const originalFunction = Reflect.get(target, prop, receiver);
+-
+-    if (typeof originalFunction !== 'function') {
+-      return originalFunction;
+-    }
+-
+-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+-    return function (...args: any[]) {
+-      const baggage = propagation.getActiveBaggage() || propagation.createBaggage();
 -      const newBaggage = baggage
 -        .setEntry(AttributeNames.SESSION_ID, { value: userId })
 -        .setEntry(AttributeNames.ENDUSER_ID, { value: userId });
-+      // ouo: session.id in baggage is the RUM session's, sent by @ouo11y/browser.
-+      const newBaggage = baggage.setEntry(AttributeNames.ENDUSER_ID, { value: userId });
-       const newContext = propagation.setBaggage(context.active(), newBaggage);
-       return context.with(newContext, () => {
-         return Reflect.apply(originalFunction, undefined, args);
+-      const newContext = propagation.setBaggage(context.active(), newBaggage);
+-      return context.with(newContext, () => {
+-        return Reflect.apply(originalFunction, undefined, args);
+-      });
+-    };
+-  },
+-});
++const ApiGateway = Apis();
+ 
+ export default ApiGateway;
 diff --git a/src/frontend/package-lock.json b/src/frontend/package-lock.json
 index 0941459..cd83377 100644
 --- a/src/frontend/package-lock.json
@@ -330,7 +359,7 @@ index e4a2c65..42f0d29 100644
  
    return data as T;
 diff --git a/src/frontend/utils/telemetry/FrontendTracer.ts b/src/frontend/utils/telemetry/FrontendTracer.ts
-index f5f0baa..776a09d 100644
+index f5f0baa..f4d1877 100644
 --- a/src/frontend/utils/telemetry/FrontendTracer.ts
 +++ b/src/frontend/utils/telemetry/FrontendTracer.ts
 @@ -1,72 +1,37 @@
@@ -420,8 +449,8 @@ index f5f0baa..776a09d 100644
 +    serviceName: NEXT_PUBLIC_OTEL_SERVICE_NAME || 'frontend-web',
 +    serviceVersion: '3.1.0',
 +    environment: 'demo',
-+    replay: { sessionRate: Number.isFinite(replayRate) ? replayRate : 1, bufferRate: 1 },
-+    propagation: { urls: [/.*/], sessionBaggage: true },
++    replay: { sessionRate: Number.isFinite(replayRate) ? replayRate : 1 },
++    propagation: { sessionBaggage: true },
    });
 +  setGlobalAttributes({ 'demo.synthetic_request': IS_SYNTHETIC_REQUEST === 'true' });
 +  // The shop's own anonymous user id (localStorage), so funnels and health count users.

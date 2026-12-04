@@ -131,7 +131,7 @@ def prom(mimir: str, q: str) -> float | None:
         return None
 
 
-def loki_count(loki: str, logql: str, start_ns: int, end_ns: int) -> float | None:
+def loki_count(loki: str, logql: str, end_ns: int) -> float | None:
     url = f"{loki}/loki/api/v1/query?" + urllib.parse.urlencode({"query": logql, "time": end_ns})
     try:
         d = json.loads(http("GET", url, timeout=60))
@@ -249,6 +249,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env", default=None)
     ap.add_argument("--stages", default=DEFAULT_STAGES)
+    ap.add_argument("--project", default="demo", help="ouo project id the shop sends as (OUO_PROJECT_ID)")
     ap.add_argument("--out", default=os.path.join(HERE, "..", "reports"))
     ap.add_argument("--sample", type=int, default=30, help="seconds between samples")
     a = ap.parse_args()
@@ -273,9 +274,9 @@ def main() -> int:
     rng = f"{int(time.time() - t0) + 60}s"
     end_ns = time.time_ns()
     def count(event: str) -> float | None:
-        q = (f'sum(count_over_time({{ouo_project_id="demo", service_name=~"frontend-web|react-native-app", '
+        q = (f'sum(count_over_time({{ouo_project_id="{a.project}", service_name=~"frontend-web|react-native-app", '
              f'event_name="{event}"}} [{rng}]))')
-        return loki_count(loki, q, 0, end_ns)
+        return loki_count(loki, q, end_ns)
 
     result["totals"] = {
         "sessions started": count("session.start"),

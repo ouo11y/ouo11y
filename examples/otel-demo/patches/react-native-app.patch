@@ -3958,7 +3958,7 @@ index 0000000..f2f4a38
 +  return withSceneAwareAppDelegate(withSceneDelegateFile(withSceneManifest(config)));
 +};
 diff --git a/src/react-native-app/utils/Request.ts b/src/react-native-app/utils/Request.ts
-index 77fadc8..a147d0d 100644
+index 77fadc8..178446c 100644
 --- a/src/react-native-app/utils/Request.ts
 +++ b/src/react-native-app/utils/Request.ts
 @@ -4,6 +4,7 @@
@@ -3969,13 +3969,14 @@ index 77fadc8..a147d0d 100644
  
  interface IRequestParams {
    url: string;
-@@ -33,6 +34,14 @@ const request = async <T>({
+@@ -33,6 +34,15 @@ const request = async <T>({
  
    const responseText = await response.text();
  
 +  if (!response.ok) {
 +    // ouo: a failed API call the shopper sees is a handled error in their session.
-+    rum.captureError(new Error(`${method} ${url} failed with status ${response.status}`), {
++    rum.captureError(new Error(`Request failed with status ${response.status}`), {
++      "http.request.method": method,
 +      "http.response.status_code": response.status,
 +      "url.path": url,
 +    });
