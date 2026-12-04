@@ -47,3 +47,4 @@ What a client decides, with or without the libraries:
 ## Amendments
 
 1. 2026-11-14: rum-api's funnels, health %, vitals and session traces become `ouo-go` readers (decision row and consequences above); the MVP plugin is deleted with rum-api once ADR-0026 and these readers are released, instead of staying as on `main`. A funnel page step also matches the web SDK's `browser.navigation` (path of `url.full`) since 0.4.0, and a funnel's users are `enduser.id`, else `user.id`: [spec](../specs/funnels.md). The status stays for the founder to set.
+2. 2026-12-04: the demo client zero starts as [`examples/grafana-plugin`](../../examples/grafana-plugin/README.md) in this repository, at the founder's request, on the released `ouo-go` and `@ouo11y/kit` as a client would; it moves to its own repository when the founder says so. Other client plugins still live outside this repository.

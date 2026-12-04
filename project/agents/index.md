@@ -36,5 +36,6 @@ One folder per agent or team. Each folder has `index.md`, `tracker.md` and `summ
 | [muninn-build](muninn-build/) | Muninn, the replay store (`services/muninn`), and the spec-wire Collector config that feeds it (`tests/e2e/muninn/`; its `config.muninn.yaml` and `compose.muninn.yaml` became the default stack in #208), from the ADR-0019 design | post-MVP step 8 |
 | [plugin-bff](plugin-bff/) | Generic libraries for clients' own plugins (ADR-0025): `libs/ouo-go` (Loki and Muninn readers, optional `redact` and `oidc`), `libs/ouo-kit` (`@ouo11y/kit` replay player), `project/kb/plugin/` | post-MVP step 9 |
 | [beta-cleanup](beta-cleanup/) | Paid-beta clean-up (GC) and the paid-beta checklist: removes what Muninn, `libs/` and the spec-built SDKs superseded (checklist section 1) | paid beta |
+| [demo-plugin](demo-plugin/) | `examples/grafana-plugin`: the beta demo's Grafana app plugin `ouo11y-demo-app` (sessions, session with replay, funnels, health, vitals) on `ouo-go` and `@ouo11y/kit`, the seed of client zero (ADR-0025) | beta demo |
 
 Folders for agents that have not run yet are created by the orchestrator when the phase starts.
