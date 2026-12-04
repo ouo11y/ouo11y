@@ -424,7 +424,7 @@ func TestFunnelSteps(t *testing.T) {
 	if len(s.Events) != 2 || s.Events[0].Value != "add_to_cart" {
 		t.Fatalf("events %+v", s.Events)
 	}
-	if !strings.Contains(store.all(), `| ouo_event_custom="true" or event_name!~"(session|ouo|browser|app|device)[.].*|exception|navigation|web_vital|http[.]request[.]failed"`) {
+	if !strings.Contains(store.all(), `| session_id != "" | ouo_event_custom="true" or event_name!~"(session|ouo|browser|app|device)[.].*|exception|navigation|web_vital|http[.]request[.]failed"`) {
 		t.Errorf("custom event query: %s", store.all())
 	}
 	if s, _ := l.FunnelSteps(context.Background(), Filters{}, rng, "prod"); len(s.Pages) != 1 || len(s.Events) != 0 {
@@ -485,7 +485,7 @@ func TestHealthReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(store.all(), `{service_name=~".+", event_name!~"ouo[.]replay[.]chunk", event_name=~".+", ouo_platform="web"}`) {
+	if !strings.Contains(store.all(), `{service_name=~".+", event_name!~"ouo[.]replay[.]chunk", event_name=~".+", ouo_platform="web"} | session_id != ""`) {
 		t.Errorf("query: %s", store.all())
 	}
 	got := map[string]HealthBucket{}

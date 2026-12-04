@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,17 +296,6 @@ func (l *Loki) ListSessions(ctx context.Context, q SessionQuery) (*SessionList, 
 		}
 		s.add(line)
 	}
-	// Replay hint: sessions with chunk reference records in the range. A failed hint
-	// leaves HasReplay false; the list is still answered.
-	hint := `sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id` + project +
-		`, event_name="ouo.replay.chunk"} [` + fmt.Sprintf("%ds", int(to.Sub(from).Seconds())) + `]))`
-	if series, err := l.QueryVector(ctx, hint, to); err == nil {
-		for _, m := range series {
-			if s := sessions[[2]string{m["ouo_project_id"], m["session_id"]}]; s != nil {
-				s.HasReplay = true
-			}
-		}
-	}
 	out := &SessionList{Sessions: make([]Session, 0, len(sessions)), Truncated: len(lines) >= limit}
 	for _, s := range sessions {
 		out.Sessions = append(out.Sessions, *s)
@@ -315,7 +305,41 @@ func (l *Loki) ListSessions(ctx context.Context, q SessionQuery) (*SessionList, 
 		out.Sessions = out.Sessions[:n]
 		out.Truncated = true
 	}
+	l.replayHint(ctx, project, out.Sessions, from, to)
 	return out, nil
+}
+
+// replayHintBatch is how many listed sessions one hint query asks about: a query over the
+// whole range would make one series per replayed session and fail past Loki's
+// max_query_series (500 by default) on a busy project.
+const replayHintBatch = 100
+
+// replayHint sets HasReplay on the listed sessions that have chunk reference records in the
+// range. A failed query leaves its sessions' HasReplay false; the list is still answered.
+func (l *Loki) replayHint(ctx context.Context, project string, list []Session, from, to time.Time) {
+	idx := map[[2]string]int{}
+	for i, s := range list {
+		idx[[2]string{s.Project, s.ID}] = i
+	}
+	rng := fmt.Sprintf("%ds", int(to.Sub(from).Seconds()))
+	for start := 0; start < len(list); start += replayHintBatch {
+		batch := list[start:min(start+replayHintBatch, len(list))]
+		ids := make([]string, len(batch))
+		for i, s := range batch {
+			ids[i] = regexp.QuoteMeta(s.ID)
+		}
+		hint := `sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id` + project +
+			`, event_name="ouo.replay.chunk"} | session_id=~` + strconv.Quote(strings.Join(ids, "|")) + ` [` + rng + `]))`
+		series, err := l.QueryVector(ctx, hint, to)
+		if err != nil {
+			continue
+		}
+		for _, m := range series {
+			if i, ok := idx[[2]string{m["ouo_project_id"], m["session_id"]}]; ok {
+				list[i].HasReplay = true
+			}
+		}
+	}
 }
 
 // SessionEvents returns one session's summary and its event timeline, oldest first.
