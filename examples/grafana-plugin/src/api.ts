@@ -1,5 +1,5 @@
 // The backend's answers (pkg/app), which are ouo-go's types as JSON, and the calls to it.
-import type { Manifest, ReplaySummary } from '@ouo11y/kit';
+import { type Manifest, type ReplaySummary, chunkCache } from '@ouo11y/kit';
 
 export const PLUGIN_ID = 'ouo11y-demo-app';
 export const RESOURCES = `/api/plugins/${PLUGIN_ID}/resources`;
@@ -220,6 +220,12 @@ const replayPath = (project: string, session: string, replay: string) =>
 export const getManifest = (project: string, session: string, replay: string, signal?: AbortSignal) =>
   get<Manifest>(replayPath(project, session, replay), signal);
 
-/** kit's ChunkFetcher for one replay: a chunk's bytes, decompressed by the backend. */
-export const chunkFetcher = (project: string, session: string, replay: string) => async (stream: string, seq: number) =>
-  (await call(`${replayPath(project, session, replay)}/streams/${stream}/chunks/${seq}`)).arrayBuffer();
+// Chunk bytes for the page's life: Grafana answers resource calls with no-store, so going
+// back to a replay would read every chunk again (kit README, chunkCache).
+const chunks = chunkCache();
+
+/** kit's ChunkFetcher for one replay: a chunk's bytes, decompressed, kept in the page's cache. */
+export const chunkFetcher = (project: string, session: string, replay: string) => (stream: string, seq: number) => {
+  const path = `${replayPath(project, session, replay)}/streams/${stream}/chunks/${seq}`;
+  return chunks(path, async () => (await call(path)).arrayBuffer());
+};

@@ -23,5 +23,8 @@ describe('api', () => {
     const buf = await chunkFetcher('shop', 's1', 'r1')('st', 4);
     expect(new Uint8Array(buf)).toEqual(new Uint8Array([1, 2, 3]));
     expect(fetch).toHaveBeenCalledWith(`${RESOURCES}/sessions/shop/s1/replays/r1/streams/st/chunks/4`, expect.anything());
+    // Read once for the page's life.
+    await chunkFetcher('shop', 's1', 'r1')('st', 4);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

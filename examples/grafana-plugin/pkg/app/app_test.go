@@ -228,6 +228,7 @@ func TestSessionNotFoundAndBadID(t *testing.T) {
 }
 
 func TestChunkPassesBytesAndFormat(t *testing.T) {
+	// A body under 1 KiB goes out as it is; ServeChunk gzips larger ones for a gzip client.
 	muninn := func(w http.ResponseWriter, r *http.Request) {
 		want := "/api/v1/projects/shop/sessions/" + sid + "/replays/" + rid + "/streams/" + stream + "/chunks/3"
 		if r.URL.Path != want {

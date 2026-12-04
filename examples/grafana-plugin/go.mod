@@ -4,7 +4,7 @@ go 1.26.5
 
 require (
 	github.com/grafana/grafana-plugin-sdk-go v0.302.0
-	github.com/ouo11y/ouo11y/libs/ouo-go v0.2.0
+	github.com/ouo11y/ouo11y/libs/ouo-go v0.3.0
 )
 
 require (

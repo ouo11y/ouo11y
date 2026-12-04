@@ -112,10 +112,10 @@ func (a *App) chunk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Ouo-Replay-Format", c.Format)
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(c.Body)
+	// gzip'd when the browser accepts it: Muninn.Chunk hands the body over decompressed.
+	ouogo.ServeChunk(w, r, c)
 }
 
 // funnelQuery reads steps ("page:/,page:/product/*,event:add_to_cart"), within_ms, the
