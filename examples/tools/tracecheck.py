@@ -173,8 +173,13 @@ def check_traces(traces: dict[str, list[Span]], *, clients: list[str], backend_u
 
 def http_json(url: str, timeout: float = 15):
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read() or b"null")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        # Keep the server's reason (Tempo and Loki say why they answer 400) in the error.
+        e.msg = f"{e.msg}: {e.read(500).decode(errors='replace').strip()}"
+        raise
 
 
 def tempo_search(tempo: str, q: str, start: int, end: int, limit: int = 1000) -> list[str]:
