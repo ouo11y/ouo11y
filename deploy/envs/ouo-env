@@ -251,7 +251,19 @@ async function up(env, flags) {
   await waitReady(s);
   // Every env logs in with admin / testing567, also when grafana-data came from an older stack.
   compose(s, ["exec", "-T", "grafana", "grafana", "cli", "admin", "reset-admin-password", lib.GRAFANA_PASSWORD], extra);
+  removeStalePlugins(s, extra);
   printUrls(s, false);
+}
+
+// A grafana-data volume kept from before #208 still holds the MVP plugin; remove it and
+// restart Grafana so it stops listing it (lib.STALE_GRAFANA_PLUGINS).
+function removeStalePlugins(s, extra) {
+  const files = [path.join(s.src, "deploy/compose/compose.yaml"), ...extra, path.join(STATE, s.env, "compose.env.yaml")];
+  const out = capture("docker", ["compose", "-p", lib.project(s.env), ...files.flatMap((f) => ["-f", f]), "exec", "-T", "grafana", "sh", "-c", lib.staleGrafanaPluginsScript()], { cwd: s.src });
+  const gone = out.split("\n").filter(Boolean);
+  if (!gone.length) return;
+  log(`removed stale Grafana plugins from the kept grafana-data volume: ${gone.join(", ")}; restarting Grafana`);
+  compose(s, ["restart", "grafana"], extra);
 }
 
 // One-off migration: copy the named volumes of an existing compose project into the env's

@@ -160,3 +160,10 @@ test("env services stay off the shared proxy network, so service names never cro
   assert.match(y, /traefik\.docker\.network=ouo-sbx_default/);
   assert.equal(lib.envNetwork("sbx"), "ouo-sbx_default");
 });
+
+test("stale Grafana plugins: removes only the MVP plugin dirs and names what it removed", () => {
+  const sh = lib.staleGrafanaPluginsScript("/p");
+  assert.deepEqual(lib.STALE_GRAFANA_PLUGINS, ["ouo11y-rum-app", "ouo-rum-app"]);
+  for (const p of lib.STALE_GRAFANA_PLUGINS) assert.match(sh, new RegExp(`rm -rf '/p/${p}' && echo '${p}'`));
+  assert.doesNotMatch(sh, /rm -rf '\/p'|\*/);
+});

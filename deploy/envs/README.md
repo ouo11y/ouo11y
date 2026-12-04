@@ -12,6 +12,12 @@ under the compose project `ouo-<env>`, reached by name through one Traefik proxy
 
 Every Grafana logs in with **admin / testing567** (`up` resets it, also for data copied from an older stack).
 
+`up` also removes the MVP Grafana plugin (`ouo11y-rum-app`, and the empty `ouo-rum-app` mount
+point of its older id) from a `grafana-data` volume kept from before its removal (#208,
+2026-12-04), then restarts Grafana. Without this, Grafana keeps listing it under Administration >
+Plugins with a missing-signature error, because `down` keeps volumes. A new env never has it.
+The list is `STALE_GRAFANA_PLUGINS` in `lib.mjs`; no volume is purged.
+
 ## Commands
 
 ```bash
