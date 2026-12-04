@@ -196,7 +196,6 @@ func (r *sentryReceiver) translate(ctx context.Context, j job, env *Envelope) {
 	r.holdLogs(ctx, t, heldLogs, heldReports)
 	t.consume(ctx)
 	for _, seg := range replays {
-		seg.os = t.os
 		seg.received = j.receivedAt
 		seg.resource = t.resource
 		seg.sdkName = t.sdkName

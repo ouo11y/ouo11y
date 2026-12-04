@@ -44,7 +44,6 @@ type replaySegment struct {
 	startedAt   time.Time
 	touches     []touch
 	received    time.Time
-	os          string
 	resolvedSID string
 	resource    pcommon.Map // resource of the envelope, for breadcrumb records
 	sdkName     string
