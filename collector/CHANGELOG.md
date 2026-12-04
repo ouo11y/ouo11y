@@ -5,6 +5,29 @@
 
 ## Unreleased
 
+## [0.8.0](https://github.com/ouo11y/ouo11y/compare/collector-v0.7.0...collector-v0.8.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **collector:** `replay_wire: legacy` fails config validation, and a bridge with no `replay_wire` now emits Muninn chunks under scope `ouo.replay` instead of `kind: "video"` records: route that scope to Muninn as deploy/compose/collector/config.yaml does.
+* **examples:** the compose stack no longer runs the demo backend (port 8081), and ouo-env no longer publishes or routes it.
+* rum-api, the ouo11y-rum-app plugin, the ghcr.io/ouo11y/grafana and rum-api images and the :4319 replay receiver are gone; replay chunks go to OTLP /v1/logs and Muninn.
+
+### Fixed
+
+* **collector:** Sentry bridge sends replays to Muninn only ([#245](https://github.com/ouo11y/ouo11y/issues/245)) ([45708c6](https://github.com/ouo11y/ouo11y/commit/45708c655f3a3b353a461fb92ad2935056a47698))
+
+
+### Changed
+
+* remove rum-api, the MVP plugin and the MVP replay path ([#208](https://github.com/ouo11y/ouo11y/issues/208)) ([d0ced8a](https://github.com/ouo11y/ouo11y/commit/d0ced8a7cff482ffa082bbb718ca4a7634c6595e))
+
+
+### Miscellaneous
+
+* **examples:** delete the old examples ([#244](https://github.com/ouo11y/ouo11y/issues/244)) ([ba764e4](https://github.com/ouo11y/ouo11y/commit/ba764e4bde2b9779875325feb659ad263ad507d1))
+
 ## [0.7.0](https://github.com/ouo11y/ouo11y/compare/collector-v0.6.1...collector-v0.7.0) (2026-11-25)
 
 
