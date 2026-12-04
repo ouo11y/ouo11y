@@ -6,6 +6,8 @@ ouo is licensed per directory, not as a single work.
   sdk/react-native/          Apache License 2.0           sdk/react-native/LICENSE
   sdk/ios/                   Apache License 2.0           sdk/ios/LICENSE
   examples/                  Apache License 2.0           same text as sdk/browser/LICENSE
+  libs/ouo-go/               Apache License 2.0           libs/ouo-go/LICENSE
+  libs/ouo-kit/              Apache License 2.0           libs/ouo-kit/LICENSE
   services/muninn/           GNU Affero General Public    services/muninn/LICENSE
                              License, version 3
   deploy/, project/          Apache License 2.0           same text as sdk/browser/LICENSE
