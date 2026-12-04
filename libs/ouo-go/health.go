@@ -158,7 +158,9 @@ func (l *Loki) Health(ctx context.Context, q HealthQuery) (*HealthStats, error) 
 	if lookback <= 0 {
 		lookback = 4 * time.Hour
 	}
-	lines, trunc, err := l.queryAll(ctx, q.Filters.selector(`=~".+"`, replaySelector), from.Add(-lookback), to)
+	// Only session records: a backend that sends OTel events (event_name set, no session_id)
+	// shares the streams, and reading its records page by page made Health time out.
+	lines, trunc, err := l.queryAll(ctx, q.Filters.selector(`=~".+"`, replaySelector)+` | session_id != ""`, from.Add(-lookback), to)
 	if err != nil {
 		return nil, err
 	}

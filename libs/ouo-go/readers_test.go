@@ -485,7 +485,7 @@ func TestHealthReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(store.all(), `{service_name=~".+", event_name!~"ouo[.]replay[.]chunk", event_name=~".+", ouo_platform="web"}`) {
+	if !strings.Contains(store.all(), `{service_name=~".+", event_name!~"ouo[.]replay[.]chunk", event_name=~".+", ouo_platform="web"} | session_id != ""`) {
 		t.Errorf("query: %s", store.all())
 	}
 	got := map[string]HealthBucket{}
