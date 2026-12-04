@@ -27,7 +27,7 @@ debug_files:
       token: "${MUNINN_UPLOAD_TOKEN_WEB_STORE}"
 ```
 
-The local stack with Muninn (`deploy/envs/ouo-env up <env> --muninn`) configures the `demo` project with `ut_dev_demo_0000000000000000`, and Muninn is at `http://muninn.<env>.ouo.localhost`.
+The local stack (`deploy/envs/ouo-env up <env>`, Muninn included) configures the `demo` project with `ut_dev_demo_0000000000000000`, and Muninn is at `http://muninn.<env>.ouo.localhost`.
 
 **Network:** `PUT /api/v1/projects/*/debug-files/*` is the one Muninn route meant to be published to the internet, so CI on hosted runners can upload; every other Muninn route stays private. The reverse-proxy route for it (Caddy on the VM, the Helm Ingress) comes once Muninn is part of those installs; today Muninn runs in the compose stack.
 

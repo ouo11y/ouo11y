@@ -345,7 +345,7 @@ Both become the `feedback` record of the ouo SDK ([mobile-sdk.md](mobile-sdk.md)
 
 ## 10. Collector wiring
 
-> rum-api, the MVP Grafana plugin and the `ouoreplay` receiver/exporter were removed on 2026-11-15. The bridge's video chunks (`ouo.replay.chunk = true`) are routed to the `debug` exporter until a store takes them (`deploy/compose/collector/config.yaml`); sections 10 and 11 below describe the MVP wiring and API.
+> rum-api, the MVP Grafana plugin and the `ouoreplay` receiver/exporter were removed on 2026-11-15. With `replay_wire: muninn` (set in `deploy/compose/collector/config.yaml` and the Helm chart) the bridge's replay chunks take `routing/replay` to Muninn like every other replay ([9d](#9d-replay-on-the-muninn-wire-replay_wire-muninn)); sections 10 and 11 below describe the MVP wiring and API.
 
 Checked against the Phase 8a rev 2 components in `collector/` and `deploy/compose/collector/config.yaml`.
 

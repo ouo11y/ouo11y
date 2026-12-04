@@ -11,8 +11,8 @@ when:
 - the replay `schema_version` values below differ from what the code accepts and emits;
 - a Helm chart default image tag is newer than the released image.
 
-It then starts the stack from the release PR's head and runs the end-to-end scenario
-(`tests/e2e/scenario.mjs`): collector and Muninn at their newest lines, together.
+It then starts the stack from the release PR's head and runs
+`deploy/scripts/wait-ready.sh` and `deploy/scripts/smoke.sh`: collector and Muninn at their newest lines, together.
 
 Policy for bumps is in [`releasing.md`](releasing.md); the upgrade order in
 [`operations/upgrade.md`](operations/upgrade.md).
