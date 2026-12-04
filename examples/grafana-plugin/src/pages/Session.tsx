@@ -9,15 +9,15 @@ import { ReplayPlayer, type SeekHandle } from '@ouo11y/kit';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { useSettings } from '../App';
-import { type SessionDetail, type SessionEvent, chunkFetcher, get, getManifest, query } from '../api';
+import { type SessionDetail, type SessionEvent, chunkFetcher, get, getManifest, query, sessionPath } from '../api';
 import { ErrorAlert, Loading, Tile, styles } from '../components/common';
 import { currentEvent, dateTime, duration, isError, marksOf, offset, summary, traceExploreUrl } from '../format';
-import { appUrl, msRange, useLoad, useTimeRange } from '../hooks';
+import { appUrl, href, msRange, useLoad, useTimeRange } from '../hooks';
 
 export function SessionPage({ project, id, params }: { project: string; id: string; params: URLSearchParams }) {
   const s = useStyles2(styles);
   const [range] = useTimeRange(params);
-  const path = `/sessions/${encodeURIComponent(project)}/${id}${query(msRange(range))}`;
+  const path = `/${sessionPath(project, id)}${query(msRange(range))}`;
   const { data, error, loading } = useLoad(path, (signal) => get<SessionDetail>(path, signal));
 
   if (loading && !data) {
@@ -34,7 +34,7 @@ export function SessionPage({ project, id, params }: { project: string; id: stri
           title="Session could not be read"
           error={error === 'not found' ? 'No record of this session in the time range: widen the range on the Sessions page.' : error}
         />
-        <LinkButton variant="secondary" icon="arrow-left" href={appUrl('sessions')}>
+        <LinkButton variant="secondary" icon="arrow-left" href={href(appUrl('sessions'))}>
           Sessions
         </LinkButton>
       </PluginPage>
@@ -186,9 +186,9 @@ function Row({ k, v }: { k: string; v: string }) {
 
 function TraceLink({ traceId, at, until, icon }: { traceId: string; at: number; until?: number; icon?: boolean }) {
   const uid = useSettings().tempoDatasourceUid || 'tempo';
-  const href = traceExploreUrl(uid, traceId, at - 60_000, (until ?? at) + 60_000);
+  const url = href(traceExploreUrl(uid, traceId, at - 60_000, (until ?? at) + 60_000));
   return (
-    <a href={href} target="_blank" rel="noreferrer" title="Open the trace in Explore" onClick={(e) => e.stopPropagation()}>
+    <a href={url} target="_blank" rel="noreferrer" title="Open the trace in Explore" onClick={(e) => e.stopPropagation()}>
       {icon ? <Icon name="gf-traces" /> : <span>{traceId}</span>}
     </a>
   );

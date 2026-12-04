@@ -20,7 +20,7 @@ export function HealthPage({ params }: { params: URLSearchParams }) {
   const release = params.get('release') ?? '';
   const by = (params.get('by') as GroupBy) || 'service';
   const facets = useFacets(range);
-  const path = `/health${query({ ...msRange(range), project, service, release, slices: 24 })}`;
+  const path = `/health${query({ ...msRange(range), project, service, release })}`;
   const { data, error, loading } = useLoad(path, (signal) => get<HealthAnswer>(path, signal));
   const t = data?.totals;
   const rows = data ? groupRows(data, by) : [];

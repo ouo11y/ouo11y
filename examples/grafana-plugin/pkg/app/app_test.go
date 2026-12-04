@@ -280,7 +280,7 @@ func TestHealthSlicesTheRange(t *testing.T) {
 	loki := &fakeLoki{records: shopRecords()}
 	a := newTestApp(t, loki, unavailable, unavailable)
 	from, to := t0.Add(-time.Hour).UnixMilli(), t0.Add(time.Hour).UnixMilli()
-	status, _, body := call(t, a, "Viewer", fmt.Sprintf("/health?from=%d&to=%d&slices=4", from, to))
+	status, _, body := call(t, a, "Viewer", fmt.Sprintf("/health?from=%d&to=%d", from, to))
 	if status != 200 {
 		t.Fatalf("%d %s", status, body)
 	}
@@ -291,18 +291,15 @@ func TestHealthSlicesTheRange(t *testing.T) {
 			Totals struct{ Total int } `json:"totals"`
 		} `json:"series"`
 	}](t, body)
-	if h.Totals.Total != 2 || h.Totals.Errored != 1 || len(h.Series) != 4 {
+	if h.Totals.Total != 2 || h.Totals.Errored != 1 || len(h.Series) != 24 {
 		t.Fatalf("health: %s", body)
 	}
 	sum := 0
 	for _, p := range h.Series {
 		sum += p.Totals.Total
 	}
-	if sum != 2 || !h.Series[2].From.Equal(t0) {
+	if sum != 2 || !h.Series[12].From.Equal(t0) {
 		t.Fatalf("slices: %s", body)
-	}
-	if status, _, _ := call(t, a, "Viewer", "/health?slices=99"); status != 400 {
-		t.Fatalf("slices bound: %d", status)
 	}
 }
 

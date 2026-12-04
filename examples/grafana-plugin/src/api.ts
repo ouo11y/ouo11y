@@ -214,8 +214,12 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await call(path, signal)).json() as Promise<T>;
 }
 
+/** A session's path, every segment encoded: ids come from the URL, which a user can edit. */
+export const sessionPath = (project: string, session: string) =>
+  `sessions/${encodeURIComponent(project)}/${encodeURIComponent(session)}`;
+
 const replayPath = (project: string, session: string, replay: string) =>
-  `/sessions/${encodeURIComponent(project)}/${session}/replays/${replay}`;
+  `/${sessionPath(project, session)}/replays/${encodeURIComponent(replay)}`;
 
 export const getManifest = (project: string, session: string, replay: string, signal?: AbortSignal) =>
   get<Manifest>(replayPath(project, session, replay), signal);
@@ -226,6 +230,6 @@ const chunks = chunkCache();
 
 /** kit's ChunkFetcher for one replay: a chunk's bytes, decompressed, kept in the page's cache. */
 export const chunkFetcher = (project: string, session: string, replay: string) => (stream: string, seq: number) => {
-  const path = `${replayPath(project, session, replay)}/streams/${stream}/chunks/${seq}`;
+  const path = `${replayPath(project, session, replay)}/streams/${encodeURIComponent(stream)}/chunks/${seq}`;
   return chunks(path, async () => (await call(path)).arrayBuffer());
 };

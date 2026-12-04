@@ -3,17 +3,20 @@
 import { PluginPage } from '@grafana/runtime';
 import { Icon, useStyles2 } from '@grafana/ui';
 
-import { type SessionList, get, query } from '../api';
+import { type SessionList, get, query, sessionPath } from '../api';
 import { ErrorAlert, FilterSelect, Loading, Toolbar, Truncated, distinct, styles } from '../components/common';
 import { dateTime, duration } from '../format';
-import { appUrl, go, msRange, useLoad, useTimeRange } from '../hooks';
+import { appUrl, go, href, msRange, useLoad, useTimeRange } from '../hooks';
+
+/** The newest sessions read; the service filter applies to these (ListSessions has none). */
+const LIMIT = 500;
 
 export function SessionsPage({ params }: { params: URLSearchParams }) {
   const s = useStyles2(styles);
   const [range, setRange] = useTimeRange(params);
   const project = params.get('project') ?? '';
   const service = params.get('service') ?? '';
-  const path = `/sessions${query({ ...msRange(range), project, limit: 500 })}`;
+  const path = `/sessions${query({ ...msRange(range), project, limit: LIMIT })}`;
   const { data, error, loading } = useLoad(path, (signal) => get<SessionList>(path, signal));
   const all = data?.sessions ?? [];
   const shown = service ? all.filter((x) => x.service === service) : all;
@@ -46,12 +49,12 @@ export function SessionsPage({ params }: { params: URLSearchParams }) {
           </thead>
           <tbody>
             {shown.map((x) => {
-              const url = appUrl(`sessions/${encodeURIComponent(x.project)}/${x.id}`);
+              const url = appUrl(sessionPath(x.project, x.id));
               return (
                 <tr key={`${x.project}/${x.id}`} className={s.clickable} onClick={() => go(url)}>
                   <td>{dateTime(x.start)}</td>
                   <td className={s.mono}>
-                    <a href={url} onClick={(e) => e.preventDefault()}>
+                    <a href={href(url)} onClick={(e) => e.preventDefault()}>
                       {x.id.slice(0, 12)}…
                     </a>
                   </td>
@@ -68,7 +71,7 @@ export function SessionsPage({ params }: { params: URLSearchParams }) {
             {shown.length === 0 && (
               <tr>
                 <td colSpan={9} className={s.muted}>
-                  No sessions in this range.
+                  {service && all.length >= LIMIT ? `No session of ${service} among the newest ${LIMIT}: narrow the time range.` : 'No sessions in this range.'}
                 </td>
               </tr>
             )}

@@ -15,21 +15,7 @@
       "ES2022",
       "DOM",
       "DOM.Iterable"
-    ],
-    "paths": {
-      "@ouo11y/kit": [
-        "../../libs/ouo-kit/src/index.ts"
-      ],
-      "react": [
-        "./node_modules/@types/react"
-      ],
-      "react/*": [
-        "./node_modules/@types/react/*"
-      ],
-      "@rrweb/replay": [
-        "./node_modules/@rrweb/replay"
-      ]
-    }
+    ]
   },
   "include": [
     "src"

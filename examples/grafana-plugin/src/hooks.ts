@@ -1,6 +1,6 @@
 // Location, time range and data hooks. The app keeps its state in the URL (page, filters,
 // time range, funnel steps), so every view can be linked and reloaded.
-import { type RawTimeRange, type TimeRange, rangeUtil } from '@grafana/data';
+import { type RawTimeRange, type TimeRange, locationUtil, rangeUtil } from '@grafana/data';
 import { locationService } from '@grafana/runtime';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -55,6 +55,9 @@ export function appUrl(path: string, params: Record<string, string | undefined> 
 }
 
 export const go = (url: string) => locationService.push(url);
+
+/** An href for a Grafana path: with Grafana's sub path (`root_url`), which go() adds itself. */
+export const href = (url: string) => locationUtil.assureBaseUrl(url);
 
 const DEFAULT_RANGE: RawTimeRange = { from: 'now-24h', to: 'now' };
 

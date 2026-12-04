@@ -7,7 +7,7 @@ import { PluginPage } from '@grafana/runtime';
 import { Alert, Button, IconButton, Input, RadioButtonGroup, Select, useStyles2 } from '@grafana/ui';
 import { useEffect, useState } from 'react';
 
-import { type FunnelDropped, type FunnelReport, type StepSuggestions, get, query } from '../api';
+import { type FunnelDropped, type FunnelReport, type StepSuggestions, get, query, sessionPath } from '../api';
 import { ErrorAlert, FilterSelect, Loading, Toolbar, Truncated, styles, useFacets } from '../components/common';
 import { dateTime, duration, pct } from '../format';
 import { MAX_STEPS, type Step, formatSteps, parseSteps, stepsProblem } from '../funnel';
@@ -166,7 +166,7 @@ export function FunnelsPage({ params }: { params: URLSearchParams }) {
                 {drops.data.sessions.map((d) => {
                   // Dropped sessions carry no project: the filter's, else the session list's.
                   const p = project || facets.projectOf.get(d.session_id);
-                  const url = p ? appUrl(`sessions/${encodeURIComponent(p)}/${d.session_id}`) : undefined;
+                  const url = p ? appUrl(sessionPath(p, d.session_id)) : undefined;
                   return (
                     <tr key={d.session_id} className={url ? s.clickable : undefined} onClick={() => url && go(url)}>
                       <td>{dateTime(Date.parse(d.entered_at))}</td>

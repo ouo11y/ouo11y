@@ -74,8 +74,7 @@ jobs:
           flag ex-web           "^(examples/ouo-web|sdk/browser)/|^$shared"
           flag ex-ouo-mobile    "^(examples/ouo-mobile|sdk/react-native|services/muninn|collector)/|^docs/specs/mobile-sdk\.md$|^$shared"
           flag ex-sentry-mobile "^(examples/sentry-mobile|collector)/|^$shared"
-          # The demo Grafana plugin compiles kit from libs/ouo-kit/src until kit 0.3.0 is on npm.
-          flag grafana-plugin '^(examples/grafana-plugin|libs/ouo-kit)/'
+          flag grafana-plugin '^examples/grafana-plugin/'
           images=""
           match '^services/muninn/'                                         && images="$images\"muninn\","
           match '^collector/'                                               && images="$images\"collector\","

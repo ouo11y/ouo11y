@@ -209,32 +209,21 @@ type HealthAnswer struct {
 	Series []HealthPoint `json:"series"`
 }
 
-// healthSlices bounds the over-time chart; healthParallel the Loki reads in flight.
+// healthSlices is the over-time chart's slices; healthParallel the Loki reads in flight.
 const (
-	healthSlices   = 48
+	healthSlices   = 24
 	healthParallel = 4
 )
 
-// health answers Loki.Health for the range and for each of `slices` (default 12) equal
-// slices of it. A session belongs to the slice it started in, as in the whole range.
+// health answers Loki.Health for the range and for each of healthSlices equal slices of
+// it. A session belongs to the slice it started in, as in the whole range.
 func (a *App) health(w http.ResponseWriter, r *http.Request) {
 	tr, err := timeRange(r)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	n, err := intParam(r, "slices")
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	if n == 0 {
-		n = 12
-	}
-	if n < 1 || n > healthSlices {
-		writeErr(w, r, &ouogo.BadRequestError{Msg: "slices must be between 1 and " + strconv.Itoa(healthSlices)})
-		return
-	}
+	n := healthSlices
 	f := filters(r)
 	all, err := a.loki.Health(r.Context(), ouogo.HealthQuery{TimeRange: tr, Filters: f})
 	if err != nil {

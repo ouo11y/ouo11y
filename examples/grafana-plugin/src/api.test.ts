@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, RESOURCES, chunkFetcher, get, query } from './api';
+import { ApiError, RESOURCES, chunkFetcher, get, query, sessionPath } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -8,6 +8,11 @@ describe('api', () => {
   it('leaves empty parameters out of a query', () => {
     expect(query({ from: 1, to: 2, project: '', service: undefined })).toBe('?from=1&to=2');
     expect(query({})).toBe('');
+  });
+
+  it('encodes every segment of a session path', () => {
+    expect(sessionPath('shop', 'a1')).toBe('sessions/shop/a1');
+    expect(sessionPath('my shop', 'a/b?c#d')).toBe('sessions/my%20shop/a%2Fb%3Fc%23d');
   });
 
   it('calls the backend under the app resources and shows its short message', async () => {
