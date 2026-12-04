@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "ouo11y demo",
+  "id": "ouo11y-demo-app",
+  "backend": true,
+  "executable": "gpx_ouo11y-demo-app",
+  "info": {
+    "keywords": ["rum", "opentelemetry", "sessions", "replay"],
+    "description": "Example app for the ouo11y beta demo: sessions, replay, funnels, session health and vitals from Loki, Tempo and Muninn, on ouo-go and @ouo11y/kit.",
+    "author": { "name": "ouo11y" },
+    "logos": { "small": "img/logo.svg", "large": "img/logo.svg" },
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "includes": [
+    { "type": "page", "name": "Sessions", "path": "/a/ouo11y-demo-app/sessions", "role": "Viewer", "addToNav": true, "defaultNav": true },
+    { "type": "page", "name": "Funnels", "path": "/a/ouo11y-demo-app/funnels", "role": "Viewer", "addToNav": true },
+    { "type": "page", "name": "Health", "path": "/a/ouo11y-demo-app/health", "role": "Viewer", "addToNav": true },
+    { "type": "page", "name": "Vitals", "path": "/a/ouo11y-demo-app/vitals", "role": "Viewer", "addToNav": true }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  }
+}

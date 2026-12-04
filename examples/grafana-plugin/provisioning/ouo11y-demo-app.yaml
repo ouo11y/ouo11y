@@ -1,0 +1,20 @@
+# Enables the demo app (examples/grafana-plugin, loaded unsigned from
+# /var/lib/grafana/plugins/ouo11y-demo-app) and points its backend at the stack's stores,
+# by their compose service names. ${MUNINN_READ_TOKEN} is expanded by the Grafana
+# provisioner from the container's environment; the default is the development value of
+# deploy/compose/compose.muninn.yaml, public like the other development tokens.
+apiVersion: 1
+
+apps:
+  - type: ouo11y-demo-app
+    org_id: 1
+    disabled: false
+    jsonData:
+      lokiUrl: http://loki:3100
+      tempoUrl: http://tempo:3200
+      muninnUrl: http://muninn:3400
+      muninnTenant: anonymous
+      # The Tempo datasource Explore links open (deploy/compose/grafana/provisioning/datasources).
+      tempoDatasourceUid: tempo
+    secureJsonData:
+      muninnReadToken: ${MUNINN_READ_TOKEN}
