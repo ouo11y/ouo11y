@@ -24,6 +24,8 @@ export interface RecordedCall {
   method: string;
   url: string;
   status?: number;
+  /** It answered 5xx or never answered (status 0). */
+  failed: boolean;
   /** Whole ms. */
   durationMs: number;
   type: 'fetch' | 'xhr' | 'navigate';
@@ -111,13 +113,14 @@ export function recordedActivity(events: readonly RrwebEvent[]): RecordedActivit
       const durationMs = Math.max(0, Math.round(((s.endTimestamp ?? start) - start) * 1000));
       if (s.op === 'navigation.navigate' || s.op === 'navigation.reload') {
         out.steps.push({ time, kind: 'page', title: 'Page load', detail: pathOf(s.description) });
-        out.calls.push({ time, method: 'GET', url: s.description ?? '', durationMs, type: 'navigate' });
+        out.calls.push({ time, method: 'GET', url: s.description ?? '', failed: false, durationMs, type: 'navigate' });
       } else if (s.op === 'resource.fetch' || s.op === 'resource.xhr') {
         out.calls.push({
           time,
           method: s.data?.method ?? 'GET',
           url: s.description ?? '',
           status: s.data?.statusCode,
+          failed: s.data?.statusCode !== undefined && (s.data.statusCode === 0 || s.data.statusCode >= 500),
           durationMs,
           type: s.op === 'resource.fetch' ? 'fetch' : 'xhr',
         });
@@ -138,7 +141,7 @@ export function recordedActivity(events: readonly RrwebEvent[]): RecordedActivit
 export function activityMarks(a: RecordedActivity): ReplayMark[] {
   const marks: ReplayMark[] = a.steps.map((s) => ({ time: s.time, kind: s.kind }));
   for (const c of a.calls) {
-    if (c.status !== undefined && (c.status === 0 || c.status >= 500)) {
+    if (c.failed) {
       marks.push({ time: c.time, kind: 'error' });
     }
   }

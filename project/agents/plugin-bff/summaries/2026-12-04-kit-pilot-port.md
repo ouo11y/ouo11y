@@ -18,9 +18,15 @@ Not ported, as client-specific: list windows and paging, access levels, its back
 
 ## Verified, and how
 
-- `npm test -w libs/ouo-kit`: 9 files, 66 tests (new: `activity.test.ts` 7, `cache.test.ts` 6). `npm run typecheck -w libs/ouo-kit` clean. `npx tsc -p examples/kit-player/tsconfig.json` clean.
+- `npm test -w libs/ouo-kit`: 9 files, 69 tests after the review round (new: `activity.test.ts` 9, `cache.test.ts` 7). `npm run typecheck -w libs/ouo-kit` clean. `npx tsc -p examples/kit-player/tsconfig.json` clean.
 - The example in a browser (Chromium, the desktop app's pane): play started while the third chunk was held back, the activity list filled in as chunks arrived, marks on the scrubber (error marks red), a click on the 0:18 row seeked to 0:18 and play from there showed the recorded mutation.
 - The diff grepped for the client's name, domains and identifiers: none.
+
+## Review round (PR 230)
+
+- **chunkCache eviction (must fix, both):** eviction dropped loads still under way (no bytes freed, sharing lost: a second read started a second load), and it stopped at the key just loaded, so newer entries were never looked at when an older load finished last (over the limit until the next load). Now the loop skips the key just loaded and pending loads and drops complete ones until within the limit. Two tests, each failing on the old code.
+- **`failed` on `RecordedCall`:** the 5xx-or-no-answer rule lives in one place; `activityMarks` and the example use it.
+- **Tests:** payload times differ from event times (payload wins), and the span fallback to the event time is covered.
 
 ## Dependencies
 

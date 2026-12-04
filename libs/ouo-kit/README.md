@@ -38,9 +38,9 @@ The ref (`SeekHandle`) seeks to an epoch ms; the player keeps playing or stays p
 
 ## Activity beside the player, and a chunk cache
 
-`recordedActivity(events)` reads what Sentry's browser SDK records in an `rrweb/2` recording besides the page: its breadcrumbs and spans, as custom events (type 5). It answers the user's steps (clicks, navigation, page loads, other breadcrumbs; focus and the SDK's `replay.*` bookkeeping left out), the calls (page loads, fetch and XHR, with method, status and duration) and the console lines, each sorted by time. `activityMarks` turns them into scrubber marks: every step, and an `error` for a call that answered 5xx or never answered, and for a console error. Bodies and headers the SDK may have captured are not read.
+`recordedActivity(events)` reads what Sentry's browser SDK records in an `rrweb/2` recording besides the page: its breadcrumbs and spans, as custom events (type 5). It answers the user's steps (clicks, navigation, page loads, other breadcrumbs; focus and the SDK's `replay.*` bookkeeping left out), the calls (page loads, fetch and XHR, with method, status, duration and `failed`: a 5xx or no answer) and the console lines, each sorted by time. `activityMarks` turns them into scrubber marks: every step, and an `error` for a failed call and for a console error. Bodies and headers the SDK may have captured are not read.
 
-`chunkCache(maxBytes?)` keeps chunk bytes in memory for the page's life, the most recently used up to 64 MiB by default, so going back to a replay reads nothing again: inside Grafana a `Cache-Control` from your backend does not do this, since Grafana answers a plugin's resource calls with `no-store`. Two reads of one chunk at once share a load; a failed load is not kept.
+`chunkCache(maxBytes?)` keeps chunk bytes in memory for the page's life, the most recently used up to 64 MiB by default, so going back to a replay reads nothing again: inside Grafana a `Cache-Control` from your backend does not do this, since Grafana answers a plugin's resource calls with `no-store`. Two reads of one chunk at once share a load, a load still under way is never evicted, and a failed load is not kept.
 
 ```tsx
 const cache = chunkCache(); // one per page, outside the component

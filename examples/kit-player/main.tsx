@@ -31,7 +31,7 @@ function rows(a: RecordedActivity): Row[] {
         time: c.time,
         what: `${c.method} ${c.status ?? '—'}`,
         detail: `${c.url} · ${c.durationMs} ms`,
-        error: c.status === 0 || (c.status ?? 0) >= 500,
+        error: c.failed,
       })),
     ...a.console.map((c) => ({ time: c.time, what: `console.${c.level}`, detail: c.text, error: c.level === 'error' })),
   ].sort((x, y) => x.time - y.time);

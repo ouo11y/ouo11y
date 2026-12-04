@@ -47,9 +47,9 @@ describe('recordedActivity', () => {
 
   it('reads page loads and fetch / XHR calls with method, status and duration', () => {
     expect(a.calls).toEqual([
-      { time: T, method: 'GET', url: 'https://shop.example.com/cart?step=2', durationMs: 420, type: 'navigate' },
-      { time: T + 5100, method: 'POST', url: 'https://api.example.com/orders', status: 502, durationMs: 230, type: 'fetch' },
-      { time: T + 5200, method: 'GET', url: '/api/me', status: 200, durationMs: 80, type: 'xhr' },
+      { time: T, method: 'GET', url: 'https://shop.example.com/cart?step=2', failed: false, durationMs: 420, type: 'navigate' },
+      { time: T + 5100, method: 'POST', url: 'https://api.example.com/orders', status: 502, failed: true, durationMs: 230, type: 'fetch' },
+      { time: T + 5200, method: 'GET', url: '/api/me', status: 200, failed: false, durationMs: 80, type: 'xhr' },
     ]);
   });
 
@@ -60,6 +60,27 @@ describe('recordedActivity', () => {
 
   it('answers empty lists for a recording without custom events', () => {
     expect(recordedActivity(recording.filter((e) => e.type !== 5))).toEqual({ steps: [], calls: [], console: [] });
+  });
+
+  it('takes the time from the payload (epoch seconds), not the event', () => {
+    const late = (e: RrwebEvent): RrwebEvent => ({ ...e, timestamp: e.timestamp + 900 });
+    const a2 = recordedActivity([
+      late(crumb(1000, { category: 'ui.click', message: 'a' })),
+      late(span(2000, 50, { op: 'resource.fetch', description: '/x', data: { statusCode: 200 } })),
+    ]);
+    expect(a2.steps[0].time).toBe(T + 1000);
+    expect(a2.calls[0].time).toBe(T + 2000);
+  });
+
+  it('falls back to the event time when a span has no start', () => {
+    const e: RrwebEvent = {
+      type: 5,
+      timestamp: T + 300,
+      data: { tag: 'performanceSpan', payload: { op: 'resource.xhr', description: '/y', endTimestamp: (T + 350) / 1000 } },
+    };
+    expect(recordedActivity([e]).calls).toEqual([
+      { time: T + 300, method: 'GET', url: '/y', status: undefined, failed: false, durationMs: 50, type: 'xhr' },
+    ]);
   });
 
   it('falls back to the event time when a breadcrumb has none', () => {
@@ -80,13 +101,13 @@ describe('activityMarks', () => {
     ]);
   });
 
-  it('marks a call that never answered (status 0) but not a 4xx', () => {
+  it('marks a failed call but not a 4xx', () => {
     const marks = activityMarks({
       steps: [],
       console: [],
       calls: [
-        { time: 1, method: 'GET', url: '/a', status: 0, durationMs: 0, type: 'fetch' },
-        { time: 2, method: 'GET', url: '/b', status: 404, durationMs: 0, type: 'fetch' },
+        { time: 1, method: 'GET', url: '/a', status: 0, failed: true, durationMs: 0, type: 'fetch' },
+        { time: 2, method: 'GET', url: '/b', status: 404, failed: false, durationMs: 0, type: 'fetch' },
       ],
     });
     expect(marks).toEqual([{ time: 1, kind: 'error' }]);

@@ -55,18 +55,35 @@ describe('chunkCache', () => {
     await expect(cache('k', () => Promise.resolve(buf(3)))).resolves.toHaveProperty('byteLength', 3);
   });
 
-  it('does not count a load evicted before it finished', async () => {
+  it('keeps a load under way while it evicts, shares it, and counts it once it lands', async () => {
     const cache = chunkCache(10);
     let late!: (b: ArrayBuffer) => void;
-    const slow = cache('slow', () => new Promise<ArrayBuffer>((r) => (late = r)));
+    const slowLoad = vi.fn(() => new Promise<ArrayBuffer>((r) => (late = r)));
+    const slow = cache('slow', slowLoad);
     await cache('x', () => Promise.resolve(buf(6)));
-    await cache('y', () => Promise.resolve(buf(6))); // 12 bytes: slow (first) and x go
-    late(buf(100));
-    await slow;
-    // y alone is held: a 4-byte chunk fits beside it, so y stays.
-    await cache('z', () => Promise.resolve(buf(4)));
+    await cache('y', () => Promise.resolve(buf(6))); // 12 bytes: x goes, slow (no bytes yet) stays
+    const again = cache('slow', slowLoad);
+    expect(slowLoad).toHaveBeenCalledTimes(1);
+    late(buf(4));
+    expect(await slow).toBe(await again);
+    // slow (4) and y (6) are held, 10 bytes: both answer from memory.
     const y = vi.fn(() => Promise.resolve(buf(6)));
     await cache('y', y);
+    await cache('slow', slowLoad);
     expect(y).not.toHaveBeenCalled();
+    expect(slowLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays within the limit when an older load finishes last', async () => {
+    const cache = chunkCache(10);
+    let late!: (b: ArrayBuffer) => void;
+    const k = cache('k', () => new Promise<ArrayBuffer>((r) => (late = r)));
+    await cache('x', () => Promise.resolve(buf(8)));
+    late(buf(8));
+    await k;
+    // 16 bytes: x, newer than k but not the one just loaded, goes.
+    const x = vi.fn(() => Promise.resolve(buf(8)));
+    await cache('x', x);
+    expect(x).toHaveBeenCalledTimes(1);
   });
 });

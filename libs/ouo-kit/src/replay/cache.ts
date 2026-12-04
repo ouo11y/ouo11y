@@ -29,15 +29,19 @@ export function chunkCache(maxBytes = 64 * 1024 * 1024): ChunkCache {
     }
     const body = load().then(
       (b) => {
-        // Counted only while still held: a load that was evicted before it finished is not.
+        // Counted only while still held (a failed read of the same key may have replaced it).
         if (held.get(key) === body) {
           sizes.set(key, b.byteLength);
           bytes += b.byteLength;
+          // Least recently used first; the one just loaded stays, and a load still under way
+          // holds no bytes (dropping it would only lose its sharing).
           for (const k of held.keys()) {
-            if (bytes <= maxBytes || k === key) {
+            if (bytes <= maxBytes) {
               break;
             }
-            drop(k);
+            if (k !== key && sizes.has(k)) {
+              drop(k);
+            }
           }
         }
         return b;
