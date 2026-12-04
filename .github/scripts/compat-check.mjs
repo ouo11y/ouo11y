@@ -57,17 +57,20 @@ const needCols = { "Needs collector": "collector" };
 const warnings = [];
 for (const [component, version] of Object.entries(versions)) {
   if (lines.some((r) => r.Component === component && r.Line === line(version))) continue;
+  // Only an earlier line of the same major: a new major always needs its own row.
   const earlier = lines
-    .filter((r) => r.Component === component && cmp(`${r.Line}.0`, version) < 0)
+    .filter((r) => r.Component === component && /^\d+\.\d+$/.test(r.Line))
+    .filter((r) => parse(`${r.Line}.0`)[0] === parse(version)[0] && cmp(`${r.Line}.0`, version) < 0)
     .sort((a, b) => cmp(`${b.Line}.0`, `${a.Line}.0`))[0];
   if (!earlier) {
-    fail(`${component} ${version}: no "${component} | ${line(version)}" row and no earlier line in docs/compatibility.md (add the line and what it needs)`);
+    fail(`${component} ${version}: no "${component} | ${line(version)}" row and no earlier line of the same major in docs/compatibility.md (add the line and what it needs)`);
   } else {
     warnings.push(`${component} ${version}: no "${component} | ${line(version)}" row in docs/compatibility.md; the ${earlier.Line} row stands for it (add the line when it needs something new)`);
   }
 }
 for (const row of lines) {
   if (!(row.Component in versions)) fail(`docs/compatibility.md: unknown component "${row.Component}"`);
+  if (!/^\d+\.\d+$/.test(row.Line)) fail(`docs/compatibility.md: ${row.Component} line "${row.Line}" is not major.minor`);
   for (const [col, dep] of Object.entries(needCols)) {
     const cell = row[col] ?? "-";
     if (cell === "-") continue;

@@ -6,8 +6,8 @@ every release PR) reads the two tables below with `.github/scripts/compat-check.
 when:
 
 - a component's version in `.github/release-please/manifest.json` has no line here and no earlier
-  line either (a new minor without its own row is held to the newest earlier row, with a warning:
-  add its row when the line needs something new, in the PR that makes it need it or in the release PR);
+  line of the same major (a new minor without its own row is held to the newest earlier row, with
+  a warning: add its row when the line needs something new; a new major always needs its row);
 - a "needs" bound names a version newer than the current version of that component;
 - the replay `schema_version` values below differ from what the code accepts and emits;
 - a Helm chart default image tag is newer than the released image.
