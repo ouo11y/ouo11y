@@ -263,9 +263,9 @@ func TestQueries(t *testing.T) {
 	}
 	want := []string{
 		`{ouo_project_id="demo", event_name!~"ouo[.]replay[.]chunk"} | session_id != ""`,
-		`sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id="demo", event_name="ouo.replay.chunk"} [86400s]))`,
+		`sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id="demo", event_name="ouo.replay.chunk"} | session_id=~"` + sess + `" [86400s]))`,
 		`{ouo_project_id=~".+", event_name!~"ouo[.]replay[.]chunk"} | session_id != ""`,
-		`sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id=~".+", event_name="ouo.replay.chunk"} [86400s]))`,
+		`sum by (ouo_project_id, session_id) (count_over_time({ouo_project_id=~".+", event_name="ouo.replay.chunk"} | session_id=~"` + sess + `" [86400s]))`,
 		`{ouo_project_id="demo", event_name!~"ouo[.]replay[.]chunk"} | session_id="` + sess + `"`,
 	}
 	if strings.Join(f.fl.queries, "\n") != strings.Join(want, "\n") {
