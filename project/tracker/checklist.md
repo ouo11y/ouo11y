@@ -36,6 +36,7 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 - [ ] GC10 Delete all of `examples/` (backend, kit-player, ouo-ios, ouo-mobile, ouo-web, quickstarts, sentry-mobile, sentry-web, tools), the demo backend in compose / VM / ouo-env, CI job `examples` (the browser SDK's Playwright suite moves to job `browser-e2e`), the Expo-module step of job `android`, workflow `benchmark.yml`. Founder 2026-12-04: "All old examples can go we will write our own from scratch". Closes N91 and N100. PR `chore(examples)!: delete the old examples`.
 - [ ] GC11 Sentry bridge: `replay_wire` defaults to `muninn`, `legacy` removed (its `ouoreplay` exporter went with GC1).
 - [ ] GC12 Env Grafanas still list the MVP plugin `ouo11y-rum-app` (kept `grafana-data` volume from before GC1): `ouo-env up` removes it.
+- [ ] GC13 CI coverage lost with GC10, to bring back with the new examples or the local-test redesign: the React Native Kotlin module (`sdk/react-native/android`) compiled in a host app's Gradle build (job `android` now covers only `sdk/android`), the bridge and React Native SDK against a live stack, the web journey in three browsers, the device-cost benchmark.
 
 ## 2. Kit (`@ouo11y/kit`)
 
