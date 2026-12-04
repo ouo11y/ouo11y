@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "datasource",
+  "name": "Astronomy Shop",
+  "id": "astronomy-shop-datasource",
+  "backend": true,
+  "executable": "gpx_astronomy-shop-datasource",
+  "info": {
+    "description": "The backend of the Astronomy Shop app: every page's data from Loki, Tempo and Muninn through ouo-go. It answers the app's pages, not dashboard queries.",
+    "author": { "name": "Astronomy Shop" },
+    "logos": { "small": "../img/logo.svg", "large": "../img/logo.svg" },
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  }
+}

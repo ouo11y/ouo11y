@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "Astronomy Shop",
+  "id": "astronomy-shop-app",
+  "info": {
+    "keywords": ["astronomy shop", "rum", "sessions", "replay"],
+    "description": "The Astronomy Shop's own app: overview, sessions with replay, checkout funnels, session health and vitals. Data through the nested astronomy-shop-datasource (ouo-go), replays with @ouo11y/kit.",
+    "author": { "name": "Astronomy Shop" },
+    "logos": { "small": "img/logo.svg", "large": "img/logo.svg" },
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "includes": [
+    { "type": "page", "name": "Overview", "path": "/a/astronomy-shop-app/overview", "role": "Viewer", "addToNav": true, "defaultNav": true },
+    { "type": "page", "name": "Sessions", "path": "/a/astronomy-shop-app/sessions", "role": "Viewer", "addToNav": true },
+    { "type": "page", "name": "Funnels", "path": "/a/astronomy-shop-app/funnels", "role": "Viewer", "addToNav": true },
+    { "type": "page", "name": "Health", "path": "/a/astronomy-shop-app/health", "role": "Viewer", "addToNav": true },
+    { "type": "page", "name": "Vitals", "path": "/a/astronomy-shop-app/vitals", "role": "Viewer", "addToNav": true },
+    { "type": "datasource", "name": "Astronomy Shop" }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  }
+}

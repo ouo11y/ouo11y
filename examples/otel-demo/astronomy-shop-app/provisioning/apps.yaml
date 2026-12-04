@@ -1,0 +1,11 @@
+# Enables the Astronomy Shop app. Its pages read through the nested datasource
+# `astronomy-shop` (datasources.yaml), which holds the store URLs and the Muninn read token.
+apiVersion: 1
+
+apps:
+  - type: astronomy-shop-app
+    org_id: 1
+    disabled: false
+    jsonData:
+      # The Tempo datasource the session page's trace links open in Explore.
+      tempoDatasourceUid: tempo

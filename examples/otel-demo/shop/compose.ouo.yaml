@@ -5,6 +5,8 @@
 # - frontend: built from the patched source (patches/frontend.patch): @ouo11y/browser.
 # - frontend-proxy: the released image with the patched Envoy template mounted: /ouo/ ->
 #   ouo-collector, the first-party ingest path the browser and the React Native app use.
+# - shop-grafana: the shop's own Grafana with the Astronomy Shop app (../astronomy-shop-app),
+#   served by Envoy at /grafana/ like the demo's own Grafana; it reads the ouo env's stores.
 # Images are pinned to 3.1.0 (the upstream .env says DEMO_VERSION=latest).
 
 services:
@@ -31,6 +33,21 @@ services:
     environment:
       - OUO_COLLECTOR_HOST=${OUO_COLLECTOR:?OUO_COLLECTOR}
       - OUO_COLLECTOR_PORT=4318
+      # Not `grafana`: Envoy is also on the ouo env's network, where that name is the env's.
+      - GRAFANA_HOST=shop-grafana
+    networks: [default, ouo]
+
+  # The Astronomy Shop's Grafana (built by shop.sh from ../astronomy-shop-app). Its app reads
+  # Loki, Tempo and Muninn by their service names on the ouo env's network.
+  shop-grafana:
+    image: ouo-otel-demo:astronomy-shop-grafana
+    environment:
+      - GF_SERVER_ROOT_URL=http://localhost:8080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_SECURITY_ADMIN_PASSWORD=testing567
+      - MUNINN_READ_TOKEN=${OUO_MUNINN_READ_TOKEN:-mrt_dev_0000000000000000}
+    volumes:
+      - shop-grafana-data:/var/lib/grafana
     networks: [default, ouo]
 
   # Locust with the patched locustfile (patches/load-generator.patch: a browser checkout task).
@@ -47,6 +64,9 @@ services:
 # The ouo env's network: the shop's collector and Envoy reach ouo-collector by its
 # container name (ouo-<env>-otel-collector-1), which the shop's own otel-collector
 # service name cannot shadow.
+volumes:
+  shop-grafana-data:
+
 networks:
   ouo:
     external: true

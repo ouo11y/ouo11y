@@ -1,0 +1,42 @@
+# The Astronomy Shop Grafana's datasources: the app's own backend and the ouo stores it
+# reads, by their service names on the ouo env's network (examples/otel-demo/shop/compose.ouo.yaml
+# joins it). Fixed uids: the app refers to `astronomy-shop` and `tempo` by uid.
+# ${MUNINN_READ_TOKEN} is expanded by Grafana from the container's environment; the default is
+# the development value of deploy/compose/compose.muninn.yaml, public like the other
+# development tokens.
+apiVersion: 1
+
+prune: true
+
+datasources:
+  - name: Astronomy Shop
+    uid: astronomy-shop
+    type: astronomy-shop-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      lokiUrl: http://loki:3100
+      tempoUrl: http://tempo:3200
+      muninnUrl: http://muninn:3400
+      muninnTenant: anonymous
+    secureJsonData:
+      muninnReadToken: ${MUNINN_READ_TOKEN}
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+  - name: Mimir
+    uid: mimir
+    type: prometheus
+    access: proxy
+    url: http://mimir:9009/prometheus
+    isDefault: true
+    editable: false
