@@ -187,17 +187,12 @@ is policy, not a request); its deletions are counted in `muninn.sweeper.deleted`
 
 ## 5. Sampling
 
-Less data collected is less data to keep and delete. Sampling is decided in the SDKs, once per
-session from the session id, so every tab or process agrees:
-
-| SDK | Options | Reference |
-|---|---|---|
-| `@ouo11y/browser` | `sampling.sessionRate`, `sampling.bypass.perSessionCap`, `replay.sessionRate`, `replay.bufferRate` | `sdk/browser/README.md`, "Sessions and sampling" |
-| `@ouo11y/react-native` | `session.sampleRate`, `replay.sampleRate`, `replay.onErrorSampleRate` | `sdk/react-native/README.md`, "Sampling" |
-
-A session that is not sampled sends only unhandled errors (and, on React Native, crashes and
-hangs), marked `ouo.sampling.bypass=true` and capped per session. There is no server-side cap:
-the collector stores what the SDKs send, within its per-project rate limit (`ouoratelimit`).
+Less data collected is less data to keep and delete. Sampling is decided in the SDKs, per
+session; a session that is not sampled sends only its errors (marked
+`ouo.sampling.bypass=true`). The options and their rules are in each SDK's README:
+`sdk/browser/README.md` ("Sessions and sampling") and `sdk/react-native/README.md`
+("Sampling"). There is no server-side cap: the collector stores what the SDKs send, within its
+per-project rate limit (`ouoratelimit`).
 
 ## 6. Verification
 

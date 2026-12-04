@@ -94,7 +94,7 @@ The bridge also keeps `ouo.sentry.session_match` and `ouo.sentry.measurement.*` 
 
 ## 4. Thresholds
 
-Ratings that `ouo-go` attaches to each record and summary (`good`, `needs-improvement`, `poor`), from Android vitals and Apple's guidance; they are display hints and not stored:
+Ratings (`good`, `needs-improvement`, `poor`) that `ouo-go` attaches to each record in `vitals[]` and to `summary.app_start` (the other summaries carry none), from Android vitals and Apple's guidance; they are display hints and not stored:
 
 | Vital | good | poor |
 |---|---|---|
@@ -146,7 +146,8 @@ From each `transaction` item's `measurements` (observed names and units in @sent
               "frames":{"total":1840,"slow":31,"frozen":0,"slow_ratio":0.0168},
               "stalls":{"count":2,"total_ms":340,"longest_ms":220}},
    "vitals":[{"ts":"2026-10-23T10:00:03.316Z","name":"ouo.screen.display","screen":"Home",
-              "trace_id":"<32 hex>","span_id":"<16 hex>","values":{"ttid_ms":3316.2},"rating":"poor"}]}
+              "trace_id":"<32 hex>","span_id":"<16 hex>","values":{"ttid_ms":3316.2},"rating":"poor"}],
+   "truncated":false}
   ```
 
   `summary` fields are absent (not zero) when the session has no record of that kind. `vitals[].values` holds the record's numeric attributes without their prefix (`ttid_ms`, `duration_ms`, `total`, `slow`, `frozen`, `delay_ms`, `count`, `longest_ms`, ...), `type` for app starts. `truncated` is true when the session has more vital records in the range than `EventLimit`.
