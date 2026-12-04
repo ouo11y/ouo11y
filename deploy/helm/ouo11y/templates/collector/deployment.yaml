@@ -23,7 +23,7 @@ spec:
         checksum/projects: {{ include (print $.Template.BasePath "/collector/secret-projects.yaml") . | sha256sum }}
         {{- end }}
         {{- if not .Values.muninn.existingSecret }}
-        checksum/muninn: {{ include (print $.Template.BasePath "/collector/secret-muninn.yaml") . | sha256sum }}
+        checksum/muninn: {{ include (print $.Template.BasePath "/muninn/secret.yaml") . | sha256sum }}
         {{- end }}
         {{- with .Values.collector.podAnnotations }}
         {{- toYaml . | nindent 8 }}
