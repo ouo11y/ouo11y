@@ -10,7 +10,7 @@ Clients build their own Grafana plugin on the generic libraries in `libs/` (`ouo
 `@ouo11y/kit`; [ADR-0025](docs/adr/0025-generic-libs-clients-own-plugin-and-access.md)).
 
 Status: the MVP is done; rum-api, the MVP Grafana plugin and the MVP replay path were removed on
-2026-11-15. Current work: [`project/tracker/roadmap.md`](project/tracker/roadmap.md) and
+2026-11-15. Current work:
 [`project/tracker/checklist.md`](project/tracker/checklist.md).
 
 ## Prerequisites
