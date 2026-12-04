@@ -162,7 +162,7 @@ The collector's CORS handler (rs/cors, via confighttp 0.160) only accepts an `Ac
   (`internal/{trace,logs,metrics}/otlp.go`) answers a request with zero spans / log records /
   data points `200` before `ConsumeX`, so no processor sees it: `{"resourceSpans":[]}` or an
   empty protobuf body was free of `ouoratelimit` (a rate-limit test that sends empty batches
-  sees only 200s, `project/kb-archive/upgrade-rehearsal.md`).
+  sees only 200s, `project/kb-archive/upgrade-rehearsal.md`, deleted 2026-12-04 with GC9).
 - **Receiver middlewares run after authentication.** confighttp 0.160 wraps the handler as
   `clientInfo -> otelhttp -> CORS -> auth -> body limit -> decompression -> middlewares ->
   receiver`; configgrpc appends middleware `ServerOption`s after the client-info and auth

@@ -159,7 +159,7 @@ Flutter: hidden native hook → waits 100 ms (iOS) / 300 ms (Android) → asks D
 | New Relic, Mixpanel | none needed | rrweb full/incremental events (New Relic wireframe; Mixpanel JPEG `<img>`) | H §4.2 |
 | Datadog | player | own schema (not rrweb): `records[]` with FullSnapshot 10 / Incremental 11, wireframe `shape|text|image|placeholder|webview|embedded_content`, images fetched as separate resources | G.2 |
 
-**Lesson for ouo.** Three independent vendors (PostHog, LaunchDarkly, Mixpanel, New Relic) put mobile replay into rrweb events and play them with the stock rrweb player. Sentry needed a separate video player plus an rrweb overlay. ouo already has an rrweb player in the Grafana plugin (`project/kb-archive/grafana-app-plugin.md`) and a video player for Sentry-sourced replays (`project/kb-archive/grafana-plugin-video-player.md`); screenshot frames or tiles as rrweb `<img>` mutations would let one renderer play web, mobile frames and mobile wireframes.
+**Lesson for ouo.** Three independent vendors (PostHog, LaunchDarkly, Mixpanel, New Relic) put mobile replay into rrweb events and play them with the stock rrweb player. Sentry needed a separate video player plus an rrweb overlay. ouo already has an rrweb player in the Grafana plugin (`project/kb-archive/grafana-app-plugin.md`) and a video player for Sentry-sourced replays (`project/kb-archive/grafana-plugin-video-player.md`, deleted 2026-12-04 with GC9); screenshot frames or tiles as rrweb `<img>` mutations would let one renderer play web, mobile frames and mobile wireframes.
 
 ## 4. Wire size
 
