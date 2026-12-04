@@ -6,6 +6,17 @@ export const DOMAIN = "ouo.localhost";
 export const PROTECTED = new Set(["main", "sbx"]);
 export const GRAFANA_PASSWORD = "testing567"; // every env, founder 2026-10-17
 
+// Plugins that grafana-data volumes from before #208 (2026-12-04) still hold in
+// /var/lib/grafana/plugins: the MVP app plugin (and an empty mount point of its older id).
+// No stack ships them any more; `up` removes them so kept volumes match a fresh one.
+export const STALE_GRAFANA_PLUGINS = ["ouo11y-rum-app", "ouo-rum-app"];
+
+// Shell run inside the Grafana container: removes each stale plugin dir that exists and
+// prints its name, so the caller knows whether Grafana must restart to forget it.
+export function staleGrafanaPluginsScript(dir = "/var/lib/grafana/plugins") {
+  return STALE_GRAFANA_PLUGINS.map((p) => `if [ -e '${dir}/${p}' ]; then rm -rf '${dir}/${p}' && echo '${p}'; fi`).join("; ");
+}
+
 // Services reachable through the proxy: <name>.<env host> -> container:port.
 export const ROUTES = [
   { name: "grafana", service: "grafana", port: 3000 },
