@@ -112,6 +112,23 @@ telemetry are step B).
   `getTracerProvider`, `getLoggerProvider`, `replay.start/stop/capture/mask/unmask`.
 - `beforeSend`, drop counting with the `ouo.sdk.dropped` event, `transport.shutdownDeadlineMs`.
 
+## [0.5.0](https://github.com/ouo11y/ouo11y/compare/react-native-v0.4.0...react-native-v0.5.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **examples:** the compose stack no longer runs the demo backend (port 8081), and ouo-env no longer publishes or routes it.
+* rum-api, the ouo11y-rum-app plugin, the ghcr.io/ouo11y/grafana and rum-api images and the :4319 replay receiver are gone; replay chunks go to OTLP /v1/logs and Muninn.
+
+### Changed
+
+* remove rum-api, the MVP plugin and the MVP replay path ([#208](https://github.com/ouo11y/ouo11y/issues/208)) ([d0ced8a](https://github.com/ouo11y/ouo11y/commit/d0ced8a7cff482ffa082bbb718ca4a7634c6595e))
+
+
+### Miscellaneous
+
+* **examples:** delete the old examples ([#244](https://github.com/ouo11y/ouo11y/issues/244)) ([ba764e4](https://github.com/ouo11y/ouo11y/commit/ba764e4bde2b9779875325feb659ad263ad507d1))
+
 ## [0.4.0](https://github.com/ouo11y/ouo11y/compare/react-native-v0.3.0...react-native-v0.4.0) (2026-11-13)
 
 
