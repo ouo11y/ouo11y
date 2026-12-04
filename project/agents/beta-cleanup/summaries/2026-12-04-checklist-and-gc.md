@@ -54,3 +54,9 @@ claude/plugin-funnels-overview ba1c5cec377f80f297eb2bd3eca4f8a6dfb72b38
 ```
 
 - GC5, GC6 and the tracker archive of GC8 are one commit on `claude/beta-cleanup-gc-examples` (cut from #208's branch, lychee 0 errors, check-embeds in sync), pushed as a PR once #208 merges. `tiny-shop-otel`'s hand-written replay still posts to `:4319`: N116.
+
+## Update: #208 ready
+- Review of #208 asked for five text fixes (`--muninn` instructions, the `:4319` proxy rules in `docs/first-party-endpoint.md`, the bridge §10 banner, release-check wording, the known gaps as checklist items N101 / N105 / N116); done in `fc1856bb`.
+- New react-router 6.x advisories failed `security / npm-audit` on every PR; #208 also moves `examples/ouo-web` to react-router-dom 7.18.7 (`e4d905f4`). With the plugin's dependencies gone, the runtime gate passes.
+- #208: approved, author agreed, CI 19/19 green on `e4d905f4`. #229: approved, author agreed. Merge order: #208, then #229 (rebased by beta-cleanup).
+- Worktrees left: `.claude/worktrees/beta-cleanup-208` (detached, #208 fixes, can go once #208 merges) and `.claude/worktrees/beta-cleanup-gc-examples` (GC5/GC6/GC8 commit, to push after #208).
