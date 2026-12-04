@@ -47,6 +47,8 @@ muninn:
   # Muninn base URL as seen from the collector pod when muninn.enabled is false, e.g.
   # http://muninn.muninn.svc:3400. Ignored when the chart runs Muninn.
   endpoint: ""
+  # Muninn expands the tokens into its YAML config as text, so keep them to [A-Za-z0-9_-]
+  # (the mit_/mrt_/mat_/ut_ + hex form): a space, `#`, `:` or a leading `*&!@` breaks it.
   # SECRET. auth.ingest_token: the collector's exporter sends it. Required.
   ingestToken: ""
   # SECRET. auth.read_token: your plugin backend (ouo-go) reads with it. Empty: reads answer 401.

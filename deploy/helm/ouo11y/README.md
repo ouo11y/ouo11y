@@ -30,7 +30,7 @@ Use the release name `ouo11y`: the resources are then `ouo11y-collector`, `ouo11
 `ouo11y-grafana`, and so on, as written below. Coming from chart `ouo` 0.2.0: there is no
 in-place `helm upgrade` (ADR-0029 section 4); install this chart as a new release.
 
-Verified on kind on 2026-12-04 (chart 0.3.0, values-kind.yaml): see
+Verified on kind on 2026-12-04 (this chart before its first `ouo11y` release, values-kind.yaml): see
 `project/agents/helm/summaries/2026-12-04-chart-ouo11y.md`. The earlier runs predate Muninn
 and the rename: Phase 8a (`project/agents/helm/summaries/2026-10-10-phase-8a-rev2.md`,
 `project/kb-archive/helm-kind.md`) and N12 on 2026-10-23 (S3 on in-cluster MinIO, Ingress with
@@ -310,8 +310,9 @@ release's values and so the previous chart's image tags. Rehearsed 2026-10-23 fr
 
 - Deployments carry checksums of their ConfigMaps and Secrets, so a config, project or token
   change rolls the pods.
-- Grafana uses the `Recreate` strategy (ReadWriteOnce volume): a few seconds of downtime
-  per upgrade with one replica. The collector rolls with a RollingUpdate; its Muninn exporter
+- Grafana, and Muninn on the filesystem backend, use the `Recreate` strategy (ReadWriteOnce
+  volume): a few seconds of downtime per upgrade. Chunks sent meanwhile wait in the collector's
+  disk queue. The collector rolls with a RollingUpdate; its Muninn exporter
   retries queued chunks.
 - Bundled LGTM StatefulSets roll one pod each. A StatefulSet whose pod is crash-looping does
   **not** roll to a new revision on its own; delete the pod (`kubectl delete pod ouo11y-mimir-0`)
@@ -367,7 +368,7 @@ to render without a project source), so always render with them.
 | `muninn.ingestToken` / `readToken` / `adminToken` | `""` | Muninn's `auth.*_token`; the ingest token is required, an empty read or admin token turns those routes off |
 | `muninn.existingSecret` | `""` | Secret with keys `ingest-token`, `read-token`, `admin-token`, `upload-token-<project>`, `s3-*`; replaces the inline values |
 | `muninn.uploadTokens` | `[]` | list of `{project, token}`: debug-file upload tokens (ADR-0026) |
-| `muninn.tenant` | `anonymous` | `X-Scope-OrgID` the collector sends (the chart's Muninn runs single-tenant) |
+| `muninn.tenant` | `anonymous` | `X-Scope-OrgID` the collector sends; matters only for an external multi-tenant Muninn (the chart's Muninn runs single-tenant) |
 | `muninn.storage.backend` | `filesystem` | `filesystem` (PVC, one replica) or `s3` |
 | `muninn.storage.prefix` | `""` | key prefix in the store |
 | `muninn.storage.filesystem.persistence.{existingClaim,storageClass,accessModes,size,annotations}` | `20Gi`, ReadWriteOnce | the store's PVC (kept on uninstall) |

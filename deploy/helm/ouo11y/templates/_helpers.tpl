@@ -174,7 +174,13 @@ Validation: a project must be configured (ADR-0007: there is no auth-off mode).
 {{- if and (eq $b "s3") (or (not .Values.muninn.storage.s3.endpoint) (not .Values.muninn.storage.s3.bucket)) -}}
 {{- fail "ouo: muninn.storage.backend s3 needs muninn.storage.s3.endpoint and .bucket" -}}
 {{- end -}}
+{{- $seen := dict -}}
 {{- range .Values.muninn.uploadTokens -}}
+{{- $suffix := include "ouo.envSuffix" .project -}}
+{{- if hasKey $seen $suffix -}}
+{{- fail (printf "ouo: muninn.uploadTokens projects %q and %q both map to MUNINN_UPLOAD_TOKEN_%s (each project once; ids that differ only in . or - collide)" (get $seen $suffix) (toString .project) $suffix) -}}
+{{- end -}}
+{{- $_ := set $seen $suffix (toString .project) -}}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9._-]{0,63}$" (toString .project)) -}}
 {{- fail (printf "ouo: muninn.uploadTokens project %q is not a project id" (toString .project)) -}}
 {{- end -}}
