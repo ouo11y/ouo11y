@@ -16,7 +16,8 @@ Every Grafana logs in with **admin / testing567** (`up` resets it, also for data
 point of its older id) from a `grafana-data` volume kept from before its removal (#208,
 2026-12-04), then restarts Grafana. Without this, Grafana keeps listing it under Administration >
 Plugins with a missing-signature error, because `down` keeps volumes. A new env never has it.
-The list is `STALE_GRAFANA_PLUGINS` in `lib.mjs`; no volume is purged.
+The list is `STALE_GRAFANA_PLUGINS` in `lib.mjs`; no volume is purged. Its `plugin_setting` rows stay
+in `grafana.db`: without the plugin directory Grafana ignores them.
 
 ## Commands
 
