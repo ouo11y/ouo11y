@@ -49,6 +49,9 @@ func TestServeChunk(t *testing.T) {
 				t.Fatalf("gzip %v, want %v", gz, c.gzip)
 			}
 			if c.gzip {
+				if got := res.Header.Get("Content-Length"); got != "" {
+					t.Errorf("Content-Length %q on a gzip'd answer", got)
+				}
 				if len(body) >= len(c.body)/4 {
 					t.Errorf("gzip'd to %d bytes of %d", len(body), len(c.body))
 				}
