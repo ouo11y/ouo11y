@@ -6,4 +6,6 @@ The plan is section 1 of [checklist.md](../../tracker/checklist.md). One PR at a
 |---|---|---|
 | Checklist rewritten for the paid beta, GC plan | this branch | review |
 | GC1 remove rum-api, the MVP plugin, the MVP replay path | #208 (adopted, author session ended 2026-11-26) | review |
-| GC2 to GC9 | | waiting on GC1 and the founder's answers |
+| GC2 to GC8 | #235, #237 | merged |
+| N118 chart `ouo11y` with Muninn (ADR-0029) | #238 | merged |
+| GC9 dead kb-archive entries | this branch | review |

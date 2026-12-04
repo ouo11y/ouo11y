@@ -31,7 +31,7 @@ Read on 2026-11-11 at `origin/main` 27f7101e. Sources: [collector config](../../
 
 No code or interface is kept for compatibility. These parts solved problems Muninn also has and can serve as reference:
 
-- The S3 and filesystem stores and their tests against real MinIO (`services/rum-api/internal/replay/s3*.go`, `fs.go`), described in [rum-api-config-s3.md](../../../kb-archive/rum-api-config-s3.md). The conditional `meta.json` write is no longer needed, since chunk objects are create-only.
+- The S3 and filesystem stores and their tests against real MinIO (`services/rum-api/internal/replay/s3*.go`, `fs.go`), described in the kb-archive entry `rum-api-config-s3.md` (deleted 2026-12-04 with GC9; the code went with rum-api in #208). The conditional `meta.json` write is no longer needed, since chunk objects are create-only.
 - The sweeper and lifecycle-rule ownership (`lifecycle.go`).
 - The store schema file and the refuse-to-start rule (`schema.go`).
 - The YAML config style with environment expansion.
