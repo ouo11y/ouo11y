@@ -4,6 +4,6 @@
   "sdk/ios": "0.3.0",
   "libs/ouo-kit": "0.2.0",
   "collector": "0.7.0",
-  "services/muninn": "0.2.0",
+  "services/muninn": "0.3.0",
   "deploy/helm/ouo": "0.2.0"
 }

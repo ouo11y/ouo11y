@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+## [0.3.0](https://github.com/ouo11y/ouo11y/compare/muninn-v0.2.0...muninn-v0.3.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* rum-api, the ouo11y-rum-app plugin, the ghcr.io/ouo11y/grafana and rum-api images and the :4319 replay receiver are gone; replay chunks go to OTLP /v1/logs and Muninn.
+
+### Changed
+
+* remove rum-api, the MVP plugin and the MVP replay path ([#208](https://github.com/ouo11y/ouo11y/issues/208)) ([d0ced8a](https://github.com/ouo11y/ouo11y/commit/d0ced8a7cff482ffa082bbb718ca4a7634c6595e))
+
 ## [0.2.0](https://github.com/ouo11y/ouo11y/compare/muninn-v0.1.0...muninn-v0.2.0) (2026-11-15)
 
 
