@@ -9,8 +9,8 @@ debug files go to Muninn, ouo's replay store ([ADR-0019](docs/adr/0019-collector
 Clients build their own Grafana plugin on the generic libraries in `libs/` (`ouo-go`,
 `@ouo11y/kit`; [ADR-0025](docs/adr/0025-generic-libs-clients-own-plugin-and-access.md)).
 
-Status: the MVP is done; rum-api, the MVP Grafana plugin and the MVP replay path were removed on
-2026-11-15. Current work:
+Status: the MVP is done; rum-api, the MVP Grafana plugin and the MVP replay path were removed by #208
+(merged 2026-12-04). Current work:
 [`project/tracker/checklist.md`](project/tracker/checklist.md).
 
 ## Prerequisites
@@ -65,7 +65,7 @@ Unit tests: `npm run -w sdk/browser test`, `npm run -w sdk/react-native test`,
 | `services/muninn` | Muninn, the replay and debug-file store (Go) |
 | `libs/` | `ouo-go` (Go) and `@ouo11y/kit`, generic libraries for a client's own plugin |
 | `deploy/` | `compose/` local stack and configs, `helm/` chart, `vm/` single-VM install, `envs/` named local environments (`ouo-env`), `images/`, `scripts/` |
-| `examples/ouo-web`, `examples/ouo-mobile`, `examples/ouo-ios`, `examples/sentry-mobile`, `examples/backend` | demo apps |
+| `examples/` | demo apps (web, React Native, iOS, Sentry, backend, kit player), quickstarts and example tooling |
 | `examples/quickstarts` | standalone apps run against the one-file stack, `tiny-shop-otel` (plain OpenTelemetry, no ouo SDK) |
 | `tests/e2e` | `muninn/`, the Muninn end-to-end check |
 | `docs/` | user-facing docs: [vision](docs/VISION.md), [specs](docs/specs/), [ADRs](docs/adr/README.md), [operations](docs/operations/index.md), [releasing](docs/releasing.md) ([index](docs/index.md)) |
