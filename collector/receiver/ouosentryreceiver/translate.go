@@ -246,11 +246,10 @@ func (t *translation) decode(ctx context.Context) []decodedItem {
 				translated = false
 			}
 		case "replay_event", "replay_recording":
-			// Browser replays: only the Muninn wire has a format for them (rrweb/2).
-			translated = t.r.muninnWire()
-			if translated && it.Type == "replay_event" {
+			// Browser replays, converted to rrweb/2 for Muninn (spec section 9d).
+			if it.Type == "replay_event" {
 				webEvents = append(webEvents, it.Payload)
-			} else if translated {
+			} else {
 				webRecordings = append(webRecordings, it.Payload)
 			}
 		case "replay_video":
