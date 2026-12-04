@@ -660,7 +660,8 @@ func (l *Loki) FunnelSteps(ctx context.Context, f Filters, r TimeRange, contains
 	queries := []struct{ q, by string }{
 		{f.selector(`="navigation"`), "url_path"},
 		{f.selector(`="browser.navigation"`), "url_full"},
-		{f.selector(`=~".+"`) + ` | ouo_event_custom="true" or event_name!~"` + reservedEvents + `"`, "event_name"},
+		// session_id: a backend's OTel events (proxy.access, cart.get) are not step suggestions.
+		{f.selector(`=~".+"`) + ` | session_id != "" | ouo_event_custom="true" or event_name!~"` + reservedEvents + `"`, "event_name"},
 	}
 	counts := make([]map[string]int, len(queries))
 	errs := make([]error, len(queries))
