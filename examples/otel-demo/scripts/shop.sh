@@ -62,12 +62,14 @@ case "$cmd" in
     ouo_env
     fetch
     docker build -q -t "ouo-otel-demo:$TAG-frontend" -f "$UP/src/frontend/Dockerfile" "$UP" >/dev/null
+    docker build -q -t ouo-otel-demo:astronomy-shop-grafana "$HERE/astronomy-shop-app" >/dev/null
     compose up -d --no-build --pull missing
     echo "shop on ouo env $ENV_NAME:"
     echo "  shop     http://localhost:8080"
     echo "  locust   http://localhost:8080/loadgen/"
     echo "  flags    http://localhost:8080/feature/"
-    echo "  grafana  http://grafana.$ENV_NAME.ouo.localhost (admin / testing567)"
+    echo "  app      http://localhost:8080/grafana/ (Astronomy Shop app; admin / testing567)"
+    echo "  grafana  http://grafana.$ENV_NAME.ouo.localhost (the ouo env's own; admin / testing567)"
     ;;
   down) compose down ;;
   ps) compose ps ;;

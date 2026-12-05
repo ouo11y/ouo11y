@@ -5,7 +5,8 @@ The OpenTelemetry Demo 3.1.0 ("Astronomy Shop": a multi-service backend, a Next.
 - the shop's web frontend runs **`@ouo11y/browser`** 0.4.1 instead of its bare `WebTracerProvider`;
 - its React Native app runs **`@ouo11y/react-native`** 0.4.0 instead of its web OTel tracer;
 - its backend services keep their OTel SDKs; the shop's collector exports everything to **ouo-collector**;
-- replays go to **Muninn**; the demo Grafana app plugin ([PR #236](https://github.com/ouo11y/ouo11y/pull/236), `examples/grafana-plugin`, on `ouo-go` and `@ouo11y/kit`) shows sessions, funnels, health, vitals and replays.
+- replays go to **Muninn**;
+- the shop has its own Grafana with its own app, [**Astronomy Shop**](astronomy-shop-app/README.md) (`astronomy-shop-app`, on `ouo-go` and `@ouo11y/kit`), at http://localhost:8080/grafana/. It answers the shop's questions first (is it selling, is it within its error budget: the order chain, flows, SLOs, business alerts), then shows every shopper's session with its replay, funnels, health and vitals. One plugin per client, named after the client, like every ouo11y client's.
 
 Research and the full feature map: [project/kb/demo/otel-demo/](../../project/kb/demo/otel-demo/index.md).
 
@@ -35,15 +36,17 @@ deploy/envs/ouo-env up beta-demo --muninn
 examples/otel-demo/scripts/shop.sh up --env beta-demo
 ```
 
-`shop.sh up` clones the OTel Demo at 3.1.0 into `examples/otel-demo/upstream/` (git-ignored), applies `patches/*.patch`, builds the patched frontend image and starts the core services with `shop/compose.ouo.yaml`. The demo's own observability stack (Jaeger, Prometheus, OpenSearch, Grafana) is not started: ouo replaces it.
+`shop.sh up` clones the OTel Demo at 3.1.0 into `examples/otel-demo/upstream/` (git-ignored), applies `patches/*.patch`, builds the patched frontend image and the shop's Grafana image (`astronomy-shop-app/Dockerfile`), and starts the core services with `shop/compose.ouo.yaml`. The demo's own observability stack (Jaeger, Prometheus, OpenSearch, Grafana) is not started: ouo replaces it.
 
 | What | Where |
 |---|---|
 | Shop | http://localhost:8080 |
 | Locust | http://localhost:8080/loadgen/ |
 | Feature flags | http://localhost:8080/feature/ (or `scripts/shop.sh flag <name> <variant>`) |
-| Grafana (Explore on Loki, Tempo, Mimir) | http://grafana.beta-demo.ouo.localhost, admin / testing567 |
-| Demo plugin | see [PR #236](https://github.com/ouo11y/ouo11y/pull/236) |
+| The shop's Grafana: Astronomy Shop app (opens on its Overview) | http://localhost:8080/grafana/, admin / testing567 |
+| The ouo env's own Grafana (Explore on Loki, Tempo, Mimir) | http://grafana.beta-demo.ouo.localhost, admin / testing567 |
+
+The shop has no accounts and no sign-in: each browser gets an anonymous user id (`localStorage`), which the patched frontend passes to `setUser`, so the app shows it as the session's user.
 
 The app, in the iOS Simulator:
 
@@ -67,11 +70,11 @@ Every step below was checked on 2026-12-04 against env `beta-demo`. Queries use 
 
 1. **A web session.** Open the shop, open Roof Binoculars, add it to the cart, place the order. In Loki: `{ouo_project_id="demo", service_name="frontend-web"} | session_id="<id>"` shows `session.start`, `browser.navigation` (one per route; the records after it carry `ouo.view.name`, the route template, e.g. `/product/[productId]`), `browser.user_action.click`, `browser.web_vital`, `browser.navigation_timing` and `ouo.replay.chunk`. The session id is in the page's `localStorage` key `ouo.session`.
 2. **Trace continuity.** The Place Order click is one trace: `frontend-web` `POST` → `frontend-proxy` → `frontend` `/api/checkout` → `checkout` → `cart`, `product-catalog`, `currency`, `shipping`, `quote`, `payment`, `email`, `flagd`. 47 spans over 12 services in Tempo; TraceQL `{ resource.service.name = "frontend-web" && span.session.id = "<id>" }` finds it from the session.
-3. **Web replay.** Muninn holds the session's `rrweb/2` replay (`GET /api/v1/projects/demo/sessions/<id>/replays`); the plugin plays it with kit's `RrwebPlayer`.
+3. **Web replay.** Muninn holds the session's `rrweb/2` replay (`GET /api/v1/projects/demo/sessions/<id>/replays`); the app's Session page plays it with kit's `ReplayPlayer`.
 4. **A mobile session.** In the app: Add to Cart on a product, the cart tab, Place Order. Loki, `service_name="react-native-app"`: `session.start`, `ouo.app.start`, `ouo.screen.display`, `navigation` (expo-router paths), `ui.tap`, `http.request`, `app.jank`, `app.lifecycle` and `ouo.replay.chunk`. The checkout trace goes from `react-native-app` to `payment` (47 spans, 12 services). The replay is `ouo-video/1` in Muninn, played by kit's `VideoPlayer`.
 5. **Errors users see.** `scripts/shop.sh flag paymentFailure 50%` (or `cartFailure 25%`, `productCatalogFailure on`): failed API calls become handled `exception` events in the session (the patched `utils/Request.ts` in both clients), and the backend trace carries the error.
 6. **Slow pages.** `scripts/shop.sh flag imageSlowLoad 5sec`: product images are delayed by Envoy fault injection, and LCP in `browser.web_vital` grows.
-7. **Funnels, health, vitals.** The plugin's pages read them with `ouo-go`: e.g. funnel `page:/`, `page:/product/*`, `page:/cart`, `page:/cart/checkout/*` over web sessions; health % moves while the flags are on. Pick a service on the Health page (`frontend-web` or `react-native-app`): over all services, `ouo-go`'s `Loki.Health` selector also scans the 12 backend services' logs and times out on this Loki (answers in 0.5 s for one service; the fix belongs in `ouo-go`).
+7. **The shop's business, then funnels, health, vitals.** The app's Overview and Flows read the services' own records and span metrics: checkouts against paid orders and revenue by currency, declined payments, confirmation emails and tracking ids, seven SLOs over 7 days, ten business alerts, and the feature flags that are on (flagd). With `paymentFailure 50%` the chain breaks at checkout and payment, and the Sessions page lists the shoppers who saw "Your payment could not be processed" with their replays. The Funnels, Health and Vitals pages read RUM with `ouo-go`: e.g. the funnel `page:/`, `page:/product/*`, `page:/cart`, `page:/cart/checkout/*` over web sessions; health % moves while the flags are on. The 12 backend services send OTel events into the same project (`proxy.access`, `cart.get`, …); `ouo-go` leaves them out of Health, the step suggestions and the replay hint since [#248](https://github.com/ouo11y/ouo11y/pull/248), and Loki returns 5000-line pages since [#247](https://github.com/ouo11y/ouo11y/pull/247). Before those, Health and the session list timed out once the load test had run.
 8. **Load.** `scripts/loadtest.py` below.
 
 ## Load test
