@@ -8,7 +8,7 @@ Commands: `npm run typecheck -w examples/demo-dashboard`, `npm run build -w exam
 | Overview | built 2026-12-05 |
 | Sessions, session replay | built 2026-12-05 |
 | Explore (target of every telemetry link) | built 2026-12-05 |
-| Flows, Features, Money audit, Business alerts | gear |
+| Flows (F1–F9), Features (by flow, by persona, 32 feature pages), Money audit (5 tabs, invoice story), Business alerts (21 rules) | built 2026-12-05 |
 | Endpoints, Database, Redis, Infrastructure | gear |
 | Availability, Jobs, Helper app, Admin web | gear |
 | People, Access & clearance, Settings | gear |

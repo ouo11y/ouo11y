@@ -1,0 +1,132 @@
+/* The Business pages (Flows, Features, Business alerts, Money audit). Page-local so the shared
+   styles.css stays untouched. */
+
+/* Stat tiles with a coloured top line (the app's StatTiles). */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.stat { background: var(--bg-primary); border: 1px solid var(--border-weak); border-top: 2px solid var(--text-disabled); border-radius: var(--radius); padding: 8px 10px; min-height: 84px; }
+.stat.red { border-top-color: var(--red); }
+.stat.orange { border-top-color: var(--orange); }
+.stat.green { border-top-color: var(--green); }
+.stat.blue { border-top-color: var(--blue); }
+.stat .l { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text); }
+.stat .v { font-size: 20px; color: var(--text-strong); margin: 2px 0; line-height: 1.25; }
+.stat .v.red { color: var(--red); }
+.stat .v.orange { color: var(--orange); }
+.stat .v.green { color: var(--green); }
+.stat .d { font-size: 10px; color: var(--text-muted); line-height: 1.45; }
+
+/* KPI tiles inside a panel (plain cards, title case). */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kpi { border: 1px solid var(--border-weak); border-radius: var(--radius); padding: 8px 10px; background: var(--bg-canvas); }
+.kpi .l { font-size: 10.5px; color: var(--text); }
+.kpi .v { font-size: 19px; color: var(--text-strong); display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.kpi .d { font-size: 10px; color: var(--text-muted); line-height: 1.45; }
+
+.bpanel { margin-bottom: 12px; }
+.bpanel .panel-h h3 { font-size: 12.5px; font-weight: 400; }
+.bpanel .panel-h .end a { font-size: 11px; }
+
+/* Column chart: value on top, label and change below. */
+.cols { display: flex; gap: 10px; align-items: flex-end; height: 160px; padding-top: 4px; }
+.cols .c { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.cols .c .n { font-size: 10.5px; color: var(--text-strong); margin-bottom: 3px; }
+.cols .c i { display: block; width: 100%; background: #2e4a8f; border-radius: 1px; }
+.cols .c.hi i { background: #3d71d9; }
+.cols-x { display: flex; gap: 10px; margin-top: 4px; }
+.cols-x div { flex: 1; text-align: center; font-size: 10.5px; color: var(--text); }
+.cols-x div span { display: block; color: var(--text-muted); font-size: 9.5px; }
+
+/* Mini bar charts in table cells. */
+.spark { display: inline-flex; align-items: flex-end; gap: 1px; height: 16px; vertical-align: middle; }
+.spark i { display: block; width: 5px; background: #3d71d9; border-radius: 0.5px; }
+.spark.wide i { width: 7px; }
+
+/* Funnel, step by step. */
+.funnel { display: grid; gap: 14px; }
+.funnel .st { min-width: 0; }
+.funnel .st .h { font-size: 11.5px; color: var(--text-strong); min-height: 18px; }
+.funnel .st .r { font: 10px var(--mono); color: var(--text); margin-top: 8px; min-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.funnel .st .m { font-size: 9.5px; color: var(--text-muted); min-height: 14px; }
+.funnel .st .drop { font-size: 10px; color: var(--text-muted); min-height: 18px; margin-top: 4px; }
+.funnel .st .bar { height: 90px; background: var(--bg-secondary); display: flex; align-items: flex-end; margin-top: 4px; }
+.funnel .st .bar i { display: block; width: 100%; background: #3d71d9; }
+.funnel .st .big { font-size: 18px; color: var(--text-strong); margin-top: 4px; }
+.funnel .st .pc { font-size: 10px; color: var(--text-muted); }
+.minus { display: inline-block; padding: 0 3px; border-radius: var(--radius); background: var(--red-weak); color: var(--red); font-size: 9.5px; margin-right: 4px; }
+
+/* Horizontal funnel (feature page). */
+.hfun { display: grid; grid-template-columns: 130px 1fr 150px; gap: 4px 8px; align-items: center; font-size: 10.5px; }
+.hfun .b { height: 9px; background: var(--bg-secondary); border-radius: 5px; }
+.hfun .b i { display: block; height: 100%; background: #3d71d9; border-radius: 5px; }
+
+/* Status strip at the top of a flow page. */
+.strip { display: flex; gap: 16px; align-items: flex-start; margin: 2px 0 14px; }
+.strip .eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.strip .title { font-size: 15px; color: var(--text-strong); display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+.strip .title .dt { width: 10px; height: 10px; }
+.strip .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 11.5px; align-items: center; }
+.strip .nav { margin-left: auto; display: flex; gap: 14px; font-size: 11.5px; white-space: nowrap; }
+a.bad, .bad { color: var(--red); }
+
+/* Page tabs (Features, Money audit). */
+.ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-weak); margin: 0 0 12px; align-items: flex-end; }
+.ptabs a { padding: 6px 10px 6px; font-size: 11.5px; color: var(--text-muted); border-bottom: 2px solid transparent; text-decoration: none; }
+.ptabs a.on { color: var(--text-strong); border-bottom-color: var(--accent); }
+.ptabs a:hover { color: var(--text-strong); text-decoration: none; }
+.ptabs .end { margin-left: auto; font-size: 10.5px; color: var(--text-muted); padding-bottom: 6px; }
+
+/* Tables of the business pages: rows two lines high. */
+table.t.tall td { white-space: normal; vertical-align: top; padding-top: 6px; padding-bottom: 6px; height: auto; }
+table.t td .s2 { display: block; font-size: 10px; color: var(--text-muted); line-height: 1.4; }
+table.t tr.grp td { background: var(--bg-secondary); font-size: 11px; padding: 5px 6px; }
+table.t tr.grp td .muted { font-size: 10px; margin-left: 6px; }
+table.t tr.hl td:first-child { box-shadow: inset 2px 0 var(--red); }
+table.t tr.sub td { background: var(--bg-canvas); }
+table.t td.chev { width: 14px; color: var(--text-muted); cursor: pointer; }
+.hb { font-size: 9.5px; }
+
+/* Key and value lists (the rule of an alert). */
+.kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; font-size: 11px; }
+.kv .k { color: var(--text-muted); }
+pre.sql { margin: 6px 0 0; padding: 8px 10px; background: var(--bg-canvas); border: 1px solid var(--border-weak); font: 10.5px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; }
+
+.foot { color: var(--text-muted); font-size: 10.5px; margin-top: 10px; line-height: 1.6; }
+.legend { display: flex; gap: 14px; font-size: 10.5px; color: var(--text-muted); margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.legend .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.pills2 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.pills2 span { border: 1px solid var(--border-weak); border-radius: 10px; padding: 0 8px; font-size: 10px; line-height: 17px; }
+.pills2 span i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: -2px 0 12px; font-size: 11px; }
+
+/* Money audit feed. */
+.feed .row { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border-weak); }
+.feed .row .when { font: 10.5px var(--mono); color: var(--text); }
+.feed .row .ti { color: var(--text-strong); font-size: 12px; }
+.feed .row .who { font-size: 11px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
+.feed .row .who code { font-size: 10.5px; }
+.feed .row .acts { display: flex; gap: 10px; font-size: 11px; white-space: nowrap; align-items: flex-start; }
+.feed .diff { border-left: 2px solid var(--border-medium); padding-left: 8px; margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 10.5px; align-items: center; }
+.feed .diff .rec { color: var(--text); }
+.chg { display: inline-flex; gap: 4px; align-items: center; background: var(--bg-secondary); border-radius: var(--radius); padding: 0 5px; font-size: 10px; line-height: 17px; }
+.chg .k { color: var(--text-muted); }
+.chg s { color: var(--text-muted); font-family: var(--mono); }
+.chg b { font-weight: 400; font-family: var(--mono); color: var(--text-strong); }
+.cause { display: inline-block; padding: 0 5px; border-radius: var(--radius); font-size: 9.5px; line-height: 16px; margin-top: 3px; }
+.cause.helper { background: var(--primary-weak); color: var(--blue); }
+.cause.admin { background: rgba(184, 119, 217, 0.18); color: var(--purple); }
+.cause.job { background: var(--red-weak); color: var(--red); }
+.cause.recalc { background: var(--green-weak); color: var(--green); }
+.hbars { display: grid; grid-template-columns: 140px 1fr 40px; gap: 5px 8px; align-items: center; font-size: 10.5px; }
+.hbars .b { height: 8px; }
+.hbars .b i { display: block; height: 100%; background: var(--green); border-radius: 4px; }
+.sel { height: 22px; border: 1px solid var(--border-weak); background: var(--bg-canvas); color: var(--text); border-radius: var(--radius); padding: 0 6px; font-size: 11px; }
+.empty { text-align: center; color: var(--text-muted); padding: 22px 0; font-size: 11px; }
+.locked { color: var(--text-muted); font-size: 11px; padding: 10px 0; }
+
+@media (max-width: 900px) {
+  .two { grid-template-columns: 1fr; }
+  .funnel { grid-template-columns: 1fr 1fr !important; }
+  .feed .row { grid-template-columns: 1fr; }
+}

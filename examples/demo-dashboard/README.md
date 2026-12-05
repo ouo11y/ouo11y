@@ -17,6 +17,10 @@ npm run typecheck -w examples/demo-dashboard
 | `#/overview` | Built: money chain, error budget, business alerts, platforms, needs attention |
 | `#/sessions` | Built: tiles, filters (app, person, helper id, recording, 4xx/5xx, search), 113 sessions |
 | `#/sessions/replay/<id>` | Built: the replay in `@ouo11y/kit`'s player with Activity, Network, Errors, Traces, Logs |
+| `#/flows`, `#/flows/F1`…`F9` | Built: the nine flows, each with KPI tiles, six-month trend, funnel, features, alerts and backend routes |
+| `#/features`, `#/features/by-persona`, `#/features/<id>` | Built: 32 features with health, adoption, outcome, silent failures and routes; a page per feature |
+| `#/invoice-audit` (`/export`, `/jobs`, `/visits`, `/admins`), `#/invoice-audit/helper/<id>/<MM_YYYY>` | Built: the change feed of the last 24 hours, the pay-month export, jobs, visits, admin writes, and one helper-month's invoice story |
+| `#/business-alerts`, `#/business-alerts/1`…`21` | Built: the 21 rules (`src/synthetic/alerts.ts`, which the Overview reads too), each with its history and affected rows |
 | `#/explore?ds=…&q=…` | Built: every log, trace and metric link of the app opens here; the answer is generated from the query |
 | every other page | The gear placeholder until its folder exists |
 

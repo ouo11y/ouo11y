@@ -1,3 +1,4 @@
 # demo-dashboard summaries
 
 - [2026-12-05-shell-overview-sessions.md](2026-12-05-shell-overview-sessions.md): the static site, Overview, Sessions with two recorded replays, Explore, the gear for the rest
+- [2026-12-05-business-pages.md](2026-12-05-business-pages.md): Flows, Features, Money audit and Business alerts, with one alert list the Overview shares
