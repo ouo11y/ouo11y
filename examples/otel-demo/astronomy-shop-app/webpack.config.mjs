@@ -1,8 +1,7 @@
 // The frontend bundles Grafana loads, as AMD modules: dist/module.js (the app) and
 // dist/datasource/module.js (the nested datasource), with React, Grafana's packages and the
 // libraries Grafana shares left external. Everything else (@ouo11y/kit and its
-// @rrweb/replay) is bundled. The Go backend is built after this into dist/datasource/,
-// which is cleaned here except for its gpx_ binaries.
+// @rrweb/replay) is bundled. The Go backend is built by the Dockerfile.
 import CopyPlugin from 'copy-webpack-plugin';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +21,7 @@ export default (_env, argv) => ({
     library: { type: 'amd' },
     publicPath: `public/plugins/${id}/`,
     uniqueName: id,
-    clean: { keep: /(^|\/)gpx_/ },
+    clean: true,
   },
   externals: [
     'react',
@@ -73,6 +72,8 @@ export default (_env, argv) => ({
             b.toString().replace('%VERSION%', version).replace('%TODAY%', new Date().toISOString().slice(0, 10)),
         },
         { from: 'src/img', to: 'img' },
+        // The datasource's logo: Grafana serves a nested plugin's files under its own id.
+        { from: 'src/img', to: 'datasource/img' },
         { from: 'README.md', to: '.' },
       ],
     }),

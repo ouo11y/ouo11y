@@ -25,7 +25,7 @@ export function VitalsPage({ params }: { params: URLSearchParams }) {
   const hasMobile = !!m && (m.app_start.length > 0 || m.ttid_ms.count > 0 || m.frames.total > 0 || m.stalls.count > 0);
 
   return (
-    <PluginPage>
+    <PluginPage subTitle="Is the shop fast for shoppers? Web vitals of the web shop (Google's good, needs improvement, poor) and app start, screen display and jank of the mobile app.">
       <Toolbar range={range} onRange={setRange}>
         <FilterSelect label="Project" param="project" value={project} options={facets.projects} />
         <FilterSelect label="Service" param="service" value={service} options={facets.services} />

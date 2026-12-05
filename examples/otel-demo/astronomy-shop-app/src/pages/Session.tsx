@@ -13,6 +13,7 @@ import { type SessionDetail, type SessionEvent, chunkFetcher, get, getManifest, 
 import { ErrorAlert, Loading, Tile, styles } from '../components/common';
 import { currentEvent, dateTime, duration, isError, marksOf, offset, summary, traceExploreUrl } from '../format';
 import { appUrl, href, msRange, useLoad, useTimeRange } from '../hooks';
+import { APP, WEB } from '../shop';
 
 export function SessionPage({ project, id, params }: { project: string; id: string; params: URLSearchParams }) {
   const s = useStyles2(styles);
@@ -42,15 +43,17 @@ export function SessionPage({ project, id, params }: { project: string; id: stri
   }
   const x = data.session;
   const errors = data.events.filter(isError).length;
+  const app = x.service === WEB ? 'Web shop' : x.service === APP ? 'Mobile app' : x.service;
   return (
-    <PluginPage>
+    <PluginPage
+      pageNav={{ text: `${app} session ${x.id.slice(0, 8)}`, subTitle: 'What did this shopper do and see? The replay beside the timeline: click an event to jump to it.' }}
+    >
       <div className={s.tiles}>
-        <Tile label="Session" value={<span className={s.mono}>{x.id.slice(0, 12)}…</span>} sub={x.id} />
-        <Tile label="Service" value={x.service} sub={`project ${x.project}`} />
+        <Tile label="App" value={app} sub={<span className={s.mono} title={x.id}>{`session ${x.id.slice(0, 16)}…`}</span>} />
         <Tile label="Started" value={dateTime(x.start)} sub={`lasted ${duration(x.end - x.start)}`} />
         <Tile label="Events" value={x.event_count} sub={data.truncated ? 'first 5000 shown' : undefined} />
-        <Tile label="Errors" value={errors} tone={errors > 0 ? 'error' : 'success'} />
-        {x.user && <Tile label="User" value={x.user} />}
+        <Tile label="Errors" value={errors} tone={errors > 0 ? 'error' : 'success'} sub={errors > 0 ? 'marked red on the timeline' : 'the shopper saw none'} />
+        {x.user && <Tile label="Shopper" value={<span className={s.mono}>{x.user.slice(0, 8)}</span>} sub={x.user} />}
       </div>
       <ReplayAndTimeline data={data} />
       <Traces data={data} />

@@ -1,13 +1,12 @@
 {
   "name": "astronomy-shop-app",
-  "version": "0.1.0",
+  "version": "0.2.3",
   "private": true,
-  "description": "The Astronomy Shop's own Grafana app (the beta demo's client): overview, sessions with replay, funnels, health and vitals, on ouo-go and @ouo11y/kit.",
+  "description": "The Astronomy Shop's own Grafana app (the beta demo's client): order chain, flows, SLOs, business alerts and sessions with replay, on ouo-go and @ouo11y/kit.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "webpack --mode production && node scripts/build-backend.mjs",
-    "build:frontend": "webpack --mode production",
+    "build": "webpack --mode production",
     "dev": "webpack --mode development --watch",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

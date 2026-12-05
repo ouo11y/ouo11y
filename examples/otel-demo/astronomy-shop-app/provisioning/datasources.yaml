@@ -19,6 +19,11 @@ datasources:
       tempoUrl: http://tempo:3200
       muninnUrl: http://muninn:3400
       muninnTenant: anonymous
+      # The shop's business numbers: span metrics and counters in Mimir, its feature flags in
+      # flagd (on the shop's own network), its ouo project.
+      mimirUrl: http://mimir:9009/prometheus
+      flagdUrl: http://flagd:8016
+      project: demo
     secureJsonData:
       muninnReadToken: ${MUNINN_READ_TOKEN}
   - name: Loki

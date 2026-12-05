@@ -54,7 +54,7 @@ export function FunnelsPage({ params }: { params: URLSearchParams }) {
   const facets = useFacets(range);
 
   return (
-    <PluginPage>
+    <PluginPage subTitle="Does the checkout funnel convert, and where do shoppers drop out? Pick the steps; each step lists the sessions that stopped before it.">
       <Toolbar range={range} onRange={setRange}>
         <FilterSelect label="Project" param="project" value={project} options={facets.projects} />
         <FilterSelect label="Service" param="service" value={service} options={facets.services} />

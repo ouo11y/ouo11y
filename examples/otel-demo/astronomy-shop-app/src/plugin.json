@@ -4,15 +4,27 @@
   "name": "Astronomy Shop",
   "id": "astronomy-shop-app",
   "info": {
-    "keywords": ["astronomy shop", "rum", "sessions", "replay"],
-    "description": "The Astronomy Shop's own app: overview, sessions with replay, checkout funnels, session health and vitals. Data through the nested astronomy-shop-datasource (ouo-go), replays with @ouo11y/kit.",
-    "author": { "name": "Astronomy Shop" },
-    "logos": { "small": "img/logo.svg", "large": "img/logo.svg" },
+    "keywords": [
+      "astronomy shop",
+      "orders",
+      "slo",
+      "sessions",
+      "replay"
+    ],
+    "description": "The Astronomy Shop's own app: is the shop selling, and is it within its error budget? The order chain, flows, SLOs and business alerts, and every shopper's session with its replay.",
+    "author": {
+      "name": "Astronomy Shop"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
     "version": "%VERSION%",
     "updated": "%TODAY%"
   },
   "includes": [
     { "type": "page", "name": "Overview", "path": "/a/astronomy-shop-app/overview", "role": "Viewer", "addToNav": true, "defaultNav": true },
+    { "type": "page", "name": "Flows", "path": "/a/astronomy-shop-app/flows", "role": "Viewer", "addToNav": true },
     { "type": "page", "name": "Sessions", "path": "/a/astronomy-shop-app/sessions", "role": "Viewer", "addToNav": true },
     { "type": "page", "name": "Funnels", "path": "/a/astronomy-shop-app/funnels", "role": "Viewer", "addToNav": true },
     { "type": "page", "name": "Health", "path": "/a/astronomy-shop-app/health", "role": "Viewer", "addToNav": true },

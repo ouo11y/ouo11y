@@ -4,6 +4,8 @@
 #
 #   docker build -t astronomy-shop-grafana:local examples/otel-demo/astronomy-shop-app
 #
+# CI runs the tests (job astronomy-shop-app and the go matrix); the image only builds.
+#
 # The plugin goes to /var/lib/grafana-plugins, not /var/lib/grafana/plugins: a data volume
 # on /var/lib/grafana would hide what the image ships.
 
@@ -13,7 +15,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run typecheck && npm test && npm run build:frontend
+RUN npm run build
 
 # --- backend: the datasource's Go binary, for the image's own platform ---
 FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS go
@@ -22,7 +24,6 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY pkg ./pkg
-RUN go vet ./pkg/... && go test ./pkg/...
 # Grafana runs <executable>_<os>_<arch> from the datasource plugin.json's directory.
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w" \
@@ -37,5 +38,4 @@ COPY --chown=grafana:root provisioning/datasources.yaml /etc/grafana/provisionin
 ENV GF_PATHS_PLUGINS=/var/lib/grafana-plugins \
     GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS=astronomy-shop-app,astronomy-shop-datasource \
     GF_USERS_HOME_PAGE=/a/astronomy-shop-app/overview \
-    GF_USERS_DEFAULT_THEME=dark \
-    MUNINN_READ_TOKEN=mrt_dev_0000000000000000
+    GF_USERS_DEFAULT_THEME=dark

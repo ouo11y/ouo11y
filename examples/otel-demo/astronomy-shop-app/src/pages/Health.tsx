@@ -27,7 +27,7 @@ export function HealthPage({ params }: { params: URLSearchParams }) {
   const releases = distinct((data?.buckets ?? []).map((b) => b.service_version));
 
   return (
-    <PluginPage>
+    <PluginPage subTitle="How many shopping sessions end healthy, with an error a shopper saw, or in a crash? In total, over time, by app or by release.">
       <Toolbar range={range} onRange={setRange}>
         <FilterSelect label="Project" param="project" value={project} options={facets.projects} />
         <FilterSelect label="Service" param="service" value={service} options={facets.services} />

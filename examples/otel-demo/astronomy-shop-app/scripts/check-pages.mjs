@@ -1,7 +1,7 @@
 // Checks that each page of the Astronomy Shop app gets real data from a running stack, through
 // Grafana, as the pages do: the app pages answer, module.js is served, and each backend call
-// a page makes returns data (a session with events, a replay manifest and a chunk, a funnel,
-// health, web vitals). Run against the shop's Grafana (examples/otel-demo/scripts/shop.sh up)
+// a page makes returns data (the shop's business numbers, session paths, a session with events,
+// a replay manifest and a chunk, a funnel, health, web vitals). Run against the shop's Grafana (examples/otel-demo/scripts/shop.sh up)
 // after some traffic.
 //
 //   node scripts/check-pages.mjs [grafana-url]      default http://localhost:8080/grafana, admin / testing567
@@ -40,7 +40,7 @@ function must(cond, msg) {
 const range = `from=${from}&to=${to}`;
 let list;
 
-for (const page of ['overview', 'sessions', 'funnels', 'health', 'vitals']) {
+for (const page of ['overview', 'flows', 'sessions', 'funnels', 'health', 'vitals']) {
   await check(`page /a/astronomy-shop-app/${page}`, async () => {
     const html = await req(`${base}/a/astronomy-shop-app/${page}`, 'text');
     must(html.includes('<html'), 'not an HTML page');
@@ -56,6 +56,24 @@ await check('datasource', async () => {
   const h = await req(`${base}/api/datasources/uid/astronomy-shop/health`);
   must(h.status === 'OK', h.message);
   return h.message;
+});
+
+await check('Overview and Flows (GET /shop)', async () => {
+  const s = await req(`${app}/shop?${range}`);
+  must(!s.errors, `parts not read: ${JSON.stringify(s.errors)}`);
+  must(s.orders > 0 && s.checkouts > 0, 'no order or checkout in the range');
+  must(Object.keys(s.revenue).length > 0, 'no revenue');
+  must(Object.keys(s.calls).length > 0, 'no span metrics');
+  must(Object.keys(s.sli).length > 0, 'no SLI');
+  const cur = Object.entries(s.revenue).map(([c, v]) => `${c} ${Math.round(v)}`).join(', ');
+  return `${s.orders} orders of ${Math.round(s.checkouts)} checkouts, ${cur}, ${s.payments_declined} declined, ${s.flags.length} flags on`;
+});
+
+await check('Session paths (GET /paths)', async () => {
+  const p = await req(`${app}/paths?${range}`);
+  const n = Object.keys(p.paths).length;
+  must(n > 0, 'no session with a page');
+  return `${n} sessions with pages`;
 });
 
 await check('Sessions', async () => {

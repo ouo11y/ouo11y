@@ -306,7 +306,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build:frontend
+      - run: npm run build
 
   # The browser SDK's Playwright suite against its collector stub, in Chromium, Firefox and
   # WebKit (checklist N25), inside the Playwright image (same version as the npm package, pinned

@@ -3,6 +3,7 @@ import type { AppRootProps } from '@grafana/data';
 import { createContext, useContext } from 'react';
 
 import { useLoc } from './hooks';
+import { FlowsPage } from './pages/Flows';
 import { FunnelsPage } from './pages/Funnels';
 import { HealthPage } from './pages/Health';
 import { OverviewPage } from './pages/Overview';
@@ -29,6 +30,9 @@ export function App({ meta }: AppRootProps<AppSettings>) {
       break;
     case 'health':
       body = <HealthPage params={loc.params} />;
+      break;
+    case 'flows':
+      body = <FlowsPage params={loc.params} />;
       break;
     case 'vitals':
       body = <VitalsPage params={loc.params} />;

@@ -40,6 +40,10 @@ type Settings struct {
 	TempoURL     string `json:"tempoUrl"`
 	MuninnURL    string `json:"muninnUrl"`
 	MuninnTenant string `json:"muninnTenant"`
+	MimirURL     string `json:"mimirUrl"`
+	FlagdURL     string `json:"flagdUrl"`
+	// Project is the shop's ouo project id.
+	Project string `json:"project"`
 }
 
 // App is one datasource instance. Grafana proxies /api/datasources/uid/<uid>/resources/*
@@ -49,6 +53,11 @@ type App struct {
 	loki   *ouogo.Loki
 	tempo  *ouogo.Tempo
 	muninn *ouogo.Muninn
+	// lokiMetrics and mimir answer the instant metric queries of the business numbers (shop.go).
+	lokiMetrics *metricsClient
+	mimir       *metricsClient
+	flagdURL    string
+	project     string
 	now    func() time.Time
 }
 
@@ -83,6 +92,11 @@ func New(cfg Settings, muninnReadToken, tempoToken string) *App {
 			ReadToken: muninnReadToken,
 		},
 	}
+	metrics := &http.Client{Timeout: 60 * time.Second}
+	a.lokiMetrics = &metricsClient{name: "Loki", url: a.loki.URL, path: "/loki/api/v1/query", http: metrics}
+	a.mimir = &metricsClient{name: "Mimir", url: def(cfg.MimirURL, "http://mimir:9009/prometheus"), path: "/api/v1/query", http: metrics, sem: make(chan struct{}, 3)}
+	a.flagdURL = def(cfg.FlagdURL, "http://flagd:8016")
+	a.project = def(cfg.Project, "demo")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /me", a.me)
 	mux.HandleFunc("GET /sessions", a.sessions)
@@ -94,6 +108,8 @@ func New(cfg Settings, muninnReadToken, tempoToken string) *App {
 	mux.HandleFunc("GET /funnel/steps", a.funnelSteps)
 	mux.HandleFunc("GET /health", a.health)
 	mux.HandleFunc("GET /vitals", a.vitals)
+	mux.HandleFunc("GET /shop", a.shop)
+	mux.HandleFunc("GET /paths", a.paths)
 	a.CallResourceHandler = httpadapter.New(mux)
 	return a
 }
@@ -106,6 +122,8 @@ func (a *App) CheckHealth(ctx context.Context, _ *backend.CheckHealthRequest) (*
 		{"Loki", a.loki.URL + "/loki/api/v1/labels?since=5m"},
 		{"Tempo", a.tempo.URL + "/ready"},
 		{"Muninn", a.muninn.URL + "/ready"},
+		// Mimir's /ready has the same trap as Loki's.
+		{"Mimir", a.mimir.url + "/api/v1/status/buildinfo"},
 	} {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, st.url, nil)
 		if err != nil {
@@ -120,7 +138,7 @@ func (a *App) CheckHealth(ctx context.Context, _ *backend.CheckHealthRequest) (*
 			return &backend.CheckHealthResult{Status: backend.HealthStatusError, Message: fmt.Sprintf("%s answered %d", st.name, res.StatusCode)}, nil
 		}
 	}
-	return &backend.CheckHealthResult{Status: backend.HealthStatusOk, Message: "Loki, Tempo and Muninn answer. The Astronomy Shop pages read through this datasource."}, nil
+	return &backend.CheckHealthResult{Status: backend.HealthStatusOk, Message: "Loki, Tempo, Muninn and Mimir answer. The Astronomy Shop pages read through this datasource."}, nil
 }
 
 // seesIdentity: the user behind a session is shown to Editors and Admins.
