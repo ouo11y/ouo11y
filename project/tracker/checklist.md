@@ -49,6 +49,7 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 ## 3. Demo
 
 - [ ] N98 Full demo: the OpenTelemetry Demo running on the ouo stack (collector, Muninn, Loki / Tempo / Mimir) with `@ouo11y/browser` in its frontend, plus the mobile apps (React Native, and native iOS / Android once released), traces joined from device to backend, replays playing through a demo plugin built on N97.
+- [ ] N121 Static demo dashboard for the website (`examples/demo-dashboard`): a client's app for the fictional Tendlo with synthetic data, page by page; unbuilt pages show a gear. Overview, Sessions, the session replay (kit player) and Explore built 2026-12-05; the other 15 pages follow.
 - [ ] N99 Where the hosted demo runs and who can reach it. **[founder]** (was B8's open question)
 - [x] N100 [closed by GC10: examples removed] Keep `examples/{ouo-web,ouo-mobile,ouo-ios,sentry-mobile,backend}` and their CI journey + `verify` (Loki, Tempo, Muninn checks after GC1) green; drop any example the full demo makes redundant.
 

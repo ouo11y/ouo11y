@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "sdk/*",
-    "libs/ouo-kit"
+    "libs/ouo-kit",
+    "examples/demo-dashboard"
   ],
   "engines": {
     "node": ">=24"

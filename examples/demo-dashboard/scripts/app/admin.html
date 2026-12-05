@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Tendlo Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 Inter, -apple-system, Arial, sans-serif; background: #f6f7f9; color: #1d2433; display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+  aside { background: #17323a; color: #c9dbd6; padding: 18px 12px; }
+  aside .brand { color: #fff; font-weight: 700; font-size: 18px; padding: 0 8px 18px; }
+  aside a { display: block; padding: 8px; border-radius: 6px; color: inherit; text-decoration: none; cursor: pointer; }
+  aside a.on { background: #24505b; color: #fff; }
+  main { padding: 22px 28px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .muted { color: #6a7385; font-size: 13px; }
+  .bar { display: flex; gap: 10px; margin: 16px 0; }
+  input, select { height: 34px; border: 1px solid #d5d9e0; border-radius: 6px; padding: 0 10px; font: inherit; background: #fff; }
+  .b { height: 34px; border: 0; border-radius: 6px; padding: 0 14px; background: #1f7a6a; color: #fff; font-weight: 600; cursor: pointer; }
+  .b.sec { background: #e7ecef; color: #1d2433; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eef0f3; font-size: 13px; }
+  th { background: #fafbfc; color: #6a7385; font-weight: 600; font-size: 12px; }
+  tr.r { cursor: pointer; } tr.r:hover td { background: #f3f8f7; }
+  .tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .ok { background: #e3f4ee; color: #1f7a6a; } .warn { background: #fff1dc; color: #a65d00; } .bad { background: #fde7e7; color: #b3261e; }
+  .page { display: none; } .page.on { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
+  .kpi { background: #fff; border-radius: 8px; padding: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .kpi b { display: block; font-size: 24px; }
+  .err { margin-top: 14px; background: #fde7e7; color: #b3261e; border: 1px solid #f3b8b4; padding: 10px 12px; border-radius: 6px; display: none; }
+  .err.on { display: block; }
+  .loading { opacity: .45; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">● Tendlo Admin</div>
+  <a id="n-dash" class="on">Dashboard</a>
+  <a id="n-visits">Visits</a>
+  <a id="n-close">Month close</a>
+  <a id="n-inv">Invoices</a>
+  <a id="n-helpers">Helpers</a>
+</aside>
+<main>
+  <section class="page on" id="p-dash">
+    <h1>Good evening, Office Team</h1><div class="muted">Region North · December</div>
+    <div class="grid">
+      <div class="kpi"><span class="muted">Visits this month</span><b>3,912</b></div>
+      <div class="kpi"><span class="muted">Unsigned visits</span><b>83</b></div>
+      <div class="kpi"><span class="muted">Months to confirm</span><b>164</b></div>
+    </div>
+  </section>
+  <section class="page" id="p-close">
+    <h1>Month close · November</h1><div class="muted">Helpers who have not confirmed their month. Confirm-All confirms every month whose visits are all signed.</div>
+    <div class="bar"><input id="q" placeholder="Search helper id" /><select><option>All regions</option><option>North</option></select><button class="b sec" id="filter">Filter</button><button class="b" id="confirmall">Confirm all</button></div>
+    <table id="tbl">
+      <thead><tr><th>Helper</th><th>Visits</th><th>Hours</th><th>Unsigned</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="r"><td>Helper 21877</td><td>34</td><td>61.5</td><td>0</td><td><span class="tag warn">open</span></td></tr>
+        <tr class="r"><td>Helper 19032</td><td>28</td><td>49.0</td><td>2</td><td><span class="tag bad">unsigned visits</span></td></tr>
+        <tr class="r"><td>Helper 22410</td><td>41</td><td>77.0</td><td>0</td><td><span class="tag warn">open</span></td></tr>
+        <tr class="r"><td>Helper 18566</td><td>19</td><td>31.5</td><td>1</td><td><span class="tag bad">unsigned visits</span></td></tr>
+        <tr class="r"><td>Helper 23014</td><td>37</td><td>66.0</td><td>0</td><td><span class="tag warn">open</span></td></tr>
+      </tbody>
+    </table>
+    <div class="err" id="err">Confirm-All failed: 14 months could not be confirmed (visit without signature). Request id 9f2c51e4.</div>
+  </section>
+  <section class="page" id="p-helper">
+    <h1>Helper 19032</h1><div class="muted">November · 28 visits · 49.0 h</div>
+    <table style="margin-top:16px"><thead><tr><th>Date</th><th>Client</th><th>Hours</th><th>Signature</th></tr></thead>
+    <tbody><tr><td>3 Nov</td><td>Client 40217</td><td>2.0</td><td><span class="tag ok">signed</span></td></tr>
+    <tr><td>12 Nov</td><td>Client 38804</td><td>2.5</td><td><span class="tag bad">missing</span></td></tr>
+    <tr><td>19 Nov</td><td>Client 38804</td><td>2.5</td><td><span class="tag bad">missing</span></td></tr>
+    <tr><td>26 Nov</td><td>Client 41192</td><td>2.0</td><td><span class="tag ok">signed</span></td></tr></tbody></table>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  window.__nav = (p, n) => { document.querySelectorAll('.page').forEach((x) => x.classList.toggle('on', x.id === p)); document.querySelectorAll('aside a').forEach((a) => a.classList.toggle('on', a.id === n)); };
+  $('n-close').onclick = () => window.__nav('p-close', 'n-close');
+  $('n-dash').onclick = () => window.__nav('p-dash', 'n-dash');
+  $('confirmall').onclick = () => { $('tbl').classList.add('loading'); setTimeout(() => { $('tbl').classList.remove('loading'); $('err').classList.add('on'); }, 1600); };
+  document.querySelectorAll('tr.r')[1].onclick = () => window.__nav('p-helper', 'n-close');
+</script>
+</body>
+</html>
