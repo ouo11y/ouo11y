@@ -8,7 +8,6 @@ const n: ShopNumbers = {
   to: 86_400_000,
   flags: [{ key: 'paymentFailure', variant: '50%' }],
   live_sessions: { 'frontend-web': 3 },
-  sessions: { 'frontend-web': 843, 'react-native-app': 2 },
   health: {
     'frontend-web': { total: 1096, healthy: 1054, errored: 42, crashed: 0 },
     'react-native-app': { total: 2, healthy: 1, errored: 0, crashed: 1 },
@@ -18,6 +17,7 @@ const n: ShopNumbers = {
   checkouts: 1552,
   checkouts_failed: 254,
   orders: 1296,
+  orders_settled: 1290,
   revenue: { CAD: 702135, USD: 3270214 },
   payments: 1296,
   payments_declined: 254,
@@ -25,7 +25,7 @@ const n: ShopNumbers = {
   shipped: 1296,
   calls: { checkout: 1552, payment: 1552, cart: 17853, 'frontend-proxy': 132992, flagd: 98604 },
   span_errors: { checkout: 254, payment: 254, cart: 57, flagd: 101, 'frontend-proxy': 203 },
-  error_logs: { payment: 254, 'load-generator': 128 },
+  error_logs: { payment: 7 },
   slowest: [{ service: 'frontend', name: 'POST /api/checkout', p95_ms: 154 }],
   web_vitals: { lcp: 600, inp: 64, cls: 0.16 },
   user_errors: [],
@@ -76,8 +76,19 @@ describe('the order chain', () => {
     expect(step('shipping').tone).toBe('healthy');
   });
 
-  it('flags an order without its email at once', () => {
-    expect(chain({ ...n, emails: 1295 }).find((s) => s.key === 'email')!.tone).toBe('broken');
+  it('flags a settled order without its email at once', () => {
+    expect(chain({ ...n, emails: 1289 }).find((s) => s.key === 'email')!.tone).toBe('broken');
+  });
+
+  it('does not flag orders of the last minute whose email is still on its way', () => {
+    // 1,296 orders, 1,290 of them settled, 1,290 emails: the 6 newest are not missing yet.
+    expect(chain({ ...n, emails: 1290 }).find((s) => s.key === 'email')!.tone).toBe('healthy');
+    expect(alerts({ ...n, emails: 1290 }).find((a) => a.key === 'no_email')!.firing).toBe(false);
+  });
+
+  it('counts shoppers from the health totals, like the Health page', () => {
+    expect(step('visits').value).toBe('1,098');
+    expect(step('visits').lines[0]).toBe('sessions: web 1,096 · app 2');
   });
 });
 

@@ -57,8 +57,9 @@ type App struct {
 	lokiMetrics *metricsClient
 	mimir       *metricsClient
 	flagdURL    string
+	httpc       *http.Client // Mimir, Loki metric queries and flagd
 	project     string
-	now    func() time.Time
+	now         func() time.Time
 }
 
 // NewDatasource builds an instance from the settings Grafana passes; a settings change
@@ -93,6 +94,7 @@ func New(cfg Settings, muninnReadToken, tempoToken string) *App {
 		},
 	}
 	metrics := &http.Client{Timeout: 60 * time.Second}
+	a.httpc = metrics
 	a.lokiMetrics = &metricsClient{name: "Loki", url: a.loki.URL, path: "/loki/api/v1/query", http: metrics}
 	a.mimir = &metricsClient{name: "Mimir", url: def(cfg.MimirURL, "http://mimir:9009/prometheus"), path: "/api/v1/query", http: metrics, sem: make(chan struct{}, 3)}
 	a.flagdURL = def(cfg.FlagdURL, "http://flagd:8016")

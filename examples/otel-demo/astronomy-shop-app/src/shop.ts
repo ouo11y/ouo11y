@@ -8,13 +8,14 @@ export interface ShopNumbers {
   to: number;
   flags: Array<{ key: string; variant: string }>;
   live_sessions: Record<string, number>;
-  sessions: Record<string, number>;
   health: Record<string, { total: number; healthy: number; errored: number; crashed: number }>;
   product_views: number;
   cart_adds: number;
   checkouts: number;
   checkouts_failed: number;
   orders: number;
+  /** Orders placed until a minute before `to`: their email and tracking id had time to land. */
+  orders_settled: number;
   revenue: Record<string, number>;
   payments: number;
   payments_declined: number;
@@ -103,8 +104,8 @@ export function alerts(n: ShopNumbers): BusinessAlert[] {
   const list = [
     a('payments_declined', 'Payments declined', 'F3', n.payments_declined, 'charges refused'),
     a('checkouts_failed', 'Checkouts that ended in an error', 'F3', n.checkouts_failed, 'PlaceOrder errors'),
-    a('no_email', 'Paid orders with no confirmation email', 'F4', n.orders - n.emails, 'orders'),
-    a('no_tracking', 'Paid orders with no tracking id', 'F4', n.orders - n.shipped, 'orders'),
+    a('no_email', 'Paid orders with no confirmation email', 'F4', n.orders_settled - n.emails, 'orders'),
+    a('no_tracking', 'Paid orders with no tracking id', 'F4', n.orders_settled - n.shipped, 'orders'),
     a('cart_failed', 'Add to cart failed', 'F2', n.span_errors['cart'] ?? 0, 'cart calls in error'),
     a('catalog_failed', 'Product catalog failed', 'F1', n.span_errors['product-catalog'] ?? 0, 'catalog calls in error'),
     a('recs_failed', 'Recommendations or ads failed', 'F5', sum(n.span_errors, ['recommendation', 'ad']), 'calls in error'),
@@ -138,7 +139,7 @@ const SLOS: Array<Pick<Slo, 'key' | 'name' | 'flow' | 'target'>> = [
   { key: 'checkout', name: 'Checkout succeeds', flow: 'F3', target: 0.99 },
   { key: 'payment', name: 'Payment is charged', flow: 'F3', target: 0.995 },
   { key: 'cart', name: 'Add to cart succeeds', flow: 'F2', target: 0.999 },
-  { key: 'product_page', name: 'Product page answers < 1 s', flow: 'F1', target: 0.99 },
+  { key: 'product_page', name: 'Product page answers within 1.024 s', flow: 'F1', target: 0.99 },
   { key: 'lcp', name: 'Good LCP (< 2.5 s)', flow: 'F1', target: 0.9 },
   { key: 'web_sessions', name: 'Web sessions without an error', flow: 'web', target: 0.99 },
   { key: 'app_crash_free', name: 'App sessions crash-free', flow: 'mobile', target: 0.998 },
@@ -175,7 +176,7 @@ export function budget(left: number): string {
 /** "1 session", "2 sessions". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${int(n)} ${Math.round(n) === 1 ? one : many}`;
 
-/** "Checkout succeeds is frozen; Product page answers < 1 s comes first." */
+/** "Checkout succeeds is frozen; Product page answers within 1.024 s comes first." */
 export function policy(list: Slo[]): string {
   const frozen = list.filter((s) => s.verdict === 'Feature freeze').map((s) => s.name);
   const first = list.filter((s) => s.verdict === 'Reliability first').map((s) => s.name);
@@ -210,10 +211,11 @@ const toneOf = (bad: number, of: number, brokenAt = 0.01): Tone =>
   bad <= 0 ? 'healthy' : of > 0 && bad / of >= brokenAt ? 'broken' : 'watch';
 
 export function chain(n: ShopNumbers): ChainStep[] {
-  const web = n.sessions[WEB] ?? 0;
-  const app = n.sessions[APP] ?? 0;
-  const noEmail = Math.max(0, n.orders - n.emails);
-  const noTracking = Math.max(0, n.orders - n.shipped);
+  // Sessions started in the range: the same totals as the Health page.
+  const web = n.health[WEB]?.total ?? 0;
+  const app = n.health[APP]?.total ?? 0;
+  const noEmail = Math.max(0, n.orders_settled - n.emails);
+  const noTracking = Math.max(0, n.orders_settled - n.shipped);
   const cartErrors = n.span_errors['cart'] ?? 0;
   const paid = n.checkouts - n.checkouts_failed;
   return [
@@ -258,7 +260,7 @@ export function chain(n: ShopNumbers): ChainStep[] {
       title: 'Confirmation',
       value: int(n.emails),
       lines: [`emails for ${int(n.orders)} orders`, noEmail > 0 ? `${int(noEmail)} orders got no email` : 'every order got one'],
-      tone: toneOf(noEmail, n.orders, 0),
+      tone: toneOf(noEmail, n.orders_settled, 0),
       page: 'flows',
     },
     {
@@ -266,7 +268,7 @@ export function chain(n: ShopNumbers): ChainStep[] {
       title: 'Shipping',
       value: int(n.shipped),
       lines: ['orders shipped with a tracking id', noTracking > 0 ? `${int(noTracking)} orders not shipped` : 'every order shipped'],
-      tone: toneOf(noTracking, n.orders, 0),
+      tone: toneOf(noTracking, n.orders_settled, 0),
       page: 'flows',
     },
   ];
@@ -329,7 +331,7 @@ export function flows(n: ShopNumbers): Flow[] {
       name: 'Confirmation & shipping',
       question: 'Does every paid order get its email and a tracking id?',
       path: 'order → email → shipping',
-      now: n.orders > 0 ? `${percent(Math.min(n.emails, n.orders) / n.orders)} confirmed` : 'no order',
+      now: n.orders_settled > 0 ? `${percent(Math.min(n.emails, n.orders_settled) / n.orders_settled)} confirmed` : 'no order',
       nowSub: `${int(n.emails)} emails · ${int(n.shipped)} tracking ids for ${int(n.orders)} orders`,
       services: ['email', 'shipping'],
     },
@@ -386,7 +388,7 @@ export function platforms(n: ShopNumbers): Platforms {
     .reduce((acc, [, v]) => acc + v, 0);
   return {
     web: {
-      sessions: w?.total ?? n.sessions[WEB] ?? 0,
+      sessions: w?.total ?? 0,
       healthy: w && w.total > 0 ? w.healthy / w.total : undefined,
       errored: w?.errored ?? 0,
       lcp: n.web_vitals['lcp'],
@@ -395,7 +397,7 @@ export function platforms(n: ShopNumbers): Platforms {
       live: n.live_sessions[WEB] ?? 0,
     },
     app: {
-      sessions: a?.total ?? n.sessions[APP] ?? 0,
+      sessions: a?.total ?? 0,
       crashFree: a && a.total > 0 ? (a.total - a.crashed) / a.total : undefined,
       crashed: a?.crashed ?? 0,
       live: n.live_sessions[APP] ?? 0,

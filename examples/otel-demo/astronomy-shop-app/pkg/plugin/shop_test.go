@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ type vectors struct {
 	status   int
 	inFlight atomic.Int32
 	maxSeen  atomic.Int32
+	at       sync.Map // query → the time it was asked at
 }
 
 func (v *vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +47,7 @@ func (v *vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query().Get("query")
+	v.at.Store(q, r.URL.Query().Get("time"))
 	res := "[]"
 	for _, rule := range v.rules {
 		if strings.Contains(q, rule[0]) {
@@ -61,12 +64,13 @@ func val(labels string, v float64) string {
 
 func TestShopNumbers(t *testing.T) {
 	loki := &vectors{rules: [][2]string{
-		{`event_name="session.start"`, "[" + val(`{"service_name":"frontend-web"}`, 843) + "," + val(`{"service_name":"react-native-app"}`, 2) + "]"},
+		{`|= "order placed" [86340s]`, "[" + val(`{}`, 1290) + "]"},
 		{`|= "order placed"`, "[" + val(`{}`, 1296) + "]"},
+		{`unwrap amount_nanos`, "[" + val(`{"amount_currencyCode":"USD"}`, 0.5) + "]"},
 		{`unwrap amount_units_low`, "[" + val(`{"amount_currencyCode":"USD"}`, 3270214) + "," + val(`{"amount_currencyCode":"CAD"}`, 702135) + "]"},
 		{`|= "Transaction complete"`, "[" + val(`{}`, 1296) + "]"},
 		{`cart.add_item|email.confirmation_sent`, "[" + val(`{"event_name":"cart.add_item"}`, 4201) + "," + val(`{"event_name":"email.confirmation_sent"}`, 1290) + "," + val(`{"event_name":"shipping.tracking_id.created"}`, 1296) + "]"},
-		{`severity_text=~`, "[" + val(`{"service_name":"payment"}`, 254) + "]"},
+		{`severity_text=~`, "[" + val(`{"service_name":"payment"}`, 7) + "]"},
 		{`event_name="exception"`, "[" + val(`{"service_name":"frontend-web","exception_type":"Error","exception_message":"Your payment could not be processed.","ouo_view_name":"/cart","url_path":"/api/checkout","http_response_status_code":"422"}`, 42) + "]"},
 		{`quantile_over_time`, "[" + val(`{"browser_web_vital_name":"lcp"}`, 612) + "]"},
 		{`browser_web_vital_rating="good"`, "[" + val(`{}`, 90) + "]"},
@@ -93,7 +97,9 @@ func TestShopNumbers(t *testing.T) {
 
 	a := New(Settings{LokiURL: ls.URL, MimirURL: ms.URL, FlagdURL: flagd.URL}, "", "")
 	a.now = func() time.Time { return t0 }
-	status, _, body := call(t, a, "Viewer", fmt.Sprintf("/shop?from=%d&to=%d", t0.Add(-24*time.Hour).UnixMilli(), t0.UnixMilli()))
+	// The page's range ends an hour ago: live is still read at now.
+	to := t0.Add(-time.Hour)
+	status, _, body := call(t, a, "Viewer", fmt.Sprintf("/shop?from=%d&to=%d", to.Add(-24*time.Hour).UnixMilli(), to.UnixMilli()))
 	if status != 200 {
 		t.Fatalf("status %d: %s", status, body)
 	}
@@ -110,10 +116,27 @@ func TestShopNumbers(t *testing.T) {
 			t.Errorf("%s = %v, want %v", name, got, want)
 		}
 	}
-	check("web sessions", s.Sessions["frontend-web"], 843)
+	check("orders settled", s.OrdersSettled, 1290)
+	asked := func(c *vectors, sub string) (at string) {
+		c.at.Range(func(q, v any) bool {
+			if strings.Contains(q.(string), sub) {
+				at = v.(string)
+				return false
+			}
+			return true
+		})
+		return at
+	}
+	if got, want := asked(loki, `[15m]`), fmt.Sprint(t0.Unix()); got != want {
+		t.Errorf("live asked at %s, want now %s", got, want)
+	}
+	if got, want := asked(loki, `|= "order placed" [86340s]`), fmt.Sprint(to.Add(-settle).Unix()); got != want {
+		t.Errorf("settled orders asked at %s, want %s", got, want)
+	}
+	check("error logs payment", s.ErrorLogs["payment"], 7)
 	check("orders", s.Orders, 1296)
 	check("emails", s.Emails, 1290)
-	check("revenue USD", s.Revenue["USD"], 3270214)
+	check("revenue USD", s.Revenue["USD"], 3270214.5)
 	check("checkouts", s.Checkouts, 1552)
 	check("checkouts failed", s.CheckoutsFailed, 254)
 	check("payments declined", s.PaymentsDeclined, 254)
@@ -156,7 +179,9 @@ func TestShopPartFails(t *testing.T) {
 }
 
 func TestPaths(t *testing.T) {
-	line := func(ns int64, labels string) string { return fmt.Sprintf(`{"stream":%s,"values":[["%d",""]]}`, labels, ns) }
+	line := func(ns int64, labels string) string {
+		return fmt.Sprintf(`{"stream":%s,"values":[["%d",""]]}`, labels, ns)
+	}
 	loki := &vectors{streams: "[" + strings.Join([]string{
 		line(3, `{"session_id":"a","url_full":"http://localhost:8080/cart?x=1"}`),
 		line(1, `{"session_id":"a","url_full":"http://localhost:8080/"}`),

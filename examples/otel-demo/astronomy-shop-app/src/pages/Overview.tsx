@@ -32,9 +32,7 @@ function Overview({ n }: { n: ShopNumbers }) {
   const sl = slos(n);
   const p = platforms(n);
   const failed = Object.keys(n.errors ?? {});
-  const backendErrors = Object.entries(n.error_logs)
-    .filter(([svc]) => !['load-generator', 'otelcol-contrib'].includes(svc))
-    .sort((a, b) => b[1] - a[1]);
+  const backendErrors = Object.entries(n.error_logs).sort((a, b) => b[1] - a[1]);
 
   return (
     <>

@@ -26,3 +26,10 @@ The founder compared the app (PR #251) with another client's plugin and found it
 ## Running
 
 Env `beta-demo` and the shop (`otel-shop`) are up, with `shop-grafana` at http://localhost:8080/grafana/ (admin / testing567).
+
+## Second review of #251 (answered the same day)
+
+- Shoppers on the Overview now come from the health totals (the same 1,096 web sessions as the Platforms card and the Health page); the separate `session.start` count is gone.
+- Live sessions are queried at now; the email and tracking alerts compare with the orders settled a minute before the range's end (`orders_settled`); revenue adds the nanos; both unwraps drop parse errors (`| __error__=""`); payments declined come from the payment service's span errors; error logs leave out the load generator and the collector; flags() uses the App's own HTTP client; shop and paths share one range helper (`window`). The product-page SLO is named "within 1.024 s", the bucket it reads.
+- Verified: `go vet`, `go test ./...`, typecheck and 42 vitest tests pass; rebuilt as 0.2.4 and `node scripts/check-pages.mjs` passes on env `beta-demo` (1296 orders, USD 3,271,108 and CAD 702,194 with cents, 255 declined); in Chrome the Overview shows 1,098 shoppers (web 1,096 · app 2), matching the Platforms card.
+- Left running, not mine: the container `ouo-demo-app-grafana-beta-demo` (port 3991) from the earlier plugin session of #236, which #251 supersedes. Remove it with `docker rm -f ouo-demo-app-grafana-beta-demo` once #236 is closed.

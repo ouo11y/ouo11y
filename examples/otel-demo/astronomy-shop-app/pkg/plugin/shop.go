@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -76,28 +77,30 @@ type Shop struct {
 
 	Flags []Flag `json:"flags"`
 
-	LiveSessions map[string]float64 `json:"live_sessions"` // by service, last 15 minutes
-	Sessions     map[string]float64 `json:"sessions"`      // started, by service
-	Health       map[string]Health  `json:"health"`        // by service
+	LiveSessions map[string]float64 `json:"live_sessions"` // by service, the 15 minutes before now
+	Health       map[string]Health  `json:"health"`        // sessions started in the range, by service
 
-	ProductViews     float64            `json:"product_views"` // product page API calls
-	CartAdds         float64            `json:"cart_adds"`
-	Checkouts        float64            `json:"checkouts"` // PlaceOrder calls
-	CheckoutsFailed  float64            `json:"checkouts_failed"`
-	Orders           float64            `json:"orders"` // "order placed"
-	Revenue          map[string]float64 `json:"revenue"` // charged, by currency, whole units
-	Payments         float64            `json:"payments"` // charges completed
-	PaymentsDeclined float64            `json:"payments_declined"`
+	ProductViews    float64 `json:"product_views"` // product page API calls
+	CartAdds        float64 `json:"cart_adds"`
+	Checkouts       float64 `json:"checkouts"` // PlaceOrder calls
+	CheckoutsFailed float64 `json:"checkouts_failed"`
+	Orders          float64 `json:"orders"` // "order placed"
+	// OrdersSettled are the orders placed until settle before to: their email and tracking id
+	// had time to be recorded inside the range, so the alerts compare these with them.
+	OrdersSettled    float64            `json:"orders_settled"`
+	Revenue          map[string]float64 `json:"revenue"`           // charged, by currency
+	Payments         float64            `json:"payments"`          // charges completed
+	PaymentsDeclined float64            `json:"payments_declined"` // Charge spans in error
 	Emails           float64            `json:"emails"`
 	Shipped          float64            `json:"shipped"` // tracking ids created
 
 	Calls      map[string]float64 `json:"calls"`       // server spans, by service
 	SpanErrors map[string]float64 `json:"span_errors"` // server spans in error, by service
-	ErrorLogs  map[string]float64 `json:"error_logs"`  // error and warning records, by backend service
+	ErrorLogs  map[string]float64 `json:"error_logs"`  // error and warning records, by shop backend service
 	Slowest    []Endpoint         `json:"slowest"`     // frontend endpoints, slowest p95 first
 
-	WebVitals map[string]float64 `json:"web_vitals"` // p75 in ms (cls unitless), by vital
-	UserErrors []ErrorGroup      `json:"user_errors"`
+	WebVitals  map[string]float64 `json:"web_vitals"` // p75 in ms (cls unitless), by vital
+	UserErrors []ErrorGroup       `json:"user_errors"`
 
 	SLI map[string]SLI `json:"sli"` // over SLOWindow, by SLO key (src/shop.ts)
 
@@ -184,6 +187,29 @@ func by(s []sample, label string) map[string]float64 {
 	return m
 }
 
+// settle is how long after an order its email and tracking id may be recorded.
+const settle = time.Minute
+
+// window reads the page's range; absent ends default to the last 24 hours.
+func (a *App) window(r *http.Request) (from, to time.Time, err error) {
+	tr, err := timeRange(r)
+	if err != nil {
+		return from, to, err
+	}
+	to = a.now()
+	if !tr.To.IsZero() {
+		to = tr.To
+	}
+	from = to.Add(-24 * time.Hour)
+	if !tr.From.IsZero() {
+		from = tr.From
+	}
+	if !from.Before(to) {
+		return from, to, &ouogo.BadRequestError{Msg: "from must be before to"}
+	}
+	return from, to, nil
+}
+
 // rng is a LogQL / PromQL range covering d, at least a minute.
 func rng(d time.Duration) string {
 	if d < time.Minute {
@@ -193,21 +219,9 @@ func rng(d time.Duration) string {
 }
 
 func (a *App) shop(w http.ResponseWriter, r *http.Request) {
-	tr, err := timeRange(r)
+	from, to, err := a.window(r)
 	if err != nil {
 		writeErr(w, r, err)
-		return
-	}
-	to := a.now()
-	if !tr.To.IsZero() {
-		to = tr.To
-	}
-	from := to.Add(-24 * time.Hour)
-	if !tr.From.IsZero() {
-		from = tr.From
-	}
-	if !from.Before(to) {
-		writeErr(w, r, &ouogo.BadRequestError{Msg: "from must be before to"})
 		return
 	}
 	writeJSON(w, a.readShop(r.Context(), r, from, to))
@@ -216,7 +230,7 @@ func (a *App) shop(w http.ResponseWriter, r *http.Request) {
 func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time) *Shop {
 	out := &Shop{
 		From: from.UnixMilli(), To: to.UnixMilli(),
-		Flags: []Flag{}, LiveSessions: map[string]float64{}, Sessions: map[string]float64{}, Health: map[string]Health{},
+		Flags: []Flag{}, LiveSessions: map[string]float64{}, Health: map[string]Health{},
 		Revenue: map[string]float64{}, Calls: map[string]float64{}, SpanErrors: map[string]float64{}, ErrorLogs: map[string]float64{},
 		Slowest: []Endpoint{}, WebVitals: map[string]float64{}, UserErrors: []ErrorGroup{}, SLI: map[string]SLI{},
 		Errors: map[string]string{},
@@ -234,10 +248,10 @@ func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time)
 		out.Errors[part] = public(r, err)
 		mu.Unlock()
 	}
-	// read runs q on c and hands the vector to set, under the lock.
-	read := func(part string, c *metricsClient, q string, set func([]sample)) {
+	// readAt runs q on c at at and hands the vector to set, under the lock; read, at to.
+	readAt := func(part string, c *metricsClient, q string, at time.Time, set func([]sample)) {
 		wg.Go(func() {
-			s, err := c.query(ctx, q, to)
+			s, err := c.query(ctx, q, at)
 			if err != nil {
 				fail(part, err)
 				return
@@ -247,12 +261,19 @@ func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time)
 			mu.Unlock()
 		})
 	}
+	read := func(part string, c *metricsClient, q string, set func([]sample)) { readAt(part, c, q, to, set) }
+	addTo := func(m map[string]float64) func([]sample) {
+		return func(s []sample) {
+			for k, v := range by(s, "amount_currencyCode") {
+				m[k] += v
+			}
+		}
+	}
 	logs, prom := a.lokiMetrics, a.mimir
 
 	// Shoppers.
-	read("sessions", logs, fmt.Sprintf(`sum by (service_name) (count_over_time(%s | event_name="session.start" %s))`, rum, R),
-		func(s []sample) { out.Sessions = by(s, "service_name") })
-	read("live", logs, fmt.Sprintf(`count by (service_name) (sum by (service_name, session_id) (count_over_time(%s | session_id!="" [15m])))`, rum),
+	// Live is now, whatever the page's range.
+	readAt("live", logs, fmt.Sprintf(`count by (service_name) (sum by (service_name, session_id) (count_over_time(%s | session_id!="" [15m])))`, rum), a.now(),
 		func(s []sample) { out.LiveSessions = by(s, "service_name") })
 	for _, s := range []string{webService, appService} {
 		wg.Go(func() {
@@ -275,15 +296,19 @@ func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time)
 		})
 	read("chain", logs, fmt.Sprintf(`sum(count_over_time(%s |= "order placed" %s))`, svc("checkout"), R),
 		func(s []sample) { out.Orders = one(s) })
-	read("revenue", logs, fmt.Sprintf(`sum by (amount_currencyCode) (sum_over_time(%s |= "Transaction complete" | unwrap amount_units_low %s))`, svc("payment"), R),
-		func(s []sample) { out.Revenue = by(s, "amount_currencyCode") })
+	if d := to.Sub(from) - settle; d > 0 {
+		readAt("chain", logs, fmt.Sprintf(`sum(count_over_time(%s |= "order placed" %s))`, svc("checkout"), rng(d)), to.Add(-settle),
+			func(s []sample) { out.OrdersSettled = one(s) })
+	}
+	// Money is units plus nanos (google.type.Money).
+	paid := fmt.Sprintf(`%s |= "Transaction complete"`, svc("payment"))
+	read("revenue", logs, fmt.Sprintf(`sum by (amount_currencyCode) (sum_over_time(%s | unwrap amount_units_low | __error__="" %s))`, paid, R), addTo(out.Revenue))
+	read("revenue", logs, fmt.Sprintf(`sum by (amount_currencyCode) (sum_over_time(%s | unwrap amount_nanos | __error__="" %s)) / 1e9`, paid, R), addTo(out.Revenue))
 	read("chain", logs, fmt.Sprintf(`sum(count_over_time(%s |= "Transaction complete" %s))`, svc("payment"), R),
 		func(s []sample) { out.Payments = one(s) })
-	read("logs", logs, fmt.Sprintf(`sum by (service_name) (count_over_time({ouo_project_id=%s, service_name!~"%s|%s"} | severity_text=~"(?i)error|warn(ing)?|fatal" %s))`, p, webService, appService, R),
-		func(s []sample) {
-			out.ErrorLogs = by(s, "service_name")
-			out.PaymentsDeclined = out.ErrorLogs["payment"]
-		})
+	// The shop's services only: not the RUM apps, the load generator or the collector.
+	read("logs", logs, fmt.Sprintf(`sum by (service_name) (count_over_time({ouo_project_id=%s, service_name!~"%s|%s|load-generator|otelcol-contrib"} | severity_text=~"(?i)error|warn(ing)?|fatal" %s))`, p, webService, appService, R),
+		func(s []sample) { out.ErrorLogs = by(s, "service_name") })
 
 	// What shoppers saw.
 	read("user_errors", logs, fmt.Sprintf(`topk(8, sum by (service_name, exception_type, exception_message, ouo_view_name, url_path, http_response_status_code) (count_over_time(%s | event_name="exception" %s)))`, rum, R),
@@ -293,7 +318,7 @@ func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time)
 				out.UserErrors = append(out.UserErrors, ErrorGroup{l["service_name"], l["exception_type"], l["exception_message"], l["ouo_view_name"], l["url_path"], l["http_response_status_code"], x.value})
 			}
 		})
-	read("vitals", logs, fmt.Sprintf(`quantile_over_time(0.75, %s | event_name="browser.web_vital" | browser_web_vital_name=~"lcp|inp|cls|fcp|ttfb" | unwrap browser_web_vital_value %s) by (browser_web_vital_name)`, svc(webService), R),
+	read("vitals", logs, fmt.Sprintf(`quantile_over_time(0.75, %s | event_name="browser.web_vital" | browser_web_vital_name=~"lcp|inp|cls|fcp|ttfb" | unwrap browser_web_vital_value | __error__="" %s) by (browser_web_vital_name)`, svc(webService), R),
 		func(s []sample) { out.WebVitals = by(s, "browser_web_vital_name") })
 
 	// The backend, from span metrics.
@@ -301,7 +326,10 @@ func (a *App) readShop(ctx context.Context, r *http.Request, from, to time.Time)
 	read("backend", prom, fmt.Sprintf(`sum by (service) (increase(traces_spanmetrics_calls_total{%s}%s))`, server, R),
 		func(s []sample) { out.Calls = by(s, "service") })
 	read("backend", prom, fmt.Sprintf(`sum by (service) (increase(traces_spanmetrics_calls_total{%s, status_code="STATUS_CODE_ERROR"}%s))`, server, R),
-		func(s []sample) { out.SpanErrors = by(s, "service") })
+		func(s []sample) {
+			out.SpanErrors = by(s, "service")
+			out.PaymentsDeclined = math.Round(out.SpanErrors["payment"])
+		})
 	read("chain", prom, fmt.Sprintf(`sum by (status_code) (increase(traces_spanmetrics_calls_total{service="checkout", span_name="oteldemo.CheckoutService/PlaceOrder"}%s))`, R),
 		func(s []sample) {
 			m := by(s, "status_code")
@@ -406,7 +434,7 @@ func (a *App) flags(ctx context.Context) ([]Flag, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := a.mimir.http.Do(req)
+	res, err := a.httpc.Do(req)
 	if err != nil {
 		return nil, &ouogo.BackendError{Backend: "flagd", Err: err}
 	}
@@ -444,18 +472,10 @@ type Paths struct {
 }
 
 func (a *App) paths(w http.ResponseWriter, r *http.Request) {
-	tr, err := timeRange(r)
+	from, to, err := a.window(r)
 	if err != nil {
 		writeErr(w, r, err)
 		return
-	}
-	to := a.now()
-	if !tr.To.IsZero() {
-		to = tr.To
-	}
-	from := to.Add(-24 * time.Hour)
-	if !tr.From.IsZero() {
-		from = tr.From
 	}
 	q := fmt.Sprintf(`{ouo_project_id=%s, service_name=~"%s|%s"} | event_name=~"browser.navigation|ouo.screen.display" | session_id!=""`, strconv.Quote(a.project), webService, appService)
 	lines, err := a.loki.QueryRange(r.Context(), q, from, to, pathsLimit, true)

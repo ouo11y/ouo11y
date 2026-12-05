@@ -1,6 +1,6 @@
 {
   "name": "astronomy-shop-app",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "The Astronomy Shop's own Grafana app (the beta demo's client): order chain, flows, SLOs, business alerts and sessions with replay, on ouo-go and @ouo11y/kit.",
   "license": "Apache-2.0",
