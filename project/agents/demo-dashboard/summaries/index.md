@@ -4,3 +4,4 @@
 - [2026-12-05-business-pages.md](2026-12-05-business-pages.md): Flows, Features, Money audit and Business alerts, with one alert list the Overview shares
 - [2026-12-05-backend-pages.md](2026-12-05-backend-pages.md): the Backend pages: Endpoints, Database, Redis, Infrastructure, with their detail pages
 - [2026-12-05-apps-availability-jobs.md](2026-12-05-apps-availability-jobs.md): Availability, Jobs, Helper app and Admin web pages with their detail routes
+- [2026-12-05-people-access-settings.md](2026-12-05-people-access-settings.md): People (list, helper, client, staff, anonymous), Access & clearance with the request page, Settings with clearance groups
