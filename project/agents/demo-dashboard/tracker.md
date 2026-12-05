@@ -10,5 +10,5 @@ Commands: `npm run typecheck -w examples/demo-dashboard`, `npm run build -w exam
 | Explore (target of every telemetry link) | built 2026-12-05 |
 | Flows, Features, Money audit, Business alerts | gear |
 | Endpoints, Database, Redis, Infrastructure | gear |
-| Availability, Jobs, Helper app, Admin web | gear |
+| Availability (SLOs, 13 SLO pages, Incidents & RTO, Error-budget policy), Jobs (list, run), Helper app (releases, error groups), Admin web (route, releases, builds, error groups) | built 2026-12-05 (branch `claude/demo-dashboard-apps-f1b0f9`) |
 | People, Access & clearance, Settings | gear |

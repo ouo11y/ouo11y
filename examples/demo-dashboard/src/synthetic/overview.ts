@@ -90,7 +90,7 @@ export const platforms = {
   helper: {
     sessions: 3912,
     ios: { release: `${RELEASE.helper}+${RELEASE.helperBuild}`, crashFree: 99.37, users: 98.71, share: 71.2 },
-    android: { release: `${RELEASE.android}+${RELEASE.androidBuild}`, crashFree: 99.96, users: 99.94, share: 28.8 },
+    android: { release: `${RELEASE.android}+${RELEASE.androidBuild}`, crashFree: 99.91, users: 99.89, share: 28.8 },
   },
   admin: { staffSessions: 11, errors: 4, groups: 2 },
   api: { requests: '104 k', perMin: 72, fiveXX: 2 },
