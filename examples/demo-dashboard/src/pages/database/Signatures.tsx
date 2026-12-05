@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { n0 } from '../../synthetic/core';
 import { DB, SIGS, SIG_SAMPLE, type Sig } from '../../synthetic/database';
 import { findEndpoint, reqs24 } from '../../synthetic/endpoints';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel, useClearance } from '../../ui';
 import { Seg, ShareBar, Stats, SubTabs, usePager } from '../../backend/ui';
 import { Caller, DB_TABS } from '../../backend/links';
@@ -73,7 +73,7 @@ export function Signatures() {
                     <td className="num mono">{s.calls}</td>
                     <td className="num mono">{ms(s.time)}</td>
                     <td className="num mono">{ms(s.time / s.calls)}</td>
-                    <td className="num mono"><a href={'#/' + exploreHref('tempo', `{span.db.query.summary="${s.op} ${s.tables[0] ?? ''}"} | max(duration)`)} onClick={(e) => e.stopPropagation()}>{ms(s.max)}</a></td>
+                    <td className="num mono"><a href={href(exploreHref('tempo', `{span.db.query.summary="${s.op} ${s.tables[0] ?? ''}"} | max(duration)`))} onClick={(e) => e.stopPropagation()}>{ms(s.max)}</a></td>
                     <td className="num mono">{share(s.time, SIG_SAMPLE.time, 0)}</td>
                     <td><ShareBar pct={(s.time / top.time) * 100} /></td>
                     <td className="ellip" onClick={(e) => e.stopPropagation()}>
@@ -124,7 +124,7 @@ function OneSignature({ s }: { s: Sig }) {
                 <td className="num mono">{e ? (calls / Math.max(1, reqs24(e))).toFixed(1) : '–'}</td>
                 <td className="num mono">{ms((calls * s.time) / s.calls)}</td>
                 <td className="num mono">{share(b.calls, total, 0)}</td>
-                <td><a href={'#/' + exploreHref('tempo', `{span.db.query.summary="${s.op} ${s.tables[0] ?? ''}" && trace:rootName="${b.route}"}`)}>trace ↗</a></td>
+                <td><a href={href(exploreHref('tempo', `{span.db.query.summary="${s.op} ${s.tables[0] ?? ''}" && trace:rootName="${b.route}"}`))}>trace ↗</a></td>
               </tr>
             );
           })}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { n0 } from '../../synthetic/core';
 import { ENDPOINTS, endpointTo, reqs24 } from '../../synthetic/endpoints';
 import { EDGE_SETTINGS, STATUS_MIX, VHOSTS, edgeTotals } from '../../synthetic/infrastructure';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
 import { BarChart, C, RouteName, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
 import { hhmm, ms, share } from '../../backend/format';
@@ -31,7 +31,7 @@ export function Edge() {
               { label: 'Rate limits', value: n0(edgeTotals.limited), lines: ['429 from limit_req: login 188, signature uploads 24'] },
             ]}
           />
-          <p className="foot">The edge access log in Loki (JSON, <code>service_name="nginx"</code>): <a href={'#/' + exploreHref('loki', 'sum by (status) (count_over_time({service_name="nginx"} | json [1h]))')}>Explore ↗</a></p>
+          <p className="foot">The edge access log in Loki (JSON, <code>service_name="nginx"</code>): <a href={href(exploreHref('loki', 'sum by (status) (count_over_time({service_name="nginx"} | json [1h]))'))}>Explore ↗</a></p>
         </Panel>
 
         <Panel title="Status mix over time" sub="requests per 1h by status class">
@@ -101,7 +101,7 @@ export function Edge() {
                   <td className="num mono">{ms(e.p50)}</td>
                   <td className={`num mono ${e.p95 >= 1000 ? 'orange' : ''}`}>{ms(e.p95)}</td>
                   <td className="num mono">{ms(e.p95 * 1.04 + 3)}</td>
-                  <td><a href={'#/' + exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`)}>Traces ↗</a></td>
+                  <td><a href={href(exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`))}>Traces ↗</a></td>
                 </tr>
               ))}
             </tbody>

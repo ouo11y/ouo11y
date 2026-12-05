@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { n0 } from '../../synthetic/core';
 import { ENDPOINTS, endpointTo, n4, reqs24, totals, type Ep } from '../../synthetic/endpoints';
-import { A, exploreHref, go } from '../../router';
+import { A, exploreHref, go, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
 import { BigTiles, Check, RouteName, Seg, Spark, SubTabs, usePager } from '../../backend/ui';
 import { bytes, ms, rate, share } from '../../backend/format';
@@ -99,7 +99,7 @@ export function Endpoints() {
         ]}
       />
 
-      <Panel title="Endpoints" sub="last 24 hours · click a row for the route's traffic, latency, requests and traces" end={<a href={'#/' + traces()}>All backend traces ↗</a>}>
+      <Panel title="Endpoints" sub="last 24 hours · click a row for the route's traffic, latency, requests and traces" end={<a href={href(traces())}>All backend traces ↗</a>}>
         <div className="fbar">
           <input className="inp" style={{ width: 230 }} placeholder="⌕ method or path, e.g. POST /v2/visits" value={f.q} onChange={(e) => set({ q: e.target.value })} />
           <Seg options={APPS.map((a) => ({ label: `${a}${facet('app', (e) => a === 'All' || e.app === a)}`, value: a }))} value={f.app} onChange={(v) => set({ app: v })} />
@@ -160,7 +160,7 @@ export function Endpoints() {
                     </td>
                     <td className={`num mono ${(e.sqlShare ?? 0) >= 50 ? 'orange' : ''}`}>{e.sqlShare == null ? <span className="muted">–</span> : `${e.sqlShare} %`}</td>
                     <td><Spark values={e.perDay} tone={isBad(e) ? 'red' : undefined} title={e.perDay.map(n0).join(' · ')} /></td>
-                    <td onClick={(ev) => ev.stopPropagation()}>{!noRoute && <a href={'#/' + traces(e.route)} title="Traces of this route">↗</a>}</td>
+                    <td onClick={(ev) => ev.stopPropagation()}>{!noRoute && <a href={href(traces(e.route))} title="Traces of this route">↗</a>}</td>
                   </tr>
                 );
               })}

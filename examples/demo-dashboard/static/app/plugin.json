@@ -1,0 +1,149 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "Tendlo",
+  "id": "ouo11y-tendlo-app",
+  "info": {
+    "keywords": [
+      "ouo11y",
+      "demo",
+      "rum"
+    ],
+    "description": "Tendlo, a fictional home-help company, on ouo11y: business flows, backend, reliability, apps, people and sessions. A demo: every number is read from JSON fixtures.",
+    "author": {
+      "name": "ouo11y"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "screenshots": [],
+    "version": "0.1.0",
+    "updated": "2026-12-06"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Overview",
+      "path": "/a/ouo11y-tendlo-app/overview",
+      "addToNav": true,
+      "defaultNav": true
+    },
+    {
+      "type": "page",
+      "name": "Flows",
+      "path": "/a/ouo11y-tendlo-app/flows",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Features",
+      "path": "/a/ouo11y-tendlo-app/features",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Money audit",
+      "path": "/a/ouo11y-tendlo-app/invoice-audit",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Business alerts",
+      "path": "/a/ouo11y-tendlo-app/business-alerts",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Endpoints",
+      "path": "/a/ouo11y-tendlo-app/endpoints",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Database",
+      "path": "/a/ouo11y-tendlo-app/database",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Redis",
+      "path": "/a/ouo11y-tendlo-app/redis",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Infrastructure",
+      "path": "/a/ouo11y-tendlo-app/infrastructure",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Availability",
+      "path": "/a/ouo11y-tendlo-app/availability",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Jobs",
+      "path": "/a/ouo11y-tendlo-app/jobs",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Helper app",
+      "path": "/a/ouo11y-tendlo-app/helper-app",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Admin web",
+      "path": "/a/ouo11y-tendlo-app/admin-web",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "People",
+      "path": "/a/ouo11y-tendlo-app/people",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Sessions",
+      "path": "/a/ouo11y-tendlo-app/sessions",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Access & clearance",
+      "path": "/a/ouo11y-tendlo-app/access",
+      "addToNav": true,
+      "defaultNav": false
+    },
+    {
+      "type": "page",
+      "name": "Settings",
+      "path": "/a/ouo11y-tendlo-app/settings",
+      "addToNav": true,
+      "defaultNav": false
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  }
+}

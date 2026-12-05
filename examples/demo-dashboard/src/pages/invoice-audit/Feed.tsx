@@ -1,7 +1,7 @@
 import { dayTime } from '../../synthetic/core';
-import { sessionById } from '../../synthetic/sessions';
+import { sessionById } from '../../model/sessions';
 import { causeClass, monthLabel, type Action } from '../../synthetic/audit';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { useClearance } from '../../ui';
 import { helperHref } from '../business/parts';
 
@@ -65,7 +65,7 @@ export function Feed({ actions }: { actions: Action[] }) {
             </div>
             <div className="acts">
               {a.session && <A to={`sessions/replay/${a.session}`}>{sessionById(a.session)?.replay ? '▶ watch it happen' : 'session'}</A>}
-              <a href={'#/' + exploreHref('tempo', a.trace, { view: 'trace', name: a.method ? `${a.method} ${a.path}` : `job ${a.title.toLowerCase()}`, ms: String(40 + (a.id % 300)) })}>trace</a>
+              <a href={href(exploreHref('tempo', a.trace, { view: 'trace', name: a.method ? `${a.method} ${a.path}` : `job ${a.title.toLowerCase()}`, ms: String(40 + (a.id % 300)) }))}>trace</a>
             </div>
           </div>
         );

@@ -1,5 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { COMPANY } from './synthetic/core';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { dateTime, type TimeRange } from '@grafana/data';
+import { TimeRangePicker } from '@grafana/ui';
+import { href } from './router';
 
 /* Clearance: who may see rows. The demo starts at c5; lower levels hide what they would hide. */
 
@@ -19,7 +22,7 @@ export function ClearanceProvider({ children }: { children: ReactNode }) {
   return <ClearanceCtx.Provider value={{ level, set }}>{children}</ClearanceCtx.Provider>;
 }
 
-function ClearanceButton() {
+export function ClearanceButton() {
   const { level, set } = useContext(ClearanceCtx);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -48,33 +51,48 @@ function ClearanceButton() {
   );
 }
 
+// Grafana's own time picker. The fixtures do not change with it: the demo answers for the last
+// 24 hours whatever range is picked, and says so in the tooltip.
 export function TimePicker() {
+  const [range, setRange] = useState<TimeRange>(() => {
+    const to = dateTime();
+    return { from: dateTime(to).subtract(24, 'hours'), to, raw: { from: 'now-24h', to: 'now' } };
+  });
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-      <button className="iconbtn" title="Earlier (static demo)">«</button>
-      <span className="tp" title="Static demo data: the window is fixed">◷ Last 24 hours <b>CET</b> ⌄</span>
-      <button className="iconbtn" title="Later (static demo)">»</button>
-      <button className="iconbtn" title="Zoom out (static demo)">⊖</button>
+    <span title="Demo data: the pages answer for the last 24 hours">
+      <TimeRangePicker value={range} onChange={setRange} timeZone="Europe/Berlin" onChangeTimeZone={() => {}} onMoveBackward={() => {}} onMoveForward={() => {}} onZoom={() => {}} />
     </span>
   );
 }
 
-export function PageHeader({ title, sub, logo, time = true, right }: { title: ReactNode; sub?: ReactNode; logo?: boolean; time?: boolean; right?: ReactNode }) {
+/* The page header. Grafana draws it (PluginPage, in Root.tsx): a page says its title, subtitle and
+   controls here, and they go to Grafana's header, the title into the breadcrumb. */
+
+export interface Head {
+  title: string;
+  time: boolean;
+}
+export const HeadCtx = createContext<{ set: (h: Head) => void; sub: HTMLElement | null; actions: HTMLElement | null }>({ set: () => {}, sub: null, actions: null });
+
+const text = (n: ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : '');
+
+export function PageHeader({ title, sub, time = true, right }: { title: ReactNode; sub?: ReactNode; logo?: boolean; time?: boolean; right?: ReactNode }) {
+  const { set, sub: subEl, actions } = useContext(HeadCtx);
+  const t = text(title);
+  useLayoutEffect(() => set({ title: t, time }), [set, t, time]);
   return (
-    <div className="ph">
-      <div style={{ minWidth: 0 }}>
-        <h1>
-          {logo && <span className="applogo">{COMPANY[0]}</span>}
-          {title}
-        </h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      <div className="right">
-        {right}
-        {time && <TimePicker />}
-        <ClearanceButton />
-      </div>
-    </div>
+    <>
+      {sub && subEl && createPortal(sub, subEl)}
+      {actions &&
+        createPortal(
+          <>
+            {right}
+            {time && <TimePicker />}
+            <ClearanceButton />
+          </>,
+          actions,
+        )}
+    </>
   );
 }
 
@@ -149,7 +167,7 @@ export function Building({ title, what }: { title: string; what?: string }) {
           <h2>{title} is being built for the demo</h2>
           <p>{what ?? 'This page exists in the real app. Its demo version, with synthetic data, is on its way.'}</p>
           <p>
-            <a href="#/overview">Back to the overview</a> · <a href="#/sessions">Watch a session</a>
+            <a href={href('overview')}>Back to the overview</a> · <a href={href('sessions')}>Watch a session</a>
           </p>
         </div>
       </div>

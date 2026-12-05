@@ -1,6 +1,6 @@
 import { n0 } from '../../synthetic/core';
 import { PAY_MV, PAY_VIEWS, TABLES, tblTotal } from '../../synthetic/database';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { PageHeader, Panel, useClearance } from '../../ui';
 import { BarChart, C, ShareBar, Stats, SubTabs } from '../../backend/ui';
 import { Caller, DB_TABS } from '../../backend/links';
@@ -56,7 +56,7 @@ export function PayView() {
         <div className="bk-grid2" style={{ marginBottom: 0 }}>
           <Panel title="Refresh duration, 14 days" sub="mean per day, all three views">
             <BarChart labels={PAY_MV.refresh14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={180} stacks={[{ name: 'mean refresh', color: C.orange, values: PAY_MV.refresh14.map((p) => p.v) }]} fmt={(v) => ms(v)} />
-            <p className="foot">Slowly growing with the months the view holds: it keeps every month since the start. <a href={'#/' + exploreHref('mimir', 'histogram_quantile(0.95, sum by (le) (rate(db_client_operation_duration_bucket{db_operation_name="REFRESH"}[1d])))')}>Explore ↗</a></p>
+            <p className="foot">Slowly growing with the months the view holds: it keeps every month since the start. <a href={href(exploreHref('mimir', 'histogram_quantile(0.95, sum by (le) (rate(db_client_operation_duration_bucket{db_operation_name="REFRESH"}[1d])))'))}>Explore ↗</a></p>
           </Panel>
           <Panel title="Who writes and reads it" sub="last 24 hours">
             <table className="t">
@@ -69,7 +69,7 @@ export function PayView() {
                     <td><Caller name={c.route} /></td>
                     <td className="num mono">{c.traces}</td>
                     <td className="num mono">{share(c.traces, callTotal)}</td>
-                    <td className="mono"><a href={'#/' + exploreHref('tempo', `{trace:rootName="${c.route}" && span.db.collection.name="helper_pay_mv"}`)}>{ms(c.typical)} / {ms(c.slowest)} →</a></td>
+                    <td className="mono"><a href={href(exploreHref('tempo', `{trace:rootName="${c.route}" && span.db.collection.name="helper_pay_mv"}`))}>{ms(c.typical)} / {ms(c.slowest)} →</a></td>
                   </tr>
                 ))}
               </tbody>

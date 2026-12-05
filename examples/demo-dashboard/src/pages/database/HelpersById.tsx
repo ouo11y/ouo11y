@@ -1,6 +1,6 @@
 import { DAY, NOW, n0 } from '../../synthetic/core';
 import { DB, HELPERS_BY_ID as H, SIGS } from '../../synthetic/database';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { PageHeader, Panel } from '../../ui';
 import { BarChart, C, Stats, SubTabs, usePager } from '../../backend/ui';
 import { Caller, DB_TABS } from '../../backend/links';
@@ -55,7 +55,7 @@ export function HelpersById() {
                   <td className="num mono">{c.traces}</td>
                   <td className="num mono">{((c.traces / traces) * 100).toFixed(1)} %</td>
                   <td className="mono">
-                    <a href={'#/' + exploreHref('tempo', `{trace:rootName="${c.route}" && span.db.query.summary="SELECT helpers"}`)}>{ms(c.typical)} / {ms(c.slowest)} →</a>
+                    <a href={href(exploreHref('tempo', `{trace:rootName="${c.route}" && span.db.query.summary="SELECT helpers"}`))}>{ms(c.typical)} / {ms(c.slowest)} →</a>
                   </td>
                 </tr>
               ))}

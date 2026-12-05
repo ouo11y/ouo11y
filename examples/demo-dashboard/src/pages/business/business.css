@@ -1,3 +1,4 @@
+.tendlo {
 /* The Business pages (Flows, Features, Business alerts, Money audit). Page-local so the shared
    styles.css stays untouched. */
 
@@ -129,4 +130,6 @@ pre.sql { margin: 6px 0 0; padding: 8px 10px; background: var(--bg-canvas); bord
   .two { grid-template-columns: 1fr; }
   .funnel { grid-template-columns: 1fr 1fr !important; }
   .feed .row { grid-template-columns: 1fr; }
+}
+
 }

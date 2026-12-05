@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { HOUR, MIN, day, dayHm, hms, month, lastMonth, n0 } from '../../synthetic/core';
 import { detailOf, jobOf, lastRunOf, resultOf, runsOf, type Run, type RunResult } from '../../synthetic/jobs';
-import { SESSIONS } from '../../synthetic/sessions';
+import { SESSIONS } from '../../model/sessions';
 import { A, exploreHref } from '../../router';
 import { Building, PageHeader, Panel, useClearance, usePager } from '../../ui';
 import { Radio, StatTiles, type TileTone } from '../kit-apps';

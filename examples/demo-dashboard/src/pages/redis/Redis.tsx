@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { dayHm, n0 } from '../../synthetic/core';
 import { COMMANDS, MEM24, PREFIXES, REDIS, cmdTotal } from '../../synthetic/redis';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
 import { C, LineChart, Seg, ShareBar, Stats, SubTabs, usePager } from '../../backend/ui';
 import { bytes, hhmm, share, us } from '../../backend/format';
@@ -73,7 +73,7 @@ export function Redis() {
           </Panel>
         </div>
 
-        <Panel title="Memory" sub="used memory and keys, last 24 hours" end={<a href={'#/' + exploreHref('mimir', 'redis_memory_used{job="tendlo/redis"}')}>Explore ↗</a>}>
+        <Panel title="Memory" sub="used memory and keys, last 24 hours" end={<a href={href(exploreHref('mimir', 'redis_memory_used{job="tendlo/redis"}'))}>Explore ↗</a>}>
           <LineChart labels={MEM24.map((p) => hhmm(p.t))} fmt={(v) => bytes(v)} series={[{ name: 'used memory', color: C.green, values: MEM24.map((p) => p.mem) }]} height={140} />
           <p className="foot">
             {dayHm(first.t)} → {dayHm(last.t)} · last {bytes(last.mem)} · change {last.mem < first.mem ? '−' : '+'}{bytes(Math.abs(last.mem - first.mem))} · keys {n0(REDIS.keys)}

@@ -4,7 +4,7 @@ import { NOW, n0, rng } from '../../synthetic/core';
 import { ALERTS, overText, thresholdText, type Alert, type AlertState } from '../../synthetic/alerts';
 import { featureOf, verdictOf, type ApiRoute, type Feature, type Health } from '../../synthetic/features';
 import { flowOf } from '../../synthetic/flows';
-import { A, exploreHref, go } from '../../router';
+import { A, exploreHref, go, href } from '../../router';
 import { Badge, Dot, Panel, type Tone } from '../../ui';
 
 // Pieces shared by the Business pages: stat tiles, KPI tiles, the small charts, and the tables of
@@ -213,12 +213,12 @@ export function RoutesTable({ routes, step = true }: { routes: ApiRoute[]; step?
                     {[1, 2, 3].map((k) => {
                       const t = traceOf(r.key, i * 31 + k);
                       return (
-                        <a key={k} href={'#/' + t.href} style={{ marginRight: 14 }} className="mono">
+                        <a key={k} href={href(t.href)} style={{ marginRight: 14 }} className="mono">
                           {t.id.slice(0, 8)} · {t.ms} ms
                         </a>
                       );
                     })}
-                    <a href={'#/' + exploreHref('tempo', `{ span.http.route = "${r.path}" && span.http.request.method = "${r.method}" }`)}>all traces of the route</a>
+                    <a href={href(exploreHref('tempo', `{ span.http.route = "${r.path}" && span.http.request.method = "${r.method}" }`))}>all traces of the route</a>
                   </td>
                 </tr>
               )}

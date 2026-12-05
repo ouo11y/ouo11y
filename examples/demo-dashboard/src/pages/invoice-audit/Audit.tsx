@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import '../business/business.css';
 import { DAY, HOUR, NOW, dayTime, n0, rng } from '../../synthetic/core';
 import { ACTIONS, ADMIN_WRITES, CAUSES, EXPORTERS, LAST_MONTH, RECALC_TOP, STAFF, THIS_MONTH, changesOf, eur, invoiceOf, monthLabel, perHour, type Cause } from '../../synthetic/audit';
-import { A, exploreHref, go } from '../../router';
+import { A, exploreHref, go, href } from '../../router';
 import { PageHeader, useClearance, usePager } from '../../ui';
 import { BPanel, HourStack, Stat, Stats, helperHref } from '../business/parts';
 import { Feed, storyHref } from './Feed';
@@ -295,7 +295,7 @@ function Jobs() {
                 <td className="mono">{dayTime(NOW - 7 * HOUR - 12 * 60_000)}</td>
                 <td className="mono">payroll-docs-reminder</td>
                 <td className="mono" style={{ fontSize: 10.5 }}>mail provider timeout after 4,000 ms, helper {ACTIONS[3]!.records[0]!.helper}</td>
-                <td><a href={'#/' + exploreHref('tempo', 'e41c0a9b77d24f1a', { view: 'trace', name: 'job payroll-docs-reminder', ms: '4120' })}>e41c0a9b</a></td>
+                <td><a href={href(exploreHref('tempo', 'e41c0a9b77d24f1a', { view: 'trace', name: 'job payroll-docs-reminder', ms: '4120' }))}>e41c0a9b</a></td>
               </tr>
             </tbody>
           </table>
@@ -407,7 +407,7 @@ function Admins() {
                   <td>{name(w.staff)}</td>
                   <td className="mono">{w.endpoint}</td>
                   <td className="mono ellip" style={{ width: '45%', fontSize: 10 }}>{w.body.slice(0, 300)}</td>
-                  <td><a href={'#/' + exploreHref('tempo', w.trace, { view: 'trace', name: w.endpoint, ms: '120' })} className="mono">{w.trace.slice(0, 8)}</a></td>
+                  <td><a href={href(exploreHref('tempo', w.trace, { view: 'trace', name: w.endpoint, ms: '120' }))} className="mono">{w.trace.slice(0, 8)}</a></td>
                 </tr>
               ))}
             </tbody>

@@ -1,5 +1,5 @@
 // Records the demo's replays: drives the two synthetic Tendlo apps in scripts/app/ with Playwright
-// while rrweb records them, and writes src/replays/<name>.json. Breadcrumbs and calls are written
+// while rrweb records them, and writes fixtures/replays/<name>.json. Breadcrumbs and calls are written
 // into the recording as rrweb custom events (type 5, tags `breadcrumb` and `performanceSpan`), the
 // way Sentry's browser SDK writes them, so @ouo11y/kit's recordedActivity reads them as it would
 // from a real recording. Nothing here talks to a network: the calls are written, not made.
@@ -14,7 +14,7 @@ import { chromium } from 'playwright';
 const require = createRequire(import.meta.url);
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const rrweb = readFileSync(require.resolve('rrweb').replace(/rrweb\.c?js$/, 'rrweb.umd.cjs'), 'utf8');
-const out = here('../src/replays/');
+const out = here('../fixtures/replays/');
 mkdirSync(out, { recursive: true });
 
 const INIT = `

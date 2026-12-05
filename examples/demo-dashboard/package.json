@@ -2,28 +2,35 @@
   "name": "@ouo11y/demo-dashboard",
   "private": true,
   "version": "0.0.0",
-  "description": "The public demo dashboard: a client's ouo11y Grafana app with static, synthetic data, for the website.",
+  "description": "The public demo: Grafana with the Tendlo app plugin, a fictional client's ouo11y app, every number read from JSON fixtures.",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "build": "tsc --noEmit && vite build && vite build --mode datasource",
     "typecheck": "tsc --noEmit",
-    "record": "node scripts/record.mjs"
+    "fixtures": "tsx scripts/fixtures.ts",
+    "record": "node scripts/record.mjs",
+    "image": "npm run build && docker build -t ouo11y-demo-grafana:local .",
+    "up": "docker run --rm -d --name ouo11y-demo-grafana -p 3300:3000 ouo11y-demo-grafana:local"
   },
   "engines": {
     "node": ">=24"
   },
   "dependencies": {
-    "@rrweb/replay": "^2.1.7",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "@rrweb/replay": "^2.1.7"
   },
   "devDependencies": {
+    "@emotion/css": "11.10.6",
+    "@grafana/data": "13.2.7",
+    "@grafana/runtime": "13.2.7",
+    "@grafana/ui": "13.2.7",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "playwright": "^1.64.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "rrweb": "^2.1.7",
+    "rxjs": "7.8.2",
+    "tsx": "^4.20.0",
     "typescript": "~5.9.3",
     "vite": "^7.0.0"
   }

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "datasource",
+  "name": "Tendlo demo",
+  "id": "ouo11y-tendlo-datasource",
+  "metrics": true,
+  "logs": true,
+  "tracing": true,
+  "info": {
+    "description": "Answers Explore's log, trace and metric queries from the Tendlo app's JSON fixtures.",
+    "author": {
+      "name": "ouo11y"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "version": "0.1.0",
+    "updated": "2026-12-06"
+  },
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  }
+}

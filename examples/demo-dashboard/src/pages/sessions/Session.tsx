@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RrwebFeed, RrwebPlayer, activityMarks, recordedActivity, type RecordedActivity, type RrwebEvent, type SeekHandle } from '@ouo11y/kit';
 import { ago, dayTime, hms, mmss, rng } from '../../synthetic/core';
-import { sessionById, type ReplayName, type Sess } from '../../synthetic/sessions';
-import { A, exploreHref } from '../../router';
+import { sessionById, type ReplayName, type Sess } from '../../model/sessions';
+import { A, exploreHref, href } from '../../router';
+import { fixture } from '../../constants';
 import { Building, PageHeader, useClearance } from '../../ui';
 
 // The recordings are real rrweb recordings of the synthetic Tendlo apps (scripts/record.mjs),
 // moved in time so they start when the session does.
 const RECORDINGS: Record<ReplayName, () => Promise<{ default: unknown }>> = {
-  'helper-sign': () => import('../../replays/helper-sign.json'),
-  'admin-confirm-all': () => import('../../replays/admin-confirm-all.json'),
+  'helper-sign': () => fixture('replays/helper-sign.json').then((d) => ({ default: d })),
+  'admin-confirm-all': () => fixture('replays/admin-confirm-all.json').then((d) => ({ default: d })),
 };
 
 function shift(events: RrwebEvent[], to: number): RrwebEvent[] {
@@ -126,7 +127,7 @@ export function Session({ id }: { id: string }) {
         title={`Session ${s.id.slice(0, 8)}`}
         sub="The replay with what happened in it: activity, network, errors, backend traces and logs."
         time={false}
-        right={<a className="btn" href={'#/' + exploreHref('loki', sessionQuery)}>↗ Explore logs</a>}
+        right={<a className="btn" href={href(exploreHref('loki', sessionQuery))}>↗ Explore logs</a>}
       />
       <div className="sess-meta">
         <span className="chip">{s.app === 'helper' ? 'Helper app' : 'Admin web'}</span>
@@ -194,20 +195,20 @@ export function Session({ id }: { id: string }) {
                   <div className="body">
                     {tab === 'traces' ? (
                       <>
-                        <div className="ti"><a href={'#/' + exploreHref('tempo', r.trace!, { view: 'trace', name: r.title })} onClick={(e) => e.stopPropagation()}>{r.title}</a></div>
+                        <div className="ti"><a href={href(exploreHref('tempo', r.trace!, { view: 'trace', name: r.title }))} onClick={(e) => e.stopPropagation()}>{r.title}</a></div>
                         <div className="de mono">trace {r.trace!.slice(0, 16)} · {r.status} · {r.ms} ms</div>
                       </>
                     ) : tab === 'logs' ? (
                       <>
                         <div className={`ti mono ${r.level === 'error' ? 'err' : ''}`} style={{ fontSize: 10.5, color: r.level === 'warn' ? 'var(--orange)' : undefined }}>{r.title}</div>
-                        <div className="de mono">{hms(r.time)} · <a href={'#/' + exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${r.trace}"`)} onClick={(e) => e.stopPropagation()}>logs of this trace</a></div>
+                        <div className="de mono">{hms(r.time)} · <a href={href(exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${r.trace}"`))} onClick={(e) => e.stopPropagation()}>logs of this trace</a></div>
                       </>
                     ) : tab === 'network' ? (
                       <>
                         <div className="ti mono" style={{ fontSize: 10.5 }}>{r.title}</div>
                         <div className="de">
                           <span className={(r.status ?? 0) >= 500 ? 'red' : (r.status ?? 0) >= 400 ? 'orange' : 'green'}>{r.status}</span> · {r.ms} ms ·{' '}
-                          <a href={'#/' + exploreHref('tempo', r.trace!, { view: 'trace', name: r.title })} onClick={(e) => e.stopPropagation()}>trace</a>
+                          <a href={href(exploreHref('tempo', r.trace!, { view: 'trace', name: r.title }))} onClick={(e) => e.stopPropagation()}>trace</a>
                         </div>
                       </>
                     ) : (

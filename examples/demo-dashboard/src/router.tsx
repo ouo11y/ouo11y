@@ -1,44 +1,43 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { locationService } from '@grafana/runtime';
+import { BASE, DATASOURCE } from './constants';
 
-// Hash routes (#/sessions/replay/…?from=…), so the built site works from any path of the website
-// and needs no server rewrite rules.
+// The app's pages live under /a/ouo11y-tendlo-app/ in Grafana. Pages name each other by their
+// path under it ("sessions/replay/<id>"); href() makes that a Grafana URL, and an absolute path
+// (Explore) passes through.
 
 export interface Route {
-  path: string; // without the leading slash, e.g. "sessions/replay/a1b2"
+  path: string; // under BASE, without the leading slash, e.g. "sessions/replay/a1b2"
   parts: string[];
   query: URLSearchParams;
 }
 
-function read(): Route {
-  const raw = window.location.hash.replace(/^#\/?/, '');
-  const [p, q = ''] = raw.split('?');
-  const path = decodeURI(p ?? '').replace(/\/+$/, '') || 'overview';
-  return { path, parts: path.split('/'), query: new URLSearchParams(q) };
-}
+// Grafana's own history (its react-router is not this plugin's to rely on).
+const subscribe = (on: () => void) => locationService.getHistory().listen(on);
+const current = () => locationService.getHistory().location;
 
 export function useRoute(): Route {
-  const [route, setRoute] = useState(read);
-  useEffect(() => {
-    const on = () => {
-      setRoute(read());
-      document.querySelector('.main')?.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
-  }, []);
-  return route;
+  const loc = useSyncExternalStore(subscribe, current);
+  const rel = loc.pathname.startsWith(BASE) ? loc.pathname.slice(BASE.length) : loc.pathname;
+  const path = decodeURI(rel).replace(/^\/+|\/+$/g, '') || 'overview';
+  return { path, parts: path.split('/'), query: new URLSearchParams(loc.search) };
 }
 
-export const href = (to: string) => '#/' + to.replace(/^\//, '');
+export const href = (to: string) => (to.startsWith('/') ? to : `${BASE}/${to}`);
 
 export function go(to: string) {
-  window.location.hash = href(to);
+  locationService.push(href(to));
 }
 
-/** Opens a query in the demo's Explore page: every telemetry link of the app lands there. */
-export function exploreHref(ds: 'loki' | 'tempo' | 'mimir' | 'sentry', query: string, extra: Record<string, string> = {}) {
-  const q = new URLSearchParams({ ds, q: query, ...extra });
-  return `explore?${q.toString()}`;
+// The data source a link names, as the datasource's query type (src/datasource/module.ts).
+const KIND = { loki: 'logs', tempo: 'traces', mimir: 'metrics', sentry: 'events' } as const;
+
+/** Opens a query in Grafana's Explore, on the Tendlo datasource, which answers it from the fixtures. */
+export function exploreHref(ds: keyof typeof KIND, query: string, extra: Record<string, string> = {}) {
+  const queries = [{ refId: 'A', datasource: DATASOURCE, queryType: KIND[ds], expr: query, ...extra }];
+  const range = { from: ds === 'mimir' ? 'now-24h' : 'now-1h', to: 'now' };
+  const panes = { a: { datasource: DATASOURCE.uid, queries, range } };
+  return `/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }
 
 export function A({ to, children, className, title }: { to: string; children: ReactNode; className?: string; title?: string }) {
@@ -52,14 +51,14 @@ export function A({ to, children, className, title }: { to: string; children: Re
 
 /**
  * A page's routes. Each page lives in its own folder, src/pages/<page>/, whose routes.tsx exports
- * `routes`; App picks every folder up on its own, so adding a page touches no shared file.
+ * `routes`; the app picks every folder up on its own, so adding a page touches no shared file.
  * `pattern` is a path with `:name` parts, e.g. "flows" or "flows/:id". A page whose exact path
  * has no route shows the gear placeholder, and so does any link under it that no pattern matches.
  */
 export interface RouteDef {
   pattern: string;
   /** The last breadcrumb, for a detail page (the page's own title comes from PAGES). */
-  crumb?: (params: Record<string, string>) => string;
+  crumb?: (params: Record<string, string>, route: Route) => string;
   render: (params: Record<string, string>, route: Route) => ReactNode;
 }
 

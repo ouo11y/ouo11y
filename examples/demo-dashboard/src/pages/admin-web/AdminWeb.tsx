@@ -1,5 +1,5 @@
 import { DAY, HOUR, NOW, day, n0 } from '../../synthetic/core';
-import { platforms } from '../../synthetic/overview';
+import { platforms } from '../../model/overview';
 import { ADMIN_ROUTES, ADMIN_SESSIONS, BUILDS, errorsOf } from '../../synthetic/apps';
 import { A, exploreHref, go } from '../../router';
 import { PageHeader, Panel } from '../../ui';

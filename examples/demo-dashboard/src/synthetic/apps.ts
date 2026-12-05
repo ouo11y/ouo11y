@@ -4,7 +4,7 @@
 // row opens a real session page.
 
 import { DAY, HOUR, MIN, NOW, RELEASE, rng } from './core';
-import { platforms } from './overview';
+import { platforms } from '../model/overview';
 import { SESSIONS, type Sess } from './sessions';
 
 export type AppId = 'helper-app' | 'admin-web';

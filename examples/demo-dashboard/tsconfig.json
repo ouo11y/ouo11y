@@ -10,8 +10,9 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["vite/client"],
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client", "node"],
     "paths": { "@ouo11y/kit": ["../../libs/ouo-kit/src/index.ts"] }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "scripts", "vite.config.ts"]
 }

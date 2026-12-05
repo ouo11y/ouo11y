@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { DAY, NOW, ago, dayHm, n0 } from '../../synthetic/core';
 import { BACKUPS, CERTS, DEPLOYS, HOSTS, PROBES, edgeTotals, type Host } from '../../synthetic/infrastructure';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, Dot, PageHeader, Panel } from '../../ui';
 import { Meter, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
 import { bytes, date, share } from '../../backend/format';
@@ -160,7 +160,7 @@ export function Infrastructure() {
                 ))}
               </tbody>
             </table>
-            <p className="foot">ops-1 grows with Loki and Tempo's retention (14 days) and Muninn's replays (30 days): <a href={'#/' + exploreHref('mimir', 'system_filesystem_usage{host_name="ops-1", mountpoint="/", state="used"}')}>Explore ↗</a></p>
+            <p className="foot">ops-1 grows with Loki and Tempo's retention (14 days) and Muninn's replays (30 days): <a href={href(exploreHref('mimir', 'system_filesystem_usage{host_name="ops-1", mountpoint="/", state="used"}'))}>Explore ↗</a></p>
           </Panel>
           <Panel title="Backups" sub="last success per job">
             <table className="t">

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { dayTime, mmss, n0, NOW, MIN } from '../../synthetic/core';
-import { SESSIONS, errs, tiles, type Sess } from '../../synthetic/sessions';
+import { SESSIONS, errs, tiles, type Sess } from '../../model/sessions';
 import { A, go } from '../../router';
 import { Badge, Dot, PageHeader, useClearance, usePager } from '../../ui';
 

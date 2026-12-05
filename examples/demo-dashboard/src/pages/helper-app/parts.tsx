@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { dayHm, dayTime, mmss, n0 } from '../../synthetic/core';
 import { PROJECT, type AppId, type ErrorGroup } from '../../synthetic/apps';
-import { sessionById } from '../../synthetic/sessions';
+import { sessionById } from '../../model/sessions';
 import { A, exploreHref, go } from '../../router';
 import { Badge, useClearance, usePager } from '../../ui';
 import { Chip, Ext, Spark } from '../kit-apps';

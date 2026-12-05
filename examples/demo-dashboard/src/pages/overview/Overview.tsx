@@ -1,6 +1,6 @@
 import { COMPANY, n0, pct } from '../../synthetic/core';
-import { attention, bizAlerts, chain, closeBanner, platforms, policyOf, slos } from '../../synthetic/overview';
-import { A, exploreHref, go } from '../../router';
+import { attention, bizAlerts, chain, closeBanner, platforms, policyOf, slos } from '../../model/overview';
+import { A, exploreHref, go, href } from '../../router';
 import { Badge, Dot, PageHeader, Panel, Section, usePager } from '../../ui';
 
 const traceLink = exploreHref('tempo', '7c41e0d9a2f84b6c', { view: 'trace', name: 'POST /v2/auth/helper/session', ms: '11800' });
@@ -162,7 +162,7 @@ export function Overview() {
                 <span className="lab">API</span>
                 <div className="big orange">{api.fiveXX}</div>
                 <span className="d">
-                  <a href={'#/' + exploreHref('loki', '{service_name="tendlo-api"} | json | status >= 500')}>HTTP 5xx</a>
+                  <a href={href(exploreHref('loki', '{service_name="tendlo-api"} | json | status >= 500'))}>HTTP 5xx</a>
                 </span>
               </div>
             </div>

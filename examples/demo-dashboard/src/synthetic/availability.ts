@@ -3,7 +3,7 @@
 // ratio ÷ (1 − target)); the series are drawn from rng so every load shows the same history.
 
 import { DAY, HOUR, MIN, NOW, rng } from './core';
-import { slos as OVERVIEW, type Slo } from './overview';
+import { slos as OVERVIEW, type Slo } from '../model/overview';
 
 export type Status = 'ship' | 'care' | 'reliability' | 'freeze';
 export type Kind = 'requests' | 'sessions' | 'minutes' | 'jobs';

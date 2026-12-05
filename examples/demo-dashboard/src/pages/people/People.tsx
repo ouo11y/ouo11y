@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { NOW, dayHm, n0 } from '../../synthetic/core';
 import { ANONYMOUS, HELPERS, SOME_CLIENTS, STAFF, summary } from '../../synthetic/people';
-import { SESSIONS } from '../../synthetic/sessions';
+import { SESSIONS } from '../../model/sessions';
 import { A, exploreHref, go } from '../../router';
 import { PageHeader, Panel, useClearance, usePager } from '../../ui';
 import { NeedsLevel, Tile, Tiles } from '../access/clearance';

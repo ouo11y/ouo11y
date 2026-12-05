@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { dayHm, dayTime, n0 } from '../../synthetic/core';
 import { hostByKey, hostSeries, HOSTS, type Host } from '../../synthetic/infrastructure';
-import { exploreHref } from '../../router';
+import { exploreHref, href } from '../../router';
 import { Building, PageHeader, Panel } from '../../ui';
 import { C, LineChart, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
 import { bytes, date, hhmm } from '../../backend/format';
@@ -17,7 +17,7 @@ function Chart({ title, values, labels, fmt, q, max }: { title: string; values: 
   const last = values[values.length - 1]!;
   const top = Math.max(...values);
   return (
-    <Panel title={title} sub={`last ${fmt(last)} · max ${fmt(top)}`} end={<a href={'#/' + exploreHref('mimir', q)}>Explore</a>}>
+    <Panel title={title} sub={`last ${fmt(last)} · max ${fmt(top)}`} end={<a href={href(exploreHref('mimir', q))}>Explore</a>}>
       <LineChart labels={labels} series={[{ name: title, color: C.green, values }]} fmt={fmt} height={120} max={max} />
     </Panel>
   );
@@ -104,12 +104,12 @@ function ServerPage({ h }: { h: Host }) {
                   <td>{c.state}</td>
                   <td className={`num mono ${c.restarts ? 'orange' : ''}`}>{n0(c.restarts)}</td>
                   <td className="num mono">{bytes(c.mem)}</td>
-                  <td><a href={'#/' + exploreHref('loki', `{host_name="${h.key}", container="${c.name}"}`)}>Logs ↗</a></td>
+                  <td><a href={href(exploreHref('loki', `{host_name="${h.key}", container="${c.name}"}`))}>Logs ↗</a></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="foot">The collector's docker_stats receiver. Host log: <a href={'#/' + exploreHref('loki', `{host_name="${h.key}", service_name="journald"}`)}>journald on {h.key} ↗</a></p>
+          <p className="foot">The collector's docker_stats receiver. Host log: <a href={href(exploreHref('loki', `{host_name="${h.key}", service_name="journald"}`))}>journald on {h.key} ↗</a></p>
         </Panel>
       </div>
     </div>

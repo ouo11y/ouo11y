@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { dayHm, dayTime, n0, NOW, DAY } from '../../synthetic/core';
 import { detail, ENDPOINTS, endpointTo, findEndpoint, n4, reqs24, type Ep } from '../../synthetic/endpoints';
-import { A, exploreHref, go } from '../../router';
+import { A, exploreHref, go, href } from '../../router';
 import { Building, PageHeader, Panel, useClearance } from '../../ui';
 import { BarChart, BigTiles, C, LineChart, Seg, Status, usePager } from '../../backend/ui';
 import { bytes, hhmm, ms, rate, share, weekday } from '../../backend/format';
@@ -49,7 +49,7 @@ function EndpointPage({ e }: { e: Ep }) {
       <div className="eyebrow">
         Endpoint{e.flow && <> · {e.flow}</>} · {e.app}
         <span className="end">
-          <a href={'#/' + exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`)}>Traces ↗</a> · <A to="endpoints">All endpoints</A>
+          <a href={href(exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`))}>Traces ↗</a> · <A to="endpoints">All endpoints</A>
         </span>
       </div>
 
@@ -95,7 +95,7 @@ function EndpointPage({ e }: { e: Ep }) {
             ))}
           </div>
           <p style={{ fontSize: 11, margin: '8px 0' }}>
-            {ms(d.split.all)} in all. <a href={'#/' + traceHref(d.split.trace, name, Math.round(d.split.all))}>Open trace {d.split.trace.slice(0, 8)}</a>.
+            {ms(d.split.all)} in all. <a href={href(traceHref(d.split.trace, name, Math.round(d.split.all)))}>Open trace {d.split.trace.slice(0, 8)}</a>.
           </p>
           {e.upstream ? (
             <table className="t">
@@ -210,7 +210,7 @@ function EndpointPage({ e }: { e: Ep }) {
                   <td><Status code={c} /></td>
                   <td className="num mono">{n0(n)}</td>
                   <td className="num mono">{share(n, total)}</td>
-                  <td><a href={'#/' + exploreHref('loki', `{service_name="tendlo-api"} | json | route="${e.route}" | status = ${c}`)}>Logs ↗</a></td>
+                  <td><a href={href(exploreHref('loki', `{service_name="tendlo-api"} | json | route="${e.route}" | status = ${c}`))}>Logs ↗</a></td>
                 </tr>
               ))}
             </tbody>

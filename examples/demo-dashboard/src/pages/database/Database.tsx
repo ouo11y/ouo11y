@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { n0 } from '../../synthetic/core';
 import { DB, INDEX_ADVICE, SIGS, SIG_SAMPLE, SIZE14, SPAN_KINDS, STATEMENTS, TABLES, tblTotal } from '../../synthetic/database';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel, useClearance } from '../../ui';
 import { BarChart, C, Seg, ShareBar, Stats, SubTabs, usePager } from '../../backend/ui';
 import { Caller, DB_SUB, DB_TABS } from '../../backend/links';
@@ -68,7 +68,7 @@ export function Database() {
           </table>
           <p className="foot">
             Opening connections costs more database time than every SELECT together ({secs(connect.time)} against {secs(select.time)}): {n0(connect.spans)} new connections in the range, one per {Math.round(spanCount / connect.spans)} spans. The pool closes quiet connections after 10 s and opens them again (advice on <A to="database/queries/helpers-by-id">Query helpers by id</A>). Example traces:{' '}
-            <a href={'#/' + exploreHref('tempo', '{span:name="db.connect" && resource.service.name="tendlo-api"}')}>db.connect spans ↗</a>
+            <a href={href(exploreHref('tempo', '{span:name="db.connect" && resource.service.name="tendlo-api"}'))}>db.connect spans ↗</a>
           </p>
         </Panel>
 
@@ -98,7 +98,7 @@ export function Database() {
           <Panel title="Size, last 14 days" sub={`since ${date(SIZE14[0]!.t)}`}>
             <BarChart labels={SIZE14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={200} stacks={[{ name: 'size', color: C.blue, values: SIZE14.map((p) => p.v) }]} fmt={(v) => bytes(v)} />
             <p className="foot">
-              <code>postgresql_db_size</code>, daily. <a href={'#/' + exploreHref('mimir', `postgresql_db_size{postgresql_database_name="${DB.name}"}`)}>Explore ↗</a>
+              <code>postgresql_db_size</code>, daily. <a href={href(exploreHref('mimir', `postgresql_db_size{postgresql_database_name="${DB.name}"}`))}>Explore ↗</a>
             </p>
           </Panel>
         </div>

@@ -1,5 +1,5 @@
 import { dayTime, mmss, n0 } from '../../synthetic/core';
-import { errs, type Sess } from '../../synthetic/sessions';
+import { errs, type Sess } from '../../model/sessions';
 import type { Count } from '../../synthetic/people';
 import { A, exploreHref, go } from '../../router';
 import { Badge, usePager } from '../../ui';

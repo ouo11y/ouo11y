@@ -1,6 +1,6 @@
 import { day, n0, NOW, DAY } from '../../synthetic/core';
 import { RELEASES, SCREENS, adoption, crashFreeTrend, errorsOf, health, type Release } from '../../synthetic/apps';
-import { SESSIONS } from '../../synthetic/sessions';
+import { SESSIONS } from '../../model/sessions';
 import { A, exploreHref } from '../../router';
 import { PageHeader, Panel } from '../../ui';
 import { Chip, Ext, StatTiles, TimeChart, type TileProps, type TileTone } from '../kit-apps';

@@ -1,6 +1,6 @@
 import { ago, dayHm, n0 } from '../../synthetic/core';
 import { API_RELEASES, ENDPOINTS, endpointTo, reqs24 } from '../../synthetic/endpoints';
-import { A, exploreHref } from '../../router';
+import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
 import { BigTiles, SubTabs } from '../../backend/ui';
 import { ms, share } from '../../backend/format';
@@ -55,7 +55,7 @@ export function Releases() {
                   <td className={`num mono ${r.r5 > 0.01 ? 'red' : ''}`}>{pct(r.r5)}</td>
                   <td className="num mono">{pct(r.r4)}</td>
                   <td><Badge tone={r.verdict === 'worse' ? 'red' : r.verdict === 'better' ? 'green' : 'grey'}>{r.verdict}</Badge> <span className="muted">{r.note}</span></td>
-                  <td><a href={'#/' + exploreHref('loki', `{service_name="tendlo-api", service_version="${r.version}"} |= "error"`)}>Logs ↗</a></td>
+                  <td><a href={href(exploreHref('loki', `{service_name="tendlo-api", service_version="${r.version}"} |= "error"`))}>Logs ↗</a></td>
                 </tr>
               ))}
             </tbody>
