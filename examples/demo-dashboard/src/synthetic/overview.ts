@@ -1,5 +1,7 @@
 import { DAY, HOUR, MIN, NOW, RELEASE, day, dayHm, daysToClose, lastMonth, month, monthEnd } from './core';
 import type { Tone } from '../ui';
+import { ALERTS } from './alerts';
+import { featureOf } from './features';
 
 export const closeBanner = {
   days: daysToClose,
@@ -62,29 +64,16 @@ export interface BizAlert {
   firing: boolean;
 }
 
-export const bizAlerts: BizAlert[] = [
-  { n: 1, name: 'Confirmed month, no invoice', feature: 'Client invoices and delivery', flow: 'F3', now: 61, window: 'last month', firing: true },
-  { n: 2, name: 'Letters returned by the post', feature: 'Client invoices and delivery', flow: 'F3', now: 6, window: '7 days', firing: true },
-  { n: 3, name: 'Months unconfirmed after month end', feature: 'Confirm my month', flow: 'F2', now: 164, window: '141 with consent · 112 helpers', firing: true },
-  { n: 4, name: 'Confirm-All can never confirm', feature: 'Confirm-All', flow: 'F2', now: 14, window: 'all runs', firing: true },
-  { n: 5, name: 'Payroll documents to-do overdue', feature: 'F4 Helper payroll', flow: 'F4', now: 1207, window: 'threshold > 500', firing: true },
-  { n: 6, name: 'Visits ended, never signed', feature: 'Sign a visit', flow: 'F1', now: 83, window: '14 days', firing: true },
-  { n: 7, name: 'Requests unmatched over 10 days', feature: 'Matching', flow: 'F5', now: 94, window: '10 days', firing: true },
-  { n: 8, name: 'Budget rows missing for active clients', feature: 'Budget hours', flow: 'F6', now: 212, window: 'this month', firing: true },
-  { n: 9, name: 'Exported pay, never billed', feature: 'F4 Helper payroll', flow: 'F4', now: 74, window: 'last month', firing: true },
-  { n: 10, name: 'Helpers without a valid contract', feature: 'Onboarding', flow: 'F5', now: 31, window: 'now', firing: true },
-  { n: 11, name: 'Signatures without GPS fix', feature: 'Sign a visit', flow: 'F1', now: 418, window: '7 days', firing: true },
-  { n: 12, name: 'Invoices without a payment method', feature: 'Client invoices and delivery', flow: 'F3', now: 23, window: 'last month', firing: true },
-  { n: 13, name: 'Duplicate visits on one slot', feature: 'Plan visits', flow: 'F1', now: 9, window: '7 days', firing: true },
-  { n: 14, name: 'Clients over their budget', feature: 'Budget hours', flow: 'F6', now: 47, window: 'this month', firing: true },
-  { n: 15, name: 'Helpers paid twice in one month', feature: 'F4 Helper payroll', flow: 'F4', now: 2, window: 'last month', firing: true },
-  { n: 16, name: 'Credit notes not sent', feature: 'Client invoices and delivery', flow: 'F3', now: 5, window: '30 days', firing: true },
-  { n: 17, name: 'Insurance numbers unchecked', feature: 'Onboarding', flow: 'F5', now: 12, window: 'now', firing: false },
-  { n: 18, name: 'Rejected direct debits not retried', feature: 'Collections', flow: 'F3', now: 0, window: '30 days', firing: false },
-  { n: 19, name: 'Visit reports missing after 48 h', feature: 'Visit report', flow: 'F1', now: 37, window: '48 hours', firing: true },
-  { n: 20, name: 'Month-close mails not delivered', feature: 'Confirm my month', flow: 'F2', now: 0, window: 'this month', firing: false },
-  { n: 21, name: 'Payslips not generated', feature: 'F4 Helper payroll', flow: 'F4', now: 3, window: 'last month', firing: true },
-];
+/** The business alerts, from the one list the Business alerts pages read (alerts.ts). */
+export const bizAlerts: BizAlert[] = ALERTS.map((a) => ({
+  n: a.n,
+  name: a.name,
+  feature: featureOf(a.feature)?.name ?? a.feature,
+  flow: a.flow,
+  now: a.now,
+  window: a.window,
+  firing: a.state === 'firing',
+}));
 
 export const platforms = {
   helper: {
