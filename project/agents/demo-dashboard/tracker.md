@@ -9,6 +9,6 @@ Commands: `npm run typecheck -w examples/demo-dashboard`, `npm run build -w exam
 | Sessions, session replay | built 2026-12-05 |
 | Explore (target of every telemetry link) | built 2026-12-05 |
 | Flows, Features, Money audit, Business alerts | gear |
-| Endpoints, Database, Redis, Infrastructure | gear |
+| Endpoints (list, route page, backend releases), Database (overview, query signatures, helpers by id, helper_pay_mv, tables by flow), Redis (overview, bull:*), Infrastructure (overview, five servers, nginx edge) | built 2026-12-05 |
 | Availability, Jobs, Helper app, Admin web | gear |
 | People, Access & clearance, Settings | gear |
