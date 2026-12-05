@@ -74,6 +74,23 @@ const ROWS: Row[] = [
   ['POST', '/v2/helper-drafts/interview', 'F7', 'Other', 0.021, 74, 1_380, 1_510, 0.11, 0, 920, 140, 5.0, 12],
   ['POST', '/v2/auth/admin/session', 'AUTH', 'Admin web', 0.013, 151, 238, 251, 0.21, 0, 140, 520, 3.0, 19],
   ['GET', '/', '', 'Other', 0.9, 3, 9, 15, 1, 0, null, 138, null, null],
+  // Routes the Flows, Availability and Admin web pages link to; kept last so the seeds above stay.
+  ['POST', '/v2/devices/push-token', '', 'Helper app', 0.62, 18, 44, 71, 0.003, 0, 212, 24, 2.0, 36],
+  ['GET', '/v2/popups', '', 'Helper app', 0.48, 27, 88, 141, 0.006, 0, null, 410, 2.0, 44],
+  ['POST', '/v2/popups/{id}/viewed', '', 'Helper app', 0.21, 14, 36, 58, 0.002, 0, 38, 0, 2.0, 49],
+  ['PATCH', '/v2/helpers/{id}/months/{month}', 'F2', 'Helper app', 0.19, 66, 171, 262, 0.024, 0, 640, 2_300, 9.0, 52],
+  ['POST', '/v2/matching/offers', 'F5', 'Helper app', 0.08, 92, 244, 371, 0.036, 0, 310, 220, 11, 54],
+  ['GET', '/v2/admin/helpers', 'F7', 'Admin web', 0.07, 118, 342, 512, 0.002, 0, null, 38_600, 6.0, 66],
+  ['GET', '/v2/admin/helpers/{id}/months', 'F2', 'Admin web', 0.05, 74, 214, 330, 0.004, 0, null, 7_200, 8.0, 63],
+  ['GET', '/v2/admin/clients/{id}', 'F8', 'Admin web', 0.05, 61, 172, 251, 0.007, 0, null, 11_300, 14, 61],
+  ['POST', '/v2/onboarding/start', 'F7', 'Other', 0.03, 88, 211, 302, 0.041, 0, 520, 180, 6.0, 38],
+  ['PATCH', '/v2/onboarding/step', 'F7', 'Other', 0.03, 46, 152, 268, 0.052, 0, 1_420, 96, 4.0, 41],
+  ['GET', '/v2/admin/onboarding', 'F7', 'Admin web', 0.03, 96, 284, 431, 0, 0, null, 16_800, 7.0, 58],
+  ['GET', '/v2/admin/payroll', 'F4', 'Admin web', 0.02, 204, 612, 884, 0, 0, null, 41_200, 12, 74],
+  ['GET', '/v2/admin/leads', 'F8', 'Admin web', 0.02, 71, 198, 286, 0, 0, null, 9_800, 4.0, 55],
+  ['POST', '/v2/onboarding/id-check', 'F7', 'Other', 0.014, 412, 1_310, 1_880, 0.09, 0, 182_000, 140, 3.0, 9],
+  ['POST', '/v2/auth/staff/session', 'AUTH', 'Admin web', 0.011, 149, 231, 248, 0.17, 0, 142, 520, 3.0, 20],
+  ['POST', '/v2/admin/clients/{id}/terminate', 'F8', 'Admin web', 0.002, 131, 288, 302, 0, 0, 220, 140, 18, 57],
 ];
 
 const SCREENS: Record<string, string> = {

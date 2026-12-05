@@ -12,19 +12,18 @@ npm run typecheck -w examples/demo-dashboard
 
 ## What is in it
 
-| Route | State |
+| Section | Routes |
 |---|---|
-| `#/overview` | Built: money chain, error budget, business alerts, platforms, needs attention |
-| `#/sessions` | Built: tiles, filters (app, person, helper id, recording, 4xx/5xx, search), 113 sessions |
-| `#/sessions/replay/<id>` | Built: the replay in `@ouo11y/kit`'s player with Activity, Network, Errors, Traces, Logs |
-| `#/flows`, `#/flows/F1`…`F9` | Built: the nine flows, each with KPI tiles, six-month trend, funnel, features, alerts and backend routes |
-| `#/features`, `#/features/by-persona`, `#/features/<id>` | Built: 32 features with health, adoption, outcome, silent failures and routes; a page per feature |
-| `#/invoice-audit` (`/export`, `/jobs`, `/visits`, `/admins`), `#/invoice-audit/helper/<id>/<MM_YYYY>` | Built: the change feed of the last 24 hours, the pay-month export, jobs, visits, admin writes, and one helper-month's invoice story |
-| `#/business-alerts`, `#/business-alerts/1`…`21` | Built: the 21 rules (`src/synthetic/alerts.ts`, which the Overview reads too), each with its history and affected rows |
-| `#/explore?ds=…&q=…` | Built: every log, trace and metric link of the app opens here; the answer is generated from the query |
-| every other page | The gear placeholder until its folder exists |
+| Overview | `#/overview`: money chain, error budget, business alerts, platforms, needs attention |
+| Business | `#/flows` and `flows/<id>` (F1–F9), `#/features`, `features/by-persona`, `features/<id>`, `#/invoice-audit` with `export`, `jobs`, `visits`, `admins`, `helper/<id>/<month>`, `#/business-alerts` and `business-alerts/<n>` |
+| Backend | `#/endpoints` with `route`, `releases`; `#/database` with `signatures`, `queries/helpers-by-id`, `tables/helper_pay_mv`, `flows`; `#/redis` with `prefixes/bull`; `#/infrastructure` with `servers/<host>`, `edge` |
+| Reliability, apps and jobs | `#/availability` with `slo/<id>`, `incidents`, `policy`; `#/jobs` with `run`; `#/helper-app` with `releases/<release>`, `errors/<group>`; `#/admin-web` with `route`, `releases`, `releases/<build>`, `errors/<group>` |
+| People | `#/people` with `helper/<id>`, `client/<id>`, `staff/<id>`, `anonymous/<replay>`; `#/sessions` (113 sessions) and `sessions/replay/<id>` (the replay in `@ouo11y/kit`'s player with Activity, Network, Errors, Traces, Logs) |
+| Access and settings | `#/access` with `request`; `#/settings` with `clearance-groups` |
+| Explore | `#/explore?ds=…&q=…`: every log, trace and metric link of the app opens here; the answer is generated from the query |
+| Anything else | The gear placeholder: Grafana's own sections, and any link no route matches |
 
-The clearance switch in the header (c1 to c5) hides rows below c2 and helper ids below c3, as the real app does.
+The clearance switch in the header (c1 to c5) hides rows below c2 and people's ids below c3, as a client's app does.
 
 ## Adding a page
 

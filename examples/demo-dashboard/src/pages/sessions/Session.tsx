@@ -131,7 +131,7 @@ export function Session({ id }: { id: string }) {
       <div className="sess-meta">
         <span className="chip">{s.app === 'helper' ? 'Helper app' : 'Admin web'}</span>
         {s.live ? <span className="live">◯ Live · last activity {ago(ended)}</span> : <span>ended {ago(ended)}</span>}
-        <A to={s.person.kind === 'helper' ? `people/helper/${s.person.id.split(' ')[1]}` : 'people'}>{s.person.id}</A>
+        <A to={s.person.kind === 'anonymous' ? `people/anonymous/${s.id}` : `people/${s.person.kind}/${s.person.id.split(' ')[1]}`}>{s.person.id}</A>
         <span>{dayTime(s.start)} · {mmss(s.lengthMs)}</span>
         <span>release {s.release}</span>
         <span>{s.client}</span>

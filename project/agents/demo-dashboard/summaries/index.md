@@ -5,3 +5,4 @@
 - [2026-12-05-backend-pages.md](2026-12-05-backend-pages.md): the Backend pages: Endpoints, Database, Redis, Infrastructure, with their detail pages
 - [2026-12-05-apps-availability-jobs.md](2026-12-05-apps-availability-jobs.md): Availability, Jobs, Helper app and Admin web pages with their detail routes
 - [2026-12-05-people-access-settings.md](2026-12-05-people-access-settings.md): People (list, helper, client, staff, anonymous), Access & clearance with the request page, Settings with clearance groups
+- [2026-12-06-merge-and-link-crawl.md](2026-12-06-merge-and-link-crawl.md): the four page branches merged, link fixes (helpers, endpoints, anonymous sessions), a crawl of all 1,259 links

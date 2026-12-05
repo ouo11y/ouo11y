@@ -77,6 +77,12 @@ function build(): Sess[] {
       reqs.push({ at: start + Math.round((k / Math.max(1, n)) * lengthMs), method: method!, path, status, ms: r.int(18, status >= 500 ? 3200 : 640), trace: r.hex(32) });
     }
     reqs.sort((a, b) => a.at - b.at);
+    // An anonymous phone never got past the sign-in screen: the app config, then failed logins.
+    // Rewritten after the draws so the rng sequence, and every other session, stays the same.
+    if (anon) {
+      reqs.splice(4);
+      reqs.forEach((q, k) => Object.assign(q, k === 0 ? { method: 'GET', path: '/v2/app/config', status: 200 } : { method: 'POST', path: '/v2/auth/helper/session', status: 401 }));
+    }
     out.push({
       id: r.hex(32),
       app,

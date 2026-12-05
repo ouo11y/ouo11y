@@ -30,7 +30,7 @@ export function Helper({ id }: { id: string }) {
             <Tile label="Requests" value={n0(h.requests)}>active on {active} of {h.days.length} days</Tile>
             <Tile label="Sessions" value={h.sessions.length}>replay ids the app sent</Tile>
             <Tile label="Networks" value={h.ips.length}>{level >= 3 ? h.ips.map((c) => <div key={c.value}>{c.value} ({n0(c.n)})</div>) : <LockChip level={3} what="IP addresses" />}</Tile>
-            <Tile label="App version" value={h.versions[0]!.value}>{h.versions.slice(1).map((v) => `${v.value} (${n0(v.n)})`).join(' · ') || h.sessions[0]!.os}</Tile>
+            <Tile label="App version" value={h.versions[0]!.value}>{h.versions.slice(1).map((v) => `${v.value} (${n0(v.n)})`).join(' · ') || (h.userAgents[0]!.value.startsWith('okhttp') ? 'Android' : 'iOS')}</Tile>
           </Tiles>
 
           <div className="two">

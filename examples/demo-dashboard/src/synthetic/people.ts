@@ -3,7 +3,7 @@
 // session names has a page; clients are a seeded pool the helpers visit. Every name is invented
 // (fairy-tale surnames on purpose), every IP address is from the documentation ranges.
 
-import { DAY, DOMAIN, HOUR, MIN, NOW, lastMonth, month, rng } from './core';
+import { DAY, DOMAIN, HOUR, MIN, NOW, RELEASE, lastMonth, month, rng } from './core';
 import { SESSIONS, errs, type Sess } from './sessions';
 
 export interface Count {
@@ -99,7 +99,12 @@ function closeOf(r: ReturnType<typeof rng>, signed: number): Close {
 
 function buildHelper(id: string, sessions: Sess[]): Helper {
   const r = rng(seedOf('helper' + id));
-  const lastSeen = Math.max(...sessions.map((s) => s.start + s.lengthMs));
+  // A helper linked from another page (an invoice, an alert) may have no session in the newest
+  // hour: its phone and last visit come from a second seed, so the draws of r stay the same.
+  const idle = rng(seedOf('idle' + id));
+  const s0 = sessions[0];
+  const idleOs = idle.chance(0.71) ? 'iOS' : 'Android';
+  const lastSeen = s0 ? Math.max(...sessions.map((s) => s.start + s.lengthMs)) : NOW - idle.int(2, 30) * HOUR;
   const today = sessions.reduce((n, s) => n + s.reqs.length, 0);
   const yesterday = r.chance(0.8) ? r.int(20, 240) : 0;
   const byHour = Array.from({ length: 24 }, () => 0);
@@ -110,7 +115,8 @@ function buildHelper(id: string, sessions: Sess[]): Helper {
   const ipA = ipOf(r);
   const ipB = ipOf(r);
   const share = Math.round(requests * (0.55 + r.next() * 0.35));
-  const os = sessions[0]!.os;
+  const os = s0?.os ?? idleOs;
+  const release = s0?.release ?? (os === 'iOS' ? `${RELEASE.helper}+${RELEASE.helperBuild}` : `${RELEASE.android}+${RELEASE.androidBuild}`);
   const e4 = sessions.reduce((n, s) => n + errs(s).c4, 0);
   const e5 = sessions.reduce((n, s) => n + errs(s).c5, 0);
   const crashed = sessions.some((s) => s.crashed);
@@ -154,8 +160,8 @@ function buildHelper(id: string, sessions: Sess[]): Helper {
       { value: ipA, n: share },
       ...(requests - share > 0 ? [{ value: ipB, n: requests - share }] : []),
     ],
-    userAgents: [{ value: os === 'iOS' ? `Tendlo/${sessions[0]!.release.split('+')[0]} CFNetwork/3826 Darwin/25.1.0` : 'okhttp/4.12.0', n: requests }],
-    versions: [{ value: sessions[0]!.release.split('+')[0]!, n: today }, ...(yesterday && r.chance(0.3) ? [{ value: '2.14.2', n: yesterday }] : [])],
+    userAgents: [{ value: os === 'iOS' ? `Tendlo/${release.split('+')[0]} CFNetwork/3826 Darwin/25.1.0` : 'okhttp/4.12.0', n: requests }],
+    versions: [{ value: release.split('+')[0]!, n: today || requests }, ...(yesterday && r.chance(0.3) ? [{ value: '2.14.2', n: yesterday }] : [])],
     errors4xx: e4,
     errors5xx: e5,
     appErrors: errors.reduce((n, e) => n + e.events, 0),
@@ -175,7 +181,7 @@ export const HELPERS: Helper[] = (() => {
   }
   return [...by.entries()].map(([id, ss]) => buildHelper(id, ss));
 })();
-export const helperById = (id: string) => HELPERS.find((h) => h.id === id);
+export const helperById = (id: string) => HELPERS.find((h) => h.id === id) ?? (/^\d{4,5}$/.test(id) ? buildHelper(id, []) : undefined);
 
 /* ---------- Clients ---------- */
 
