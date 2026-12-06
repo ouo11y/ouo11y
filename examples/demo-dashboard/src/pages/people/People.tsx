@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { NOW, dayHm, n0 } from '../../synthetic/core';
-import { ANONYMOUS, HELPERS, SOME_CLIENTS, STAFF, summary } from '../../synthetic/people';
-import { SESSIONS } from '../../model/sessions';
-import { A, exploreHref, go } from '../../router';
-import { PageHeader, Panel, useClearance, usePager } from '../../ui';
+import { Checkbox, Icon, Input, RadioButtonGroup } from '@grafana/ui';
+import { NOW, dayHm, n0 } from '../../model/core';
+import { ANONYMOUS, HELPERS, SOME_CLIENTS, STAFF, summary } from '../../model/people';
+import { A, exploreHref, go, href } from '../../router';
+import { PageHeader, useClearance } from '../../ui';
 import { NeedsLevel, Tile, Tiles } from '../access/clearance';
+import { Ext, Look, Note, Sect, usePages } from '../access/look';
 import { Count0, parseLookup } from './parts';
 
 // People: who is affected, and what is known about one id? Helpers and staff active in the time
@@ -46,11 +47,11 @@ export function People() {
       .filter((p) => !needle || open || p.name.includes(needle) || p.release.includes(needle))
       .sort((a, b) => b.e5 - a.e5 || b.app - a.app || b.e4 - a.e4 || b.lastSeen - a.lastSeen || a.name.localeCompare(b.name));
   }, [q, kind, errors, open, level]);
-  const pager = usePager(rows, 50);
-  const oldest = SESSIONS[SESSIONS.length - 1]!.start;
+  const pager = usePages(rows, 50);
+  const oldest = Math.min(...HELPERS.map((h) => h.firstSeen));
 
   return (
-    <div className="page">
+    <Look>
       <PageHeader title="People" sub="Who is affected, and what is known about one id? From the backend's access log. Counts are c1; a person by id c2; staff, names and IPs c3." />
       <Tiles>
         <Tile label="Helpers active" value={n0(summary.helpers)} tone="blue">distinct helper ids on app requests · the list below</Tile>
@@ -59,7 +60,9 @@ export function People() {
         <Tile label="Anonymous" value={summary.anonymousSessions}>sessions without a login · {n0(summary.anonymousRequests)} requests</Tile>
       </Tiles>
 
-      <Panel title="People" sub="everyone active in the demo's newest hour · errors first · click a row for the person's page">
+      <Note>The demo holds the backend logs of the last 24 hours: counts start there.</Note>
+
+      <Sect title="People" sub="everyone active in last 24 hours · errors first · click a row for the person's page">
         <form
           className="frow2"
           onSubmit={(e) => {
@@ -67,21 +70,17 @@ export function People() {
             if (open) go(open);
           }}
         >
-          <input className="inp" style={{ width: 380 }} placeholder="⌕ filter by id or release · helper:23376, staff:billing, a replay or trace:<id> opens it" value={q} onChange={(e) => { setQ(e.target.value); pager.reset(); }} />
-          <span className="seg">
-            <button type="button" className={kind === '' ? 'on' : ''} onClick={() => setKind('')}>Everyone</button>
-            <button type="button" className={kind === 'helper' ? 'on' : ''} onClick={() => setKind('helper')}>Helpers</button>
-            <button type="button" className={kind === 'staff' ? 'on' : ''} onClick={() => setKind('staff')}>Staff</button>
-          </span>
-          <label className="chk"><input type="checkbox" checked={errors} onChange={(e) => setErrors(e.target.checked)} /> With errors</label>
-          {open && <span className="muted">→ Enter opens {open.startsWith('explore') ? 'the trace in Explore' : open.replace(/^people\/|^sessions\//, '').replace('/', ' ')}</span>}
+          <Input width={60} prefix={<Icon name="search" />} placeholder="filter by id or release · helper:23376, staff:billing, a replay or trace:<id>" value={q} onChange={(e) => { setQ(e.currentTarget.value); pager.reset(); }} />
+          <RadioButtonGroup<Kind> size="sm" value={kind} onChange={(v) => { setKind(v); pager.reset(); }} options={[{ label: 'Everyone', value: '' }, { label: 'Helpers', value: 'helper' }, { label: 'Staff', value: 'staff' }]} />
+          <Checkbox label="With errors" value={errors} onChange={(e) => { setErrors(e.currentTarget.checked); pager.reset(); }} />
+          {open && <span className="muted">→ Enter opens {open.startsWith('/explore') ? 'the trace in Explore' : open.replace(/^people\/|^sessions\//, '').replace('/', ' ')}</span>}
         </form>
         {level < 2 ? (
           <NeedsLevel level={2}>A row names a person by id. Your clearance shows the counts above only.</NeedsLevel>
         ) : (
           <>
-            <p className="muted" style={{ fontSize: 10.5, margin: '0 0 6px' }}>
-              {rows.length} people active between {dayHm(oldest)} and {dayHm(NOW)} (Berlin){level < 3 ? ' · helpers only (staff are c3)' : ''}
+            <p className="jcount">
+              {pager.range} people active between {dayHm(oldest)} and {dayHm(NOW)} (Berlin){level < 3 ? ' · helpers only (staff are c3)' : ''}
             </p>
             {kind === 'staff' && level < 3 && <NeedsLevel level={3}>Staff rows are staff data. Your clearance shows helpers only.</NeedsLevel>}
             {rows.length === 0 ? (
@@ -92,11 +91,11 @@ export function People() {
                   <tr>
                     <th>Person</th>
                     <th>Last seen (Berlin)</th>
-                    <th className="num">Sessions</th>
-                    <th className="num">Requests</th>
-                    <th className="num">4xx</th>
-                    <th className="num">5xx</th>
-                    <th className="num">App errors</th>
+                    <th>Sessions</th>
+                    <th>Requests</th>
+                    <th>4xx</th>
+                    <th>5xx</th>
+                    <th>App errors</th>
                     <th>Release</th>
                     <th />
                   </tr>
@@ -104,21 +103,21 @@ export function People() {
                 <tbody>
                   {pager.shown.map((p) => {
                     const to = `people/${p.kind}/${p.id}`;
-                    const sentry = exploreHref('sentry', `project:${p.kind === 'helper' ? 'tendlo-helper-app' : 'tendlo-admin-web'} user.id:${p.id} has:replay`);
+                    const sentry = exploreHref('sentry', `project:${p.kind === 'helper' ? 'tendlo-helper' : 'tendlo-admin'} user.id:${p.id} has:replay`);
                     return (
                       <tr key={p.name} className="click" onClick={() => go(to)}>
                         <td>
                           <A to={to}>{p.name}</A>
-                          {p.kind === 'staff' && <span className="tag">Admin web</span>}
+                          {p.kind === 'staff' && <span className="pill" style={{ marginLeft: 6 }}>Admin web</span>}
                         </td>
                         <td className="mono">≈ {dayHm(p.lastSeen)}</td>
-                        <td className="num mono">{p.sessions}</td>
-                        <td className="num mono">{n0(p.requests)}</td>
-                        <td className="num"><Count0 n={p.e4} tone="orange" /></td>
-                        <td className="num"><Count0 n={p.e5} tone="red" /></td>
-                        <td className="num"><Count0 n={p.app} tone="red" /></td>
+                        <td className="mono">{p.sessions}</td>
+                        <td className="mono">{n0(p.requests)}</td>
+                        <td><Count0 n={p.e4} tone="orange" /></td>
+                        <td><Count0 n={p.e5} tone="red" /></td>
+                        <td><Count0 n={p.app} tone="red" /></td>
                         <td className="mono">{p.release}</td>
-                        <td><A to={sentry}>Replays ↗</A></td>
+                        <td><Ext href={href(sentry)}>Sentry</Ext></td>
                       </tr>
                     );
                   })}
@@ -128,7 +127,7 @@ export function People() {
             {pager.pager}
           </>
         )}
-      </Panel>
+      </Sect>
 
       <p className="foot">
         Clients use no app, so they are not in this list: open one with the box above (<code>client:&lt;id&gt;</code>) or from a helper's page, e.g.{' '}
@@ -138,11 +137,11 @@ export function People() {
         . Phones without a login:{' '}
         {ANONYMOUS.length
           ? ANONYMOUS.map((s, i) => (
-              <span key={s.id}>{i > 0 && ', '}<A to={`people/anonymous/${s.id}`}>anonymous {s.id.slice(0, 8)}</A></span>
+              <span key={s.replay}>{i > 0 && ', '}<A to={`people/anonymous/${s.replay}`}>anonymous {s.replay.slice(0, 8)}</A></span>
             ))
           : 'none in the newest hour'}{' '}
         · all of them are on the <A to="sessions">Sessions</A> page.
       </p>
-    </div>
+    </Look>
   );
 }

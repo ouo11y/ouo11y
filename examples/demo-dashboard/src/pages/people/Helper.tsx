@@ -1,9 +1,13 @@
-import { NOW, day, dayHm, dayTime, n0 } from '../../synthetic/core';
-import { LAST_MONTH, THIS_MONTH, eur, helperById, type Helper as H } from '../../synthetic/people';
-import { A, exploreHref } from '../../router';
-import { Building, PageHeader, Panel, useClearance, usePager } from '../../ui';
+import { NOW, day, dayHm, dayTime, lastMonth, month, n0 } from '../../model/core';
+import { eur, helperById, type Helper as H } from '../../model/people';
+import { A, exploreHref, href } from '../../router';
+import { Building, PageHeader, useClearance } from '../../ui';
 import { Gate, KeyValues, LockChip, NeedsLevel, Tile, Tiles, Toned } from '../access/clearance';
-import { Bars, CountList, ErrorsTable, SessionsTable, hourBars } from './parts';
+import { Ext, Look, Note, Sect, usePages } from '../access/look';
+import { CountList, DayBars, ErrorsTable, HourBars, SessionsTable } from './parts';
+
+const LAST_MONTH = month(lastMonth);
+const THIS_MONTH = month(NOW);
 
 // A helper: usage, devices and networks from the access log, sessions joined by replay id, errors
 // from Sentry, and the business record (clients, visits, month close, invoice). Ids and states c2;
@@ -12,18 +16,18 @@ import { Bars, CountList, ErrorsTable, SessionsTable, hourBars } from './parts';
 export function Helper({ id }: { id: string }) {
   const level = useClearance();
   const h = helperById(id);
-  if (!h) return <Building title={`helper ${id}`} what="No helper with this id was active in the demo's newest hour. The People page lists the ones that were." />;
+  if (!h) return <Building title={`helper ${id}`} what="No helper with this id in the demo's data. The People page lists the ones that were active." />;
   const active = h.days.filter((d) => d.n > 0).length;
   const span = 'last 24 hours';
   return (
-    <div className="page">
+    <Look>
       <PageHeader title={`helper ${id}`} sub="What happened to this helper? Usage, sessions and errors by id (c2); networks and devices in detail need c3." />
       {level < 2 ? (
         <NeedsLevel level={2}>A helper's page names them by id. Your clearance shows the counts on the People page only.</NeedsLevel>
       ) : (
         <>
-          <p className="muted" style={{ margin: '0 0 8px', fontSize: 11 }}>
-            Person · helper · <Gate level={3} what="The helper's name">{<span className="strong">{h.name}</span>}</Gate> · <Gate level={5} what="Phone and address">{`${h.phone} · ${h.address}`}</Gate>
+          <p className="jcount" style={{ margin: 0 }}>
+            <Gate level={3} what="The helper's name">{<span className="strong">{h.name}</span>}</Gate> · <Gate level={5} what="Phone and address">{<span className="mono">{`${h.phone} · ${h.address}`}</span>}</Gate>
           </p>
           <Tiles>
             <Tile label="Last seen" value={dayHm(h.lastSeen)} tone="blue">first seen {dayTime(h.firstSeen)}</Tile>
@@ -32,47 +36,48 @@ export function Helper({ id }: { id: string }) {
             <Tile label="Networks" value={h.ips.length}>{level >= 3 ? h.ips.map((c) => <div key={c.value}>{c.value} ({n0(c.n)})</div>) : <LockChip level={3} what="IP addresses" />}</Tile>
             <Tile label="App version" value={h.versions[0]!.value}>{h.versions.slice(1).map((v) => `${v.value} (${n0(v.n)})`).join(' · ') || (h.userAgents[0]!.value.startsWith('okhttp') ? 'Android' : 'iOS')}</Tile>
           </Tiles>
+          <Note>The demo holds the backend logs of the last 24 hours: older activity is not counted.</Note>
 
           <div className="two">
-            <Panel title="Requests per day" sub={`${span}, Berlin`}>
-              <Bars bars={h.days.map((d) => ({ label: d.label, n: d.n }))} />
-            </Panel>
-            <Panel title="Requests by hour of day" sub={`${span}, Berlin`}>
-              <Bars bars={hourBars(h.byHour)} />
-            </Panel>
+            <Sect title="Requests per day" sub={`${span}, Berlin`}>
+              <DayBars days={h.days} />
+            </Sect>
+            <Sect title="Requests by hour of day" sub={`${span}, Berlin`}>
+              <HourBars byHour={h.byHour} />
+            </Sect>
           </div>
 
-          <Panel title="Sessions" sub="newest first · click a row for its replay, timeline, traces and logs" end={<A to={exploreHref('sentry', `project:tendlo-helper-app user.id:${id} has:replay`)}>Replays in Sentry ↗</A>}>
+          <Sect title="Sessions" sub={`newest first · ${span} · click a row for its replay, timeline, traces and logs`} end={h.sessions.length > 0 && <Ext href={href(exploreHref('sentry', `project:tendlo-helper user.id:${id} has:replay`))}>Replays in Sentry</Ext>}>
             <SessionsTable sessions={h.sessions} />
-          </Panel>
+          </Sect>
 
           <div className="two">
-            <Panel title="Business" sub="now, from the production replica" end={`Postgres replica · read ${dayTime(NOW).split(', ')[1]}`}>
+            <Sect title="Business" sub="now, from the production replica" end={<span className="muted" style={{ fontSize: 12 }}>Postgres replica · read {dayTime(NOW).split(', ')[1]}</span>}>
               <Business h={h} />
-            </Panel>
-            <Panel title="Month close per client" sub={`${LAST_MONTH} close and ${THIS_MONTH} so far`}>
+            </Sect>
+            <Sect title="Month close per client" sub={`${LAST_MONTH} close and ${THIS_MONTH} so far`}>
               <MonthClose h={h} />
-            </Panel>
+            </Sect>
           </div>
 
-          <Panel title="Errors in the Helper app" sub={`Sentry error events with this user id · ${span}`}>
-            <ErrorsTable errors={h.errors} user={id} project="tendlo-helper-app" />
-          </Panel>
+          <Sect title="Errors in the helper app" sub={`Sentry error events with this user id · ${span}`}>
+            <ErrorsTable errors={h.errors} user={id} project="tendlo-helper" />
+          </Sect>
 
-          {level >= 3 ? (
-            <Panel title="Networks and devices" sub="c3 · requests per IP address and user agent in the time range">
-              <div className="two" style={{ marginTop: 0 }}>
+          <Sect title="Networks and devices" sub="c3 · requests per IP address and user agent in the time range">
+            {level >= 3 ? (
+              <div className="two">
                 <CountList title="IP addresses" counts={h.ips} />
                 <CountList title="User agents" counts={h.userAgents} />
               </div>
-            </Panel>
-          ) : (
-            <Panel title="Networks and devices"><LockChip level={3} what="IP addresses and user agents" /></Panel>
-          )}
+            ) : (
+              <LockChip level={3} what="IP addresses and user agents" />
+            )}
+          </Sect>
           <p className="foot">Invoice amounts are c4, also on the <A to="invoice-audit">Money audit</A> · phone and address are c5, every view is audit-logged.</p>
         </>
       )}
-    </div>
+    </Look>
   );
 }
 
@@ -103,7 +108,7 @@ function Business({ h }: { h: H }) {
 }
 
 function MonthClose({ h }: { h: H }) {
-  const { shown, pager } = usePager(h.clients, 8);
+  const { shown, pager } = usePages(h.clients, 8);
   if (h.clients.length === 0) return <div className="empty">No client assigned and no visit since {LAST_MONTH} 1.</div>;
   return (
     <>

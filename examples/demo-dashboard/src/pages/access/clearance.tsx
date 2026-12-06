@@ -1,22 +1,18 @@
 import type { ReactNode } from 'react';
+import { Badge, Icon, type BadgeColor } from '@grafana/ui';
 import { A } from '../../router';
 import { LEVELS, useClearance } from '../../ui';
-import './clearance.css';
 
-// The clearance pieces the People, Access and Settings pages share: a level badge in its colour,
-// and the lock chip that stands where a value needs more than the viewer holds. A lock chip opens
-// Request escalation with the level and what was locked, as the real app does.
+// The clearance pieces the People, Access, Settings and Sessions pages share: a level badge in its
+// colour, and the lock chip that stands where a value needs more than the viewer holds. A lock chip
+// opens Request escalation with the level and what was locked. Tiles and key/value rows are here
+// too; their look is in look.tsx.
 
-export const LEVEL_TONE = ['green', 'blue', 'purple', 'orange', 'red'] as const;
+export const LEVEL_TONE: BadgeColor[] = ['green', 'blue', 'purple', 'orange', 'red'];
 export const levelName = (n: number) => LEVELS[n - 1]?.name ?? '';
 
 export function LevelBadge({ level, lock, suffix }: { level: number; lock?: boolean; suffix?: string }) {
-  return (
-    <span className={`badge ${LEVEL_TONE[level - 1]}`}>
-      {lock ? '🔒︎ ' : ''}c{level} {levelName(level)}
-      {suffix ? ` · ${suffix}` : ''}
-    </span>
-  );
+  return <Badge color={LEVEL_TONE[level - 1] ?? 'darkgrey'} icon={lock ? 'lock' : undefined} text={`c${level} ${levelName(level)}${suffix ? ` · ${suffix}` : ''}`} />;
 }
 
 export const requestHref = (level: number, what?: string) => `access/request?${new URLSearchParams({ level: `c${level}`, ...(what ? { what } : {}) })}`;
@@ -45,43 +41,54 @@ export function NeedsLevel({ level, children }: { level: number; children: React
   );
 }
 
-/** Wide stat tiles, as the People, Access and Settings pages draw them. */
+/** Stat tiles: a label, a big value, small lines under it, a coloured top edge. */
 export function Tiles({ children }: { children: ReactNode }) {
-  return <div className="tiles wide">{children}</div>;
+  return <div className="jt-tiles">{children}</div>;
 }
-export function Tile({ label, value, tone = 'grey', children }: { label: string; value: ReactNode; tone?: 'blue' | 'green' | 'orange' | 'red' | 'grey'; children?: ReactNode }) {
+export function Tile({ label, value, tone = 'grey', live, children }: { label: string; value: ReactNode; tone?: 'blue' | 'green' | 'orange' | 'red' | 'grey'; live?: boolean; children?: ReactNode }) {
   return (
-    <div className={`tile ${tone}`}>
-      <div className="l">{label}</div>
-      <div className="v">{value}</div>
-      {children && <div className="d">{children}</div>}
+    <div className={`jt-tile ${tone}`}>
+      <div className="jt-l">
+        {live && <span className="jt-live" />}
+        {label}
+      </div>
+      <div className="jt-v">{value}</div>
+      {children && <div className="jt-d">{children}</div>}
     </div>
   );
 }
 
-/** Label / value rows. */
+/** Label / value rows, as a plain striped table. */
 export function KeyValues({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="kv">
-      {rows.map(([k, v]) => (
-        <div key={k} style={{ display: 'contents' }}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <table className="plain">
+      <tbody>
+        {rows.map(([k, v]) => (
+          <tr key={k}>
+            <th style={{ width: '32%' }}>{k}</th>
+            <td>{v}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 /** A panel's "not wired" line, as the real app writes a gap. */
 export function Pending({ what, children }: { what: string; children: ReactNode }) {
   return (
-    <div className="pending">
-      ⧖ <b>{what}</b>: not wired. {children}
-    </div>
+    <p className="pending">
+      <Icon name="hourglass" />
+      <span>
+        <b>{what}</b>: not wired. {children}
+      </span>
+    </p>
   );
 }
 
 export const Toned = ({ tone, children }: { tone: 'good' | 'warn' | 'bad' | 'quiet'; children: ReactNode }) => (
   <span className={tone === 'good' ? 'green' : tone === 'warn' ? 'orange' : tone === 'bad' ? 'red' : 'muted'}>{children}</span>
 );
+
+/** A count that is a coloured badge when above zero, a grey 0 otherwise. */
+export const Count0 = ({ n, tone }: { n: number; tone: 'orange' | 'red' }) => (n > 0 ? <Badge color={tone} text={n.toLocaleString('en-US')} /> : <span className="zero">0</span>);

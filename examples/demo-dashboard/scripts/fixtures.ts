@@ -24,6 +24,17 @@ write('sessions.json', { sessions, tiles: SESSION_TILES });
 const { overviewFixture } = await import('./generate/overview');
 write('overview.json', overviewFixture());
 
+// People, Access and Settings last of the pages: People writes a record for every person the
+// other pages' fixtures and generators link to (generate/links.ts), so it runs after them.
+const { collectLinks } = await import('./generate/links');
+const { peopleFixture } = await import('./generate/people');
+const people = peopleFixture(sessions, await collectLinks());
+write('people.json', people);
+const { accessFixture } = await import('./generate/access');
+write('access.json', accessFixture(people, sessions));
+const { settingsFixture } = await import('./generate/settings');
+write('settings.json', settingsFixture());
+
 // Every trace id a page links to (a field named like "trace" holding 16 or 32 hex characters),
 // with what the link says about it, so Explore finds each one.
 const referenced = new Map<string, { name?: string; ms?: number; at?: number }>();
@@ -48,7 +59,21 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts'))) walk(await im
 referenced.set('7c41e0d9a2f84b6c', { name: 'POST /v2/auth/helper/session', ms: 11_800 });
 
 const { buildTelemetry, buildMetrics } = await import('./generate/telemetry');
-const { lines, traces } = buildTelemetry(sessions, referenced);
+// Every Sentry event a People page links to: a person's errors and the replays of their sessions.
+const byId = new Map(sessions.map((s) => [s.id, s]));
+const personEvents = [
+  ...people.helpers.map((h) => ({ p: h, project: 'tendlo-helper', errors: h.errors as { title: string; culprit: string; events: number; lastSeen: number; fatal?: boolean }[] })),
+  ...people.staff.map((p) => ({ p, project: 'tendlo-admin', errors: p.errors as { title: string; culprit: string; events: number; lastSeen: number; fatal?: boolean }[] })),
+].flatMap(({ p, project, errors }) => {
+  const own = p.sessions.map((id) => byId.get(id)).filter((s) => !!s);
+  const replay = own[0]?.id ?? '';
+  const release = own[0]?.release ?? '2.14.3';
+  return [
+    ...own.map((s) => ({ at: s.start, project, user: p.id, replay: s.id, release: s.release })),
+    ...errors.flatMap((e) => Array.from({ length: Math.min(e.events, 20) }, (_, i) => ({ at: e.lastSeen - i * 7 * 60_000, project, user: p.id, replay, release, title: e.title, culprit: e.culprit, fatal: e.fatal }))),
+  ];
+});
+const { lines, traces } = buildTelemetry(sessions, referenced, personEvents);
 write('telemetry/logs.json', { lines });
 write('telemetry/traces.json', { traces });
 write('telemetry/metrics.json', { series: buildMetrics() });

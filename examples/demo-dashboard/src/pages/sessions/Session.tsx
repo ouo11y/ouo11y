@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { css } from '@emotion/css';
+import type { GrafanaTheme2 } from '@grafana/data';
+import { Badge, Button, Icon, Input, LinkButton, Tab, TabsBar, useStyles2, type IconName } from '@grafana/ui';
 import { RrwebFeed, RrwebPlayer, activityMarks, recordedActivity, type RecordedActivity, type RrwebEvent, type SeekHandle } from '@ouo11y/kit';
-import { ago, dayTime, hms, mmss, rng } from '../../synthetic/core';
+import { ago, dayTime, hms, mmss } from '../../model/core';
+import { rng } from '../../synthetic/core';
 import { sessionById, type ReplayName, type Sess } from '../../model/sessions';
 import { A, exploreHref, href } from '../../router';
 import { fixture } from '../../constants';
 import { Building, PageHeader, useClearance } from '../../ui';
+import { NeedsLevel } from '../access/clearance';
+import { Look, Sect } from '../access/look';
 
 // The recordings are real rrweb recordings of the synthetic Tendlo apps (scripts/record.mjs),
 // moved in time so they start when the session does.
@@ -79,17 +85,81 @@ function rowsOf(s: Sess, act: RecordedActivity | null) {
 }
 
 type Tab = 'activity' | 'network' | 'errors' | 'traces' | 'logs';
+const TABS: Tab[] = ['activity', 'network', 'errors', 'traces', 'logs'];
+const ICON: Record<Row['kind'], IconName> = { tap: 'circle', page: 'file-alt', other: 'info-circle', error: 'exclamation-triangle', net: 'exchange-alt', log: 'align-left' };
+const tone = (status = 0) => (status >= 500 ? 'red' : status >= 400 ? 'orange' : 'green');
+
+// The replay page, as the real app draws it: the player at the left (1.62 parts), the session's
+// timeline at the right (1 part) in Grafana's tabs; every row seeks the player.
+const getStyles = (theme: GrafanaTheme2) => {
+  const c = theme.colors;
+  const small = { fontSize: theme.typography.bodySmall.fontSize, lineHeight: theme.typography.bodySmall.lineHeight } as const;
+  const mono = { fontFamily: theme.typography.fontFamilyMonospace, ...small } as const;
+  const blueWeak = 'rgba(61, 113, 217, 0.15)';
+  return {
+    meta: css({ display: 'flex', alignItems: 'center', gap: theme.spacing(1), flexWrap: 'wrap', ...small, color: c.text.secondary }),
+    app: css({ fontWeight: theme.typography.fontWeightMedium, background: blueWeak, color: c.text.link, borderRadius: theme.shape.radius.pill, padding: '1px 8px' }),
+    grid: css({ display: 'grid', gridTemplateColumns: 'minmax(0, 1.62fr) minmax(320px, 1fr)', gap: theme.spacing(1.5), height: 'calc(100vh - 210px)', minHeight: 560, [theme.breakpoints.down('lg')]: { gridTemplateColumns: '1fr', height: 'auto' } }),
+    left: css({ '&&': { padding: theme.spacing(1), display: 'flex', flexDirection: 'column', gap: theme.spacing(1), minHeight: 0 } }),
+    head: css({ display: 'flex', alignItems: 'center', gap: theme.spacing(1), background: c.background.secondary, border: `1px solid ${c.border.weak}`, borderRadius: theme.shape.radius.default, padding: theme.spacing(0.5, 0.5, 0.5, 1.5) }),
+    headText: css({ ...mono, color: c.text.secondary }),
+    player: css({
+      flex: 1,
+      minHeight: 0,
+      background: c.background.canvas,
+      borderRadius: theme.shape.radius.default,
+      '--ouo-player-min-height': '300px',
+      '--ouo-player-accent': c.text.link,
+      '--ouo-player-bg': c.background.canvas,
+      '--ouo-player-bar-bg': c.background.primary,
+      '--ouo-player-border': c.border.weak,
+      '--ouo-player-text': c.text.primary,
+      '--ouo-player-muted': c.text.secondary,
+      '--ouo-player-error': c.error.text,
+      '--ouo-player-success': c.success.text,
+    } as Record<string, string | number>),
+    empty: css({ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: theme.spacing(1), color: c.text.secondary, textAlign: 'center', padding: theme.spacing(3) }),
+    right: css({ '&&': { padding: theme.spacing(0.5, 1.5, 1.5), display: 'flex', flexDirection: 'column', gap: theme.spacing(1), minHeight: 0 } }),
+    hint: css({ ...small, color: c.text.secondary, display: 'flex', gap: theme.spacing(1), alignItems: 'center', flexWrap: 'wrap' }),
+    pills: css({ display: 'flex', gap: theme.spacing(0.5), alignItems: 'center', flexWrap: 'wrap' }),
+    pill: css({ ...small, background: 'none', color: c.text.primary, border: `1px solid ${c.border.medium}`, borderRadius: theme.shape.radius.pill, padding: '2px 10px', cursor: 'pointer' }),
+    pillOn: css({ background: blueWeak, borderColor: c.text.link }),
+    list: css({ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${c.border.weak}`, borderRadius: theme.shape.radius.default }),
+    row: css({ display: 'grid', gridTemplateColumns: '16px minmax(0, 1fr) auto', gap: theme.spacing(1), padding: theme.spacing(1), borderBottom: `1px solid ${c.border.weak}`, cursor: 'pointer', alignItems: 'start', '&:hover': { background: c.action.hover } }),
+    cur: css({ background: blueWeak, '&:hover': { background: blueWeak } }),
+    past: css({ opacity: 0.6 }),
+    ic: css({ color: c.text.secondary, marginTop: 2 }),
+    title: css({ fontWeight: theme.typography.fontWeightMedium, overflow: 'hidden', textOverflow: 'ellipsis' }),
+    detail: css({ ...small, color: c.text.secondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+    at: css({ ...mono, color: c.text.secondary, whiteSpace: 'nowrap' }),
+    netHead: css({ display: 'grid', gridTemplateColumns: '52px 44px minmax(0, 1fr) 64px 64px', gap: theme.spacing(1), padding: theme.spacing(0.75, 1), ...small, fontWeight: theme.typography.fontWeightMedium, color: c.text.secondary, textTransform: 'uppercase', borderBottom: `1px solid ${c.border.weak}`, position: 'sticky', top: 0, background: c.background.primary }),
+    netRow: css({ display: 'grid', gridTemplateColumns: '52px 44px minmax(0, 1fr) 64px 64px', gap: theme.spacing(1), padding: theme.spacing(0.75, 1), borderBottom: `1px solid ${c.border.weak}`, cursor: 'pointer', alignItems: 'center', '&:hover': { background: c.action.hover } }),
+    path: css({ ...small, color: c.text.secondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+    mono: css(mono),
+    table: css({ width: '100%', borderCollapse: 'collapse', 'th, td': { padding: theme.spacing(0.75, 1), borderBottom: `1px solid ${c.border.weak}`, textAlign: 'left', whiteSpace: 'nowrap' }, th: { ...small, fontWeight: theme.typography.fontWeightMedium, color: c.text.secondary, textTransform: 'uppercase', position: 'sticky', top: 0, background: c.background.primary }, 'tr:hover td': { background: c.action.hover }, 'td.ellip': { maxWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }),
+    level: css({ ...small, background: c.background.secondary, borderRadius: theme.shape.radius.pill, padding: '1px 8px' }),
+    logRow: css({ display: 'grid', gridTemplateColumns: '44px 52px minmax(0, 1fr)', gap: theme.spacing(1), padding: theme.spacing(0.75, 1), borderBottom: `1px solid ${c.border.weak}`, cursor: 'pointer', alignItems: 'baseline', '&:hover': { background: c.action.hover } }),
+    none: css({ color: c.text.secondary, padding: theme.spacing(2) }),
+    red: css({ color: c.error.text }),
+    orange: css({ color: c.warning.text }),
+    green: css({ color: c.success.text }),
+  };
+};
 
 export function Session({ id }: { id: string }) {
   const s = sessionById(id);
   const level = useClearance();
+  const st = useStyles2(getStyles);
   const player = useRef<SeekHandle>(null);
   const [feed, setFeed] = useState<RrwebFeed | null>(null);
   const [act, setAct] = useState<RecordedActivity | null>(null);
   const [now, setNow] = useState(0);
   const [tab, setTab] = useState<Tab>('activity');
-  const [pill, setPill] = useState<'all' | 'tap' | 'other'>('all');
+  const [netPill, setNetPill] = useState<'all' | 'bad'>('all');
+  const [logPill, setLogPill] = useState<'all' | 'error' | 'warn' | 'info' | 'debug'>('all');
   const [q, setQ] = useState('');
+  const [open, setOpen] = useState(true);
+  const [loaded, setLoaded] = useState(() => Date.now());
 
   useEffect(() => {
     if (!s?.replay) return;
@@ -109,123 +179,202 @@ export function Session({ id }: { id: string }) {
   const marks = useMemo(() => (act ? activityMarks(act) : []), [act]);
 
   if (!s) return <Building title={`Session ${id.slice(0, 8)}`} what="This session is not in the demo's data." />;
-  if (level < 2) return <Building title={`Session ${s.id.slice(0, 8)}`} what="Sessions need clearance c2 Telemetry: switch it in the header." />;
+  if (level < 2)
+    return (
+      <Look>
+        <PageHeader title={`Session ${s.id.slice(0, 8)}`} time={false} />
+        <NeedsLevel level={2}>A session's replay, requests and logs are telemetry rows.</NeedsLevel>
+      </Look>
+    );
 
   const sessionQuery = `{service_name="tendlo-api"} | json | session_id="${s.id}"`;
   const at = (t: number) => mmss(t - s.start);
-  const seek = (t: number) => player.current?.seek(t);
-  const list = (() => {
-    if (!rows) return [];
-    const base = tab === 'activity' ? rows.activity : tab === 'network' || tab === 'traces' ? rows.net : tab === 'errors' ? rows.errors : rows.logs;
-    return base.filter((r) => (tab !== 'activity' || pill === 'all' || (pill === 'tap' ? r.kind === 'tap' : r.kind !== 'tap')) && (!q || (r.title + ' ' + (r.detail ?? '')).toLowerCase().includes(q.toLowerCase())));
-  })();
+  const seek = (t: number) => s.replay && player.current?.seek(t);
+  const match = (r: Row) => !q || (r.title + ' ' + (r.detail ?? '')).toLowerCase().includes(q.toLowerCase());
   const ended = s.start + s.lengthMs;
+  const person = s.person.kind === 'anonymous' ? (s.replay ? `people/anonymous/${s.id}` : undefined) : `people/${s.person.kind}/${s.person.id.split(' ')[1]}`;
+  const traceHref = (r: Row) => href(exploreHref('tempo', r.trace!, { view: 'trace', name: r.title }));
+  const curOf = (list: Row[], i: number) => {
+    const r = list[i]!;
+    const next = list[i + 1];
+    const cur = !!s.replay && now >= r.time && (!next || now < next.time);
+    return cur ? st.cur : s.replay && now > 0 && r.time < now ? st.past : '';
+  };
+  const count = (t: Tab) => (!rows || t === 'activity' ? undefined : t === 'network' || t === 'traces' ? rows.net.length : t === 'errors' ? rows.errors.length : rows.logs.length);
+  const net = (rows?.net ?? []).filter((r) => match(r) && (netPill === 'all' || (r.status ?? 0) >= 400));
+  const logs = (rows?.logs ?? []).filter((r) => match(r) && (logPill === 'all' || r.level === logPill));
+  const pill = (on: boolean) => `${st.pill} ${on ? st.pillOn : ''}`;
 
   return (
-    <div className="page">
+    <Look>
       <PageHeader
         title={`Session ${s.id.slice(0, 8)}`}
         sub="The replay with what happened in it: activity, network, errors, backend traces and logs."
         time={false}
-        right={<a className="btn" href={href(exploreHref('loki', sessionQuery))}>↗ Explore logs</a>}
+        right={
+          <span style={{ display: 'inline-flex', gap: 8 }}>
+            <Button size="sm" variant="secondary" icon="sync" onClick={() => setLoaded(Date.now())} title={`loaded ${dayTime(loaded)}`}>Refresh</Button>
+            <LinkButton size="sm" variant="secondary" fill="outline" icon="external-link-alt" href={href(exploreHref('loki', sessionQuery))}>Logs in Explore</LinkButton>
+            <LinkButton size="sm" variant="secondary" fill="outline" icon="external-link-alt" href={href(exploreHref('sentry', `project:${s.app === 'helper' ? 'tendlo-helper' : 'tendlo-admin'} replay:${s.id}`))}>Sentry</LinkButton>
+          </span>
+        }
       />
-      <div className="sess-meta">
-        <span className="chip">{s.app === 'helper' ? 'Helper app' : 'Admin web'}</span>
-        {s.live ? <span className="live">◯ Live · last activity {ago(ended)}</span> : <span>ended {ago(ended)}</span>}
-        <A to={s.person.kind === 'anonymous' ? `people/anonymous/${s.id}` : `people/${s.person.kind}/${s.person.id.split(' ')[1]}`}>{s.person.id}</A>
+      <div className={st.meta}>
+        <span className={st.app}>{s.app === 'helper' ? 'Helper app' : 'Admin web'}</span>
+        {s.live ? <Badge color="green" text={`Live · last activity ${ago(ended)}`} /> : <span>ended {ago(ended)}</span>}
+        {person ? <A to={person}>{s.person.id}</A> : <span>{s.person.id}</span>}
         <span>{dayTime(s.start)} · {mmss(s.lengthMs)}</span>
         <span>release {s.release}</span>
         <span>{s.client}</span>
       </div>
 
-      <div className="sess-grid">
-        <div className="panel player-box">
-          <div className="player-head">
-            <span>{s.app === 'helper' ? '▯' : '▭'}</span>
-            {s.replay ? (s.app === 'helper' ? 'screen recording · rrweb/2' : 'page recording · rrweb/2') : 'no recording'}
-            <span style={{ marginLeft: 'auto' }} className="muted">{s.replay ? '@ouo11y/kit player' : ''}</span>
+      <div className={st.grid}>
+        <Sect className={st.left}>
+          <div className={st.head}>
+            <Icon name={s.app === 'helper' ? 'mobile-android' : 'monitor'} />
+            <span className={st.headText}>{s.replay ? (s.app === 'helper' ? 'screen video · rrweb/2' : 'page recording · rrweb/2') : 'no recording'}</span>
+            <span style={{ flex: 1 }} />
+            <Button size="sm" variant="secondary" fill="text" icon={open ? 'angle-up' : 'angle-down'} onClick={() => setOpen(!open)} aria-label={open ? 'Hide the player' : 'Show the player'} />
           </div>
-          <div className="player-wrap">
-            {s.replay ? (
-              feed ? (
-                <RrwebPlayer key={s.id} ref={player} feed={feed} marks={marks} onTime={(_o, epoch) => setNow(epoch)} />
+          {open && (
+            <div className={st.player}>
+              {s.replay ? (
+                feed ? (
+                  <RrwebPlayer key={s.id} ref={player} feed={feed} marks={marks} onTime={(_o, epoch) => setNow(epoch)} />
+                ) : (
+                  <div className={st.empty}>Loading the recording…</div>
+                )
               ) : (
-                <div className="building"><div className="muted">Loading the recording…</div></div>
-              )
-            ) : (
-              <div className="building" style={{ height: '100%' }}>
-                <div>
-                  <h2>No recording for this session</h2>
-                  <p>Replays are sampled: this session sent its requests, traces and logs but no screen. Its timeline is on the right.</p>
-                  <p><A to="sessions">Sessions with a recording</A></p>
+                <div className={st.empty}>
+                  <h4 style={{ margin: 0 }}>No recording for this session</h4>
+                  <span>Replays are sampled: this session sent its requests, traces and logs but no screen. Its timeline is on the right.</span>
+                  <A to="sessions">Sessions with a recording</A>
                 </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="panel side-panel">
-          <div className="tabs">
-            {(['activity', 'network', 'errors', 'traces', 'logs'] as Tab[]).map((t) => {
-              const n = !rows ? 0 : t === 'activity' ? null : t === 'network' || t === 'traces' ? rows.net.length : t === 'errors' ? rows.errors.length : rows.logs.length;
-              return (
-                <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-                  {t[0]!.toUpperCase() + t.slice(1)}
-                  {n !== null && <span className="n">{n}</span>}
-                </button>
-              );
-            })}
-          </div>
-          {tab === 'activity' && rows && (
-            <div className="pills">
-              <button className={pill === 'all' ? 'on' : ''} onClick={() => setPill('all')}>All {rows.activity.length}</button>
-              <button className={pill === 'tap' ? 'on' : ''} onClick={() => setPill('tap')}>{s.app === 'helper' ? 'Taps' : 'Clicks'} {rows.activity.filter((r) => r.kind === 'tap').length}</button>
-              <button className={pill === 'other' ? 'on' : ''} onClick={() => setPill('other')}>Other {rows.activity.filter((r) => r.kind !== 'tap').length}</button>
+              )}
             </div>
           )}
-          <input className="inp" style={{ marginBottom: 6, height: 23 }} placeholder="⌕ search" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="list">
-            {list.map((r, i) => {
-              const next = list[i + 1];
-              const cur = s.replay && now >= r.time && (!next || now < next.time);
-              const past = s.replay && now > 0 && r.time < now && !cur;
-              return (
-                <div key={i} className={`li ${cur ? 'cur' : ''} ${past ? 'past' : ''}`} onClick={() => s.replay && seek(r.time)}>
-                  <span className="ic">{r.kind === 'tap' ? '⌖' : r.kind === 'page' ? '▭' : r.kind === 'error' ? '⚠︎' : r.kind === 'net' ? '⇅' : r.kind === 'log' ? '≡' : 'ⓘ'}</span>
-                  <div className="body">
-                    {tab === 'traces' ? (
-                      <>
-                        <div className="ti"><a href={href(exploreHref('tempo', r.trace!, { view: 'trace', name: r.title }))} onClick={(e) => e.stopPropagation()}>{r.title}</a></div>
-                        <div className="de mono">trace {r.trace!.slice(0, 16)} · {r.status} · {r.ms} ms</div>
-                      </>
-                    ) : tab === 'logs' ? (
-                      <>
-                        <div className={`ti mono ${r.level === 'error' ? 'err' : ''}`} style={{ fontSize: 10.5, color: r.level === 'warn' ? 'var(--orange)' : undefined }}>{r.title}</div>
-                        <div className="de mono">{hms(r.time)} · <a href={href(exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${r.trace}"`))} onClick={(e) => e.stopPropagation()}>logs of this trace</a></div>
-                      </>
-                    ) : tab === 'network' ? (
-                      <>
-                        <div className="ti mono" style={{ fontSize: 10.5 }}>{r.title}</div>
-                        <div className="de">
-                          <span className={(r.status ?? 0) >= 500 ? 'red' : (r.status ?? 0) >= 400 ? 'orange' : 'green'}>{r.status}</span> · {r.ms} ms ·{' '}
-                          <a href={href(exploreHref('tempo', r.trace!, { view: 'trace', name: r.title }))} onClick={(e) => e.stopPropagation()}>trace</a>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className={`ti ${r.kind === 'tap' ? 'tap' : r.kind === 'error' ? 'err' : ''}`}>{r.title}</div>
-                        {r.detail && <div className="de">{r.detail}</div>}
-                      </>
-                    )}
+        </Sect>
+
+        <Sect className={st.right}>
+          <TabsBar>
+            {TABS.map((t) => (
+              <Tab key={t} label={t[0]!.toUpperCase() + t.slice(1)} active={tab === t} onChangeTab={() => setTab(t)} counter={count(t)} />
+            ))}
+          </TabsBar>
+          <Input prefix={<Icon name="search" />} placeholder="Search" value={q} onChange={(e) => setQ(e.currentTarget.value)} />
+
+          {tab === 'activity' && (
+            <div className={st.list}>
+              {(rows?.activity ?? []).filter(match).map((r, i, list) => (
+                <div key={i} className={`${st.row} ${curOf(list, i)}`} onClick={() => seek(r.time)}>
+                  <Icon name={ICON[r.kind]} size="sm" className={st.ic} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className={`${st.title} ${r.kind === 'error' ? st.red : ''}`}>{r.title}</div>
+                    {r.detail && <div className={st.detail}>{r.detail}</div>}
                   </div>
-                  <span className="at">{s.replay ? '▷ ' : ''}{at(r.time)}</span>
+                  <span className={st.at}>{s.replay ? '▷ ' : ''}{at(r.time)}</span>
                 </div>
-              );
-            })}
-            {list.length === 0 && <div className="li muted">Nothing here.</div>}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'network' && (
+            <>
+              <div className={st.pills}>
+                <button className={pill(netPill === 'all')} onClick={() => setNetPill('all')}>All {rows?.net.length ?? 0}</button>
+                <button className={pill(netPill === 'bad')} onClick={() => setNetPill('bad')}>4xx / 5xx {rows?.net.filter((r) => (r.status ?? 0) >= 400).length ?? 0}</button>
+                <span className={st.hint}>requests the {s.app === 'helper' ? 'phone' : 'browser'} made; a row seeks the player</span>
+              </div>
+              <div className={st.list}>
+                <div className={st.netHead}><span>Method</span><span>Status</span><span>Path</span><span>Duration</span><span>At</span></div>
+                {net.map((r, i) => (
+                  <div key={i} className={`${st.netRow} ${curOf(net, i)}`} onClick={() => seek(r.time)}>
+                    <span className={st.mono}>{r.method}</span>
+                    <span className={`${st.mono} ${st[tone(r.status)]}`}>{r.status}</span>
+                    <span className={st.path} title={r.title}>{r.title.slice(r.title.indexOf(' ') + 1)}</span>
+                    <span className={st.mono}>{r.ms} ms</span>
+                    <a className={st.mono} onClick={(e) => { e.preventDefault(); seek(r.time); }} href="#"><Icon name="play" size="xs" /> {at(r.time)}</a>
+                  </div>
+                ))}
+                {net.length === 0 && <div className={st.none}>No request matches.</div>}
+              </div>
+            </>
+          )}
+
+          {tab === 'errors' && (
+            <div className={st.list}>
+              {(rows?.errors ?? []).filter(match).map((r, i, list) => (
+                <div key={i} className={`${st.row} ${curOf(list, i)}`} onClick={() => seek(r.time)}>
+                  <Icon name="exclamation-triangle" size="sm" className={`${st.ic} ${r.level === 'warning' ? st.orange : st.red}`} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className={st.title}>{r.title}</div>
+                    {r.detail && <div className={st.detail}>{r.detail}</div>}
+                  </div>
+                  <span className={st.at}>{s.replay ? '▷ ' : ''}{at(r.time)}</span>
+                </div>
+              ))}
+              {rows?.errors.filter(match).length === 0 && <div className={st.none}>No error in this session.</div>}
+            </div>
+          )}
+
+          {tab === 'traces' && (
+            <>
+              <div className={st.hint}>
+                Backend traces (Tempo), failed first.
+                <a href={href(exploreHref('tempo', `{ resource.service.name = "tendlo-api" && span.session.id = "${s.id}" }`))} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>Open in Explore <Icon name="external-link-alt" size="sm" /></a>
+              </div>
+              <div className={st.list}>
+                <table className={st.table}>
+                  <thead>
+                    <tr><th>At</th><th>Trace</th><th>Endpoint</th><th>Duration</th><th>Status</th></tr>
+                  </thead>
+                  <tbody>
+                    {[...net].sort((a, b) => (b.status ?? 0) - (a.status ?? 0) || a.time - b.time).map((r, i) => (
+                      <tr key={i}>
+                        <td className={st.mono}><a href="#" onClick={(e) => { e.preventDefault(); seek(r.time); }}>{at(r.time)}</a></td>
+                        <td className={st.mono}><a href={traceHref(r)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>{r.trace!.slice(0, 8)} <Icon name="external-link-alt" size="xs" /></a></td>
+                        <td className={`${st.path} ellip`} title={r.title} style={{ width: '50%' }}>{r.title.split('?')[0]}</td>
+                        <td className={st.mono}>{r.ms} ms</td>
+                        <td className={`${st.mono} ${st[tone(r.status)]}`}>{r.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {tab === 'logs' && (
+            <>
+              <div className={st.hint}>
+                Backend logs (Loki) with this session's id.
+                <a href={href(exploreHref('loki', sessionQuery))} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>Open in Explore <Icon name="external-link-alt" size="sm" /></a>
+              </div>
+              <div className={st.pills}>
+                {(['all', 'error', 'warn', 'info', 'debug'] as const).map((l) => (
+                  <button key={l} className={pill(logPill === l)} onClick={() => setLogPill(l)}>
+                    {l} {(rows?.logs ?? []).filter((r) => l === 'all' || r.level === l).length}
+                  </button>
+                ))}
+              </div>
+              <div className={st.list}>
+                {logs.map((r, i) => (
+                  <div key={i} className={`${st.logRow} ${curOf(logs, i)}`} onClick={() => seek(r.time)}>
+                    <span className={st.at}>{at(r.time)}</span>
+                    <span><span className={`${st.level} ${r.level === 'error' ? st.red : r.level === 'warn' ? st.orange : ''}`}>{r.level}</span></span>
+                    <span style={{ minWidth: 0 }}>
+                      <span className={st.detail}>tendlo-api · {hms(r.time)} · </span>
+                      <span className={st.mono}>{r.title}</span>{' '}
+                      <a className={st.detail} href={href(exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${r.trace}"`))} onClick={(e) => e.stopPropagation()}>trace logs</a>
+                    </span>
+                  </div>
+                ))}
+                {logs.length === 0 && <div className={st.none}>No log line matches.</div>}
+              </div>
+            </>
+          )}
+        </Sect>
       </div>
-    </div>
+    </Look>
   );
 }

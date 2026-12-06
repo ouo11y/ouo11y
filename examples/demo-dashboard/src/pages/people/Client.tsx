@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { NOW, day, dayTime, n0 } from '../../synthetic/core';
-import { LAST_MONTH, THIS_MONTH, clientById, eur, helperById, type Client as C } from '../../synthetic/people';
-import { A, exploreHref, go } from '../../router';
-import { Badge, PageHeader, Panel, useClearance, usePager } from '../../ui';
+import { Badge, RadioButtonGroup } from '@grafana/ui';
+import { NOW, day, dayTime, lastMonth, month, n0 } from '../../model/core';
+import { clientById, eur, helperById, type Client as C } from '../../model/people';
+import { A, exploreHref, go, href } from '../../router';
+import { Building, PageHeader, useClearance } from '../../ui';
 import { Gate, KeyValues, LockChip, NeedsLevel, Tile, Tiles, Toned } from '../access/clearance';
+import { Ext, Look, Sect, usePages } from '../access/look';
+
+const LAST_MONTH = month(lastMonth);
+const THIS_MONTH = month(NOW);
 
 // A client never uses an app: their page is their business record and the staff requests on it.
 // "Why is this client still waiting, and was their invoice delivered?" Ids, states, dates and
@@ -14,17 +19,18 @@ const helperLink = (id: string) => (helperById(id) ? <A to={`people/helper/${id}
 export function Client({ id }: { id: string }) {
   const level = useClearance();
   const c = clientById(id);
+  if (!c) return <Building title={`client ${id}`} what="No client with this id in the demo's data. A helper's page links the clients they visit." />;
   const open = c.orders.find((o) => o.state.tone !== 'good');
   const active = c.helpers.filter((h) => h.thisSigned + h.thisPlanned > 0).length;
   const inv = c.invoices[0];
   return (
-    <div className="page">
+    <Look>
       <PageHeader title={`client ${id}`} sub="Why is this client still waiting, and was their invoice delivered? The record from the production replica; staff requests in the time range." />
       {level < 2 ? (
         <NeedsLevel level={2}>A client's page names them by id. Your clearance shows aggregates only.</NeedsLevel>
       ) : (
         <>
-          <p className="muted" style={{ margin: '0 0 8px', fontSize: 11 }}>
+          <p className="jcount" style={{ margin: 0 }}>
             Person · client · <Gate level={3} what="Name and phone">{<span className="strong">{c.name} · {c.phone}</span>}</Gate>{' '}
             <Gate level={4} what="Budget and amounts">{<span>budget and amounts shown below</span>}</Gate>{' '}
             <Gate level={5} what="Address and care notes">{<span>· {c.address}</span>}</Gate>
@@ -42,7 +48,7 @@ export function Client({ id }: { id: string }) {
           </Tiles>
 
           <div className="two">
-            <Panel title="Record" sub="now" end={`Postgres replica · read ${dayTime(NOW).split(', ')[1]}`}>
+            <Sect title="Record" sub="now" end={<span className="muted" style={{ fontSize: 12 }}>Postgres replica · read {dayTime(NOW).split(', ')[1]}</span>}>
               <KeyValues
                 rows={[
                   ['Status', `${c.status} (as stored)`],
@@ -53,7 +59,7 @@ export function Client({ id }: { id: string }) {
                       <Toned tone="warn">no budget rows for {LAST_MONTH} or {THIS_MONTH}</Toned>
                     ) : (
                       <>
-                        {c.budget.map((b) => `${b.month}: set ${day(b.setAt)}`).join(' · ')}{' '}
+                        {c.budget.map((b) => `${month(b.month)}: set ${day(b.setAt)}`).join(' · ')}{' '}
                         <Gate level={4} what="Budget hours">{<span className="strong">({c.budget.map((b) => `${b.hours} h`).join(', ')})</span>}</Gate>
                       </>
                     ),
@@ -63,28 +69,28 @@ export function Client({ id }: { id: string }) {
                   ['Care level', <Gate key="c" level={5} what="Health data">{c.care}</Gate>],
                 ]}
               />
-            </Panel>
-            <Panel title="Matching" sub="orders, newest first" end={<A to="flows">Flow F5 Matching</A>}>
+            </Sect>
+            <Sect title="Matching" sub="orders, newest first" end={<A to="flows">Flow F5 Matching</A>}>
               <Orders c={c} />
-            </Panel>
+            </Sect>
           </div>
 
           <div className="two">
-            <Panel title="Helpers and visits" sub={`${LAST_MONTH} close and ${THIS_MONTH} so far`}>
+            <Sect title="Helpers and visits" sub={`${LAST_MONTH} close and ${THIS_MONTH} so far`}>
               <Helpers c={c} />
-            </Panel>
-            <Panel title="Invoices and delivery" sub="newest first · amounts are c4" end={<A to="flows">Flow F3 Client invoicing</A>}>
+            </Sect>
+            <Sect title="Invoices and delivery" sub="newest first · amounts are c4" end={<A to="flows">Flow F3 Client invoicing</A>}>
               <Invoices c={c} level={level} />
-            </Panel>
+            </Sect>
           </div>
 
-          <Panel title="Staff activity on this record" sub={`${c.touches.length} Admin web requests on /v2/admin/clients/${id} · last 24 hours`}>
+          <Sect title="Staff activity on this record" sub={`${c.touches.length} Admin web requests on /v2/admin/clients/${id} · last 24 hours`}>
             <Touches c={c} level={level} />
-          </Panel>
+          </Sect>
           <p className="foot">Name and phone are c3, budget hours and invoice amounts c4, address and care notes c5: each is audit-logged when shown.</p>
         </>
       )}
-    </div>
+    </Look>
   );
 }
 
@@ -175,18 +181,13 @@ function Touches({ c, level }: { c: C; level: number }) {
   const [method, setMethod] = useState('');
   const methods = [...new Set(c.touches.map((t) => t.method))];
   const shown = method ? c.touches.filter((t) => t.method === method) : c.touches;
-  const { shown: page, pager } = usePager(shown, 15);
+  const { shown: page, pager } = usePages(shown, 15);
   if (c.touches.length === 0) return <div className="empty">No staff request on this client in the last 24 hours.</div>;
   return (
     <>
       {methods.length > 1 && (
         <div className="frow2">
-          <span className="seg">
-            <button className={method === '' ? 'on' : ''} onClick={() => setMethod('')}>All {c.touches.length}</button>
-            {methods.map((m) => (
-              <button key={m} className={method === m ? 'on' : ''} onClick={() => setMethod(m)}>{m} {c.touches.filter((t) => t.method === m).length}</button>
-            ))}
-          </span>
+          <RadioButtonGroup size="sm" value={method} onChange={setMethod} options={[{ label: `All ${c.touches.length}`, value: '' }, ...methods.map((m) => ({ label: `${m} ${c.touches.filter((t) => t.method === m).length}`, value: m }))]} />
         </div>
       )}
       <table className="t">
@@ -206,16 +207,16 @@ function Touches({ c, level }: { c: C; level: number }) {
               <tr key={i} className="click" onClick={() => go(trace)}>
                 <td className="mono">{dayTime(t.at)}</td>
                 <td>{level >= 3 ? <A to={`people/staff/${t.staff}`}>staff {t.staff}</A> : <LockChip level={3} what="staff id" />}</td>
-                <td className="ellip" style={{ width: '45%' }}><span className="mono">{t.method}</span> {t.path}</td>
-                <td><Badge tone={t.status >= 500 ? 'red' : t.status >= 400 ? 'orange' : 'green'}>{t.status}</Badge></td>
-                <td><A to={trace} className="mono">{t.trace.slice(0, 8)}</A></td>
+                <td className="small ellip" style={{ width: '45%' }}><span className="mono">{t.method}</span> {t.path}</td>
+                <td><Badge color={t.status >= 500 ? 'red' : t.status >= 400 ? 'orange' : 'green'} text={String(t.status)} /></td>
+                <td><Ext href={href(trace)}>{t.trace.slice(0, 8)}</Ext></td>
               </tr>
             );
           })}
         </tbody>
       </table>
       {pager}
-      <span className="muted" style={{ fontSize: 10 }}>{n0(c.touches.length)} requests</span>
+      <p className="jcount" style={{ margin: '8px 0 0' }}>{n0(c.touches.length)} requests</p>
     </>
   );
 }

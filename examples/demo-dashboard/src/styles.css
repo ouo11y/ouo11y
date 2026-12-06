@@ -54,13 +54,6 @@ code, .mono { font-family: var(--mono); }
 .iconbtn { background: none; border: 0; color: var(--text-muted); cursor: pointer; padding: 0 3px; font-size: 11px; }
 .btn { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border: 1px solid var(--border-medium); border-radius: var(--radius); background: var(--bg-secondary); color: var(--text); font-size: 10.5px; cursor: pointer; text-decoration: none; }
 .btn:hover { background: #2a2d33; text-decoration: none; }
-.clear { position: relative; }
-.clear > button { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 5px; border: 1px solid rgba(108, 207, 142, 0.45); background: var(--green-weak); color: var(--green); border-radius: var(--radius); font-size: 10px; cursor: pointer; }
-.menu { position: absolute; right: 0; top: 22px; z-index: 20; min-width: 240px; background: var(--bg-secondary); border: 1px solid var(--border-medium); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); padding: 4px 0; }
-.menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 10px; cursor: pointer; font-size: 11px; }
-.menu button:hover { background: var(--bg-hover); }
-.menu .hint { color: var(--text-muted); font-size: 10px; display: block; }
-.menu .on { color: var(--green); }
 
 .banner { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid rgba(255, 152, 48, 0.55); background: rgba(255, 152, 48, 0.12); border-radius: var(--radius); margin-bottom: 14px; font-size: 11px; }
 .banner .dot { color: var(--orange); }

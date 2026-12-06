@@ -35,7 +35,7 @@ const KIND = { loki: 'logs', tempo: 'traces', mimir: 'metrics', sentry: 'events'
 /** Opens a query in Grafana's Explore, on the Tendlo datasource, which answers it from the fixtures. */
 export function exploreHref(ds: keyof typeof KIND, query: string, extra: Record<string, string> = {}) {
   const queries = [{ refId: 'A', datasource: DATASOURCE, queryType: KIND[ds], expr: query, ...extra }];
-  const range = { from: ds === 'mimir' ? 'now-24h' : 'now-1h', to: 'now' };
+  const range = { from: ds === 'mimir' || ds === 'sentry' ? 'now-24h' : 'now-1h', to: 'now' };
   const panes = { a: { datasource: DATASOURCE.uid, queries, range } };
   return `/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }

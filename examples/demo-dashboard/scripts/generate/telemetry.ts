@@ -61,7 +61,19 @@ const logfmt = (o: Record<string, string | number | undefined>) =>
     .map(([k, v]) => (typeof v === 'number' || /^[\w.:/{}-]+$/.test(v!) ? `${k}=${v}` : `${k}="${v}"`))
     .join(' ');
 
-export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>) {
+/** A Sentry event the People pages link to: a person's error, or a replay of one of their sessions. */
+export interface PersonEvent {
+  at: number;
+  project: string;
+  user: string;
+  replay: string;
+  release: string;
+  title?: string;
+  culprit?: string;
+  fatal?: boolean;
+}
+
+export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>, people: PersonEvent[] = []) {
   const lines: LogLine[] = [];
   const traces: Record<string, Span[]> = {};
   const api = (at: number, method: string, path: string, status: number, ms: number, trace: string, extra: Record<string, string | number> = {}) => {
@@ -137,6 +149,12 @@ export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?
       lines.push({ t: at, labels, line: logfmt({ title: `${g.type}: ${g.message}`, culprit: g.culprit, release: labels.release, 'user.id': user, replay_id: s.id }) });
       lines.push({ t: at, labels: { service_name: project, level: 'error', source: 'otel' }, line: `${g.type}: ${g.message}` });
     }
+  }
+
+  // The People pages' Sentry links: each person's errors and replays, under their user id.
+  for (const e of people) {
+    const labels = { source: 'sentry', project: e.project, level: e.title ? (e.fatal ? 'fatal' : 'error') : 'info', release: `${e.project}@${e.release}`, 'user.id': e.user, replay_id: e.replay };
+    lines.push({ t: e.at, labels, line: logfmt({ title: e.title ?? 'Session replay', culprit: e.culprit, release: labels.release, 'user.id': e.user, replay_id: e.replay }) });
   }
 
   lines.sort((a, b) => b.t - a.t);

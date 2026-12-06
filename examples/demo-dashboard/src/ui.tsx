@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { dateTime, type TimeRange } from '@grafana/data';
-import { TimeRangePicker } from '@grafana/ui';
+import { Badge as GBadge, Dropdown, Menu, TimeRangePicker } from '@grafana/ui';
 import { href } from './router';
 
 /* Clearance: who may see rows. The demo starts at c5; lower levels hide what they would hide. */
@@ -22,32 +22,24 @@ export function ClearanceProvider({ children }: { children: ReactNode }) {
   return <ClearanceCtx.Provider value={{ level, set }}>{children}</ClearanceCtx.Provider>;
 }
 
+/** The clearance pill in the page header, as the real app draws it: a green badge with a lock. The
+ *  demo lets a visitor pick a lower level to see what it hides. */
 export function ClearanceButton() {
   const { level, set } = useContext(ClearanceCtx);
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const off = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', off);
-    return () => document.removeEventListener('mousedown', off);
-  }, []);
   const cur = LEVELS[level - 1]!;
+  const menu = (
+    <Menu header="What you may see on this page">
+      {LEVELS.map((l) => (
+        <Menu.Item key={l.id} label={`c${l.id} ${l.name}`} description={l.hint} icon={l.id === level ? 'check' : undefined} active={l.id === level} onClick={() => set(l.id)} />
+      ))}
+    </Menu>
+  );
   return (
-    <div className="clear" ref={ref}>
-      <button onClick={() => setOpen(!open)} title="What you may see on this page">
-        🔒︎ Clearance c{cur.id} {cur.name}
+    <Dropdown overlay={menu} placement="bottom-end">
+      <button className="clear" title="Your clearance: what you may see on this page" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", display: "inline-flex" }}>
+        <GBadge color="green" icon="lock" text={`Clearance c${cur.id} ${cur.name}`} />
       </button>
-      {open && (
-        <div className="menu">
-          {LEVELS.map((l) => (
-            <button key={l.id} onClick={() => { set(l.id); setOpen(false); }}>
-              <span className={l.id === level ? 'on' : ''}>c{l.id} {l.name}</span>
-              <span className="hint">{l.hint}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    </Dropdown>
   );
 }
 

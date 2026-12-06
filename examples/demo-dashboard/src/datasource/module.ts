@@ -80,6 +80,25 @@ function logQuery(expr: string): Cond[] {
 }
 
 // A field of a logfmt line (key=value or key="value"), else a label.
+/** Sentry's search: `project:x user.id:y release:"r" has:replay "some text"`; `is:` and bare words are ignored. */
+function sentryQuery(expr: string): Cond[] {
+  const conds: Cond[] = [];
+  for (const m of expr.matchAll(/(?:([\w.]+):)?("[^"]*"|\S+)/g)) {
+    const [, k, raw] = m as unknown as [string, string | undefined, string];
+    const v = raw.replace(/^"|"$/g, '');
+    if (!k) {
+      if (raw.startsWith('"')) conds.push((l) => l.line.includes(v));
+    } else if (k === 'has') {
+      const key = v === 'replay' ? 'replay_id' : v;
+      conds.push((l) => !!field(l, key));
+    } else if (k !== 'is') {
+      const key = k === 'session' || k === 'replay' ? 'replay_id' : k;
+      conds.push((l) => field(l, key) === v);
+    }
+  }
+  return conds;
+}
+
 function field(l: LogLine, k: string): string | undefined {
   const m = l.line.match(new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=("([^"]*)"|\\S+)`));
   if (m) return m[2] ?? m[1];
@@ -198,7 +217,7 @@ export class TendloDatasource extends DataSourceApi<TendloQuery> {
         data.push(...metricFrames(await metrics, expr, q.refId));
       } else {
         logs ??= load<Logs>('logs.json');
-        const conds = logQuery(expr);
+        const conds = kind === 'events' && !expr.trim().startsWith('{') ? sentryQuery(expr) : logQuery(expr);
         const src = kind === 'events' ? 'sentry' : 'otel';
         const lines = (await logs).lines.filter((l) => (l.labels.source ?? 'otel') === src && l.t >= from && l.t <= to && conds.every((c) => c(l)));
         data.push(logsFrame(lines.slice(0, 1000), q.refId));

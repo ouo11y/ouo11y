@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
-import { dayTime } from '../../synthetic/core';
-import { AUDIT, LEVEL_TEXT, ROUTES, holdersAt } from '../../synthetic/access';
+import { Badge, RadioButtonGroup } from '@grafana/ui';
+import { dayTime } from '../../model/core';
+import { AUDIT, LEVEL_TEXT, ROUTES } from '../../model/access';
 import { A } from '../../router';
-import { PageHeader, Panel, useClearance, usePager } from '../../ui';
-import { LevelBadge, LockChip, Pending, Tile, Tiles, requestHref } from './clearance';
+import { PageHeader, useClearance } from '../../ui';
+import { KeyValues, LevelBadge, LockChip, Pending, requestHref } from './clearance';
+import { Look, Sect, usePages } from './look';
 
 // Access & clearance: your level and where it comes from, what each level unlocks and what is
 // locked for you, how to get more, and the audit log of reads that needed c3 or more. In the demo
@@ -13,55 +15,59 @@ export function Access() {
   const level = useClearance();
   const open = ROUTES.filter((r) => r.level <= level).length;
   return (
-    <div className="page">
-      <PageHeader title="Access & clearance" sub="What you can see in this app, why, and how to get more." />
-      <Tiles>
-        <Tile label="Your clearance" value={<LevelBadge level={level} />} tone="green">from your identity-provider groups: clearance-c{level} (in the demo: the switch above)</Tile>
-        <Tile label="Signed in as" value="demo guest">Grafana role Viewer</Tile>
-        <Tile label="Routes open to you" value={`${open} of ${ROUTES.length}`}>every backend route; the rest answer 403</Tile>
-        <Tile label="Audited reads, 24 hours" value={AUDIT.length}>{AUDIT.filter((a) => a.you).length} by you</Tile>
-        <Tile label="Active grants" value="none">a level is held until a PR removes it</Tile>
-      </Tiles>
+    <Look>
+      <PageHeader title="Access & clearance" sub="What you can see in this app, why, and how to get more." time={false} />
+      <Sect title="You">
+        <KeyValues
+          rows={[
+            ['User', 'demo guest'],
+            ['Grafana role', 'Viewer'],
+            ['Clearance', `c${level}`],
+            ['From', 'your Keycloak ID token, verified (in the demo: the clearance pill above)'],
+            ['Keycloak groups', `clearance-c${level}, grafana-viewers`],
+            ['Routes open to you', `${open} of ${ROUTES.length} backend routes; the rest answer 403`],
+            ['Audited reads, 24 hours', `${AUDIT.length}, ${AUDIT.filter((a) => a.you).length} by you`],
+          ]}
+        />
+      </Sect>
       <Levels level={level} />
       <Locked level={level} />
-      <Panel title="Active grants and break-glass">
+      <Sect title="Active grants and break-glass">
         <Pending what="Time-limited grants and break-glass">Source: grant files with an expiry and an on-call break-glass workflow. Today a level is a permanent group, changed by PR.</Pending>
-      </Panel>
+      </Sect>
       <AuditLog level={level} />
-      <div className="links">
+      <p style={{ margin: 0, display: 'flex', gap: 24 }}>
         <A to={requestHref(Math.min(5, level + 1))}>Request escalation →</A>
         <A to="settings/clearance-groups">Clearance groups, holders and every route →</A>
-      </div>
-    </div>
+      </p>
+    </Look>
   );
 }
 
 function Levels({ level }: { level: number }) {
   return (
-    <Panel title="Clearance levels" sub="aggregate anything · rows need clearance · a level includes the ones below" end={<A to="settings/clearance-groups">Clearance groups and holders →</A>}>
-      <table className="t">
+    <Sect title="Levels" sub="your level is the highest clearance-c<N> group you are in; none is c1" end={<A to="settings/clearance-groups">Clearance groups and holders →</A>}>
+      <table className="plain">
         <thead>
           <tr>
             <th>Level</th>
-            <th style={{ width: '38%' }}>Unlocks</th>
-            <th>Holders</th>
-            <th>How to get it</th>
-            <th>You</th>
+            <th>Unlocks</th>
+            <th>Keycloak group</th>
+            <th />
           </tr>
         </thead>
         <tbody>
           {LEVEL_TEXT.map((l) => (
             <tr key={l.level}>
-              <td><LevelBadge level={l.level} /></td>
-              <td className="wrap">{l.unlocks}</td>
-              <td>{l.level === 1 ? 'everyone' : `${holdersAt(l.level)} at c${l.level}`}</td>
-              <td className="wrap">{l.howTo}</td>
-              <td>{l.level <= level ? <span className="badge green">✓ yours</span> : <LockChip level={l.level} />}</td>
+              <td>c{l.level}</td>
+              <td>{l.unlocks}</td>
+              <td><code>{l.group}</code></td>
+              <td>{l.level <= level ? <Badge color="green" text="yours" /> : <LockChip level={l.level} />}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </Panel>
+    </Sect>
   );
 }
 
@@ -78,9 +84,9 @@ function Locked({ level }: { level: number }) {
     return [...m.entries()];
   }, [level]);
   return (
-    <Panel title="Locked for you" sub={locked.length ? `${locked.length} sections have rows above c${level}` : undefined}>
+    <Sect title="Locked for you" sub={locked.length ? `${locked.length} sections have rows above c${level}` : undefined}>
       {locked.length === 0 ? (
-        <p className="green" style={{ margin: 0 }}>Nothing: your level opens every route the backend has.</p>
+        <p className="muted" style={{ margin: 0 }}>Nothing: your level opens every route the backend has.</p>
       ) : (
         <table className="t">
           <thead>
@@ -101,7 +107,7 @@ function Locked({ level }: { level: number }) {
           </tbody>
         </table>
       )}
-    </Panel>
+    </Sect>
   );
 }
 
@@ -110,10 +116,10 @@ function AuditLog({ level }: { level: number }) {
   const [mine, setMine] = useState(false);
   const match = (r: (typeof AUDIT)[number], skip?: 'lv' | 'who') => (skip === 'lv' || !lv || r.level === lv) && (skip === 'who' || !mine || r.you);
   const shown = AUDIT.filter((r) => match(r));
-  const { shown: page, pager, reset } = usePager(shown, 25);
+  const { shown: page, pager, reset } = usePages(shown, 25);
   const levels = [...new Set(AUDIT.map((r) => r.level))].sort();
   return (
-    <Panel title="Audit log" sub={`${AUDIT.length} reads that needed c3 or more, in the last 24 hours`}>
+    <Sect title="Audit log" sub={`${AUDIT.length} reads that needed c3 or more, in the last 24 hours`}>
       {level < 3 ? (
         <p style={{ margin: 0 }}>
           {AUDIT.length} reads ({levels.map((l) => `c${l}: ${AUDIT.filter((r) => r.level === l).length}`).join(', ')}). The rows (what was read, by whom) need <LockChip level={3} what="the audit log's rows" />.
@@ -121,16 +127,21 @@ function AuditLog({ level }: { level: number }) {
       ) : (
         <>
           <div className="frow2">
-            <span className="seg">
-              <button className={!mine ? 'on' : ''} onClick={() => { setMine(false); reset(); }}>Everyone ({AUDIT.filter((r) => match(r, 'who')).length})</button>
-              <button className={mine ? 'on' : ''} onClick={() => { setMine(true); reset(); }}>You ({AUDIT.filter((r) => match(r, 'who') && r.you).length})</button>
-            </span>
-            <span className="seg">
-              <button className={!lv ? 'on' : ''} onClick={() => { setLv(0); reset(); }}>Any level ({AUDIT.filter((r) => match(r, 'lv')).length})</button>
-              {levels.map((l) => (
-                <button key={l} className={lv === l ? 'on' : ''} onClick={() => { setLv(l); reset(); }}>c{l} ({AUDIT.filter((r) => match(r, 'lv') && r.level === l).length})</button>
-              ))}
-            </span>
+            <RadioButtonGroup
+              size="sm"
+              value={mine}
+              onChange={(v) => { setMine(v); reset(); }}
+              options={[
+                { label: `Everyone (${AUDIT.filter((r) => match(r, 'who')).length})`, value: false },
+                { label: `You (${AUDIT.filter((r) => match(r, 'who') && r.you).length})`, value: true },
+              ]}
+            />
+            <RadioButtonGroup
+              size="sm"
+              value={lv}
+              onChange={(v) => { setLv(v); reset(); }}
+              options={[{ label: `Any level (${AUDIT.filter((r) => match(r, 'lv')).length})`, value: 0 }, ...levels.map((l) => ({ label: `c${l} (${AUDIT.filter((r) => match(r, 'lv') && r.level === l).length})`, value: l }))]}
+            />
           </div>
           {shown.length === 0 ? (
             <p className="muted">No read with these filters.</p>
@@ -163,6 +174,6 @@ function AuditLog({ level }: { level: number }) {
           {pager}
         </>
       )}
-    </Panel>
+    </Sect>
   );
 }
