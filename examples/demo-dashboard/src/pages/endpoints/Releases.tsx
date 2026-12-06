@@ -13,7 +13,7 @@ export function Releases() {
   const prev = API_RELEASES[1]!;
   const busiest = [...ENDPOINTS].sort((a, b) => b.rpm - a.rpm).slice(0, 8);
   return (
-    <div className="page">
+    <div className="page bk">
       <PageHeader title="Backend releases" sub="Which tendlo-api version runs in production, how did it get there, and did it make anything worse?" />
       <SubTabs tabs={ENDPOINT_TABS} active="endpoints/releases" />
       <BigTiles

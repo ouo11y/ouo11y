@@ -1,10 +1,7 @@
 .tendlo {
 /* Pieces the Backend pages share (sub-tabs, wide tiles, charts); kept apart from styles.css. */
-.subtabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--border-weak); margin: 0 0 12px; }
-.subtabs a { padding: 6px 10px 5px; font-size: 11.5px; color: var(--text-muted); border-bottom: 2px solid transparent; text-decoration: none; white-space: nowrap; }
-.subtabs a:hover { color: var(--text); text-decoration: none; }
-.subtabs a.on { color: var(--text-strong); border-bottom-color: var(--accent); }
-.subtabs .aside { margin-left: auto; color: var(--text-muted); font-size: 10px; padding-bottom: 6px; }
+.bk-subtabs { position: relative; margin: 0 0 16px; }
+.bk-subtabs .aside { position: absolute; right: 0; bottom: 10px; color: var(--text-muted); font-size: 12px; }
 
 .btiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .btile { background: var(--bg-primary); border: 1px solid var(--border-weak); border-top: 2px solid var(--green); border-radius: var(--radius); padding: 8px 10px; min-height: 80px; }
@@ -104,7 +101,101 @@ svg.chart .grid { stroke: var(--border-weak); stroke-width: 1; }
 .eyebrow .end { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 10.5px; }
 
 @media (max-width: 900px) {
-  .bk-grid2, .bk-grid3 { grid-template-columns: 1fr; }
+  .bk-grid2, .bk-grid3, .bk .bk-grid5 { grid-template-columns: 1fr; }
 }
+
+
+/* The Backend pages (.bk) at the reference's sizes: Grafana's theme (body 14 px, labels 12 px,
+   radius 6 px, panel padding 16 px, table rows 8 px × 6 px). Scoped so other pages keep theirs. */
+.bk { font-size: 14px; letter-spacing: 0.01071em; }
+.bk .btiles { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.bk .btile { border-top-width: 3px; border-radius: 6px; padding: 10px 12px; min-height: 0; }
+.bk .btile.green { border-top-color: #1a7f4b; }
+.bk .btile.blue { border-top-color: #3d71d9; }
+.bk .btile.orange { border-top-color: #ff9900; }
+.bk .btile.red { border-top-color: #d10e5c; }
+.bk .btile.grey { border-top-color: rgba(204, 204, 220, 0.2); }
+.bk .btile .l { font-size: 12px; color: var(--text-muted); letter-spacing: inherit; line-height: 1.5714; }
+.bk .btile .v { font-size: 28px; font-weight: 500; color: var(--text); margin: 4px 0; line-height: 36px; }
+.bk .btile .d { font-size: 12px; line-height: 1.5714; }
+.bk .btile .d a { font-size: 12px; }
+.bk .stats { gap: 12px; }
+.bk .stat { border-radius: 6px; padding: 10px 12px; }
+.bk .stat .l { font-size: 12px; color: var(--text-muted); }
+.bk .stat .v { font-size: 22px; font-weight: 500; color: var(--text); }
+.bk .stat .d { font-size: 12px; }
+.bk .panel { border-radius: 6px; padding: 16px; font-size: 14px; }
+.bk .panel-h { gap: 8px; margin-bottom: 12px; align-items: baseline; }
+.bk .panel-h h3 { font-size: 14px; font-weight: 400; color: var(--text); }
+.bk .panel-h .sub, .bk .panel-h .end { font-size: 12px; }
+.bk .bk-grid2, .bk .bk-grid3 { gap: 16px; margin-bottom: 16px; }
+.bk .bk-stack > .panel { margin-bottom: 16px; }
+.bk table.t { font-size: 12px; }
+.bk table.t th { font-size: 12px; font-weight: 500; color: var(--text-muted); padding: 8px 6px; letter-spacing: inherit; }
+.bk table.t td { font-size: 12px; padding: 8px 6px; height: 41px; color: var(--text); }
+.bk table.t td.muted, .bk table.t td .muted { color: var(--text-muted); }
+.bk .route { font-size: 12px; gap: 12px; }
+.bk .route .m { width: 44px; font-size: 12px; }
+.bk .route .m.GET { color: #73bf69; }
+.bk .route .p { color: var(--text); }
+.bk .tag { font-size: 12px; line-height: 15px; padding: 0 6px; border-radius: 9999px; background: var(--bg-secondary); border-color: var(--border-weak); color: var(--text-muted); }
+.bk .tag.helper { color: var(--green); border-color: var(--border-weak); }
+.bk .tag.admin { color: var(--blue); border-color: var(--border-weak); }
+.bk .tag.hook { color: var(--orange); border-color: var(--border-weak); }
+.bk .status { font-size: 12px; line-height: 18px; padding: 0 5px; }
+.bk .badge { font-size: 12px; line-height: 18px; padding: 0 6px; border-radius: 3px; }
+.bk .fbar { gap: 8px; margin: 0 0 12px; }
+.bk .fbar input.inp { height: 32px; border-radius: 6px; border-color: var(--border-medium); font-size: 14px; padding: 0 8px; }
+.bk .legend { font-size: 12px; gap: 16px; margin-top: 6px; }
+.bk .foot { font-size: 12px; margin-top: 12px; }
+.bk .foot code, .bk .panel code.k { font-size: 12px; }
+.bk .pager { font-size: 12px; padding-top: 8px; }
+.bk .eyebrow { font-size: 12px; margin: 0 0 12px; }
+.bk .eyebrow .end { font-size: 12px; }
+.bk .sql { font-size: 12px; }
+.bk .sqlbox { font-size: 12px; padding: 8px 12px; border-radius: 6px; }
+.bk .kv { font-size: 12px; gap: 0 24px; grid-template-columns: max-content 1fr; line-height: 1.33; margin: 0; }
+.bk .kv dt, .bk .kv dd { margin: 0; padding: 0; border: 0; font-weight: 400; }
+.bk .kv dd { color: var(--text); }
+.bk .bk-grid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.bk .bind { display: inline-block; font-size: 12px; line-height: 16px; padding: 1px 4px; border-radius: 4px; border: 1px solid; }
+.bk .bind.pub { color: #ffb357; background: rgba(255, 152, 48, 0.15); border-color: rgba(255, 152, 48, 0.25); }
+.bk .bind.vpn { color: #ca95e5; background: rgba(184, 119, 217, 0.15); border-color: rgba(184, 119, 217, 0.25); }
+.bk .bk-grid5 .panel { padding: 12px 16px; }
+.bk .steps { font-size: 14px; }
+.bk .steps pre { font-size: 12px; }
+.bk .timebar { height: 14px; border-radius: 3px; margin: 4px 0 8px; }
+.bk .warnbox, .bk .infobox { font-size: 14px; border-radius: 6px; padding: 10px 16px; margin-bottom: 16px; }
+.bk .server { border-radius: 6px; padding: 12px; font-size: 12px; }
+.bk .server .hd a { font-size: 14px; }
+.bk .server .ip { font-size: 12px; border-radius: 3px; }
+.bk .server .row { margin: 0; font-size: 12px; height: 22px; grid-template-columns: 40px 72px 1fr; }
+.bk .server .procs span { font-size: 12px; border-radius: 3px; }
+.bk .server .ft { font-size: 12px; }
+.bk .ptabs { margin: -8px -16px 16px; padding: 0 16px; }
+.bk .tabs { margin: -16px -16px 16px; padding: 0 16px; }
+.bk .tabs button { font-size: 14px; padding: 8px 12px; }
+.bk .meter { width: 72px; height: 6px; border-radius: 3px; }
+.bk .sharebar { width: 72px; height: 8px; border-radius: 2px; }
+
+/* Grafana's tabs keep Grafana's colours (the app's `a` colour would make them links). */
+.bk [role='tab'] { color: rgba(204, 204, 220, 0.65); text-decoration: none; }
+.bk [role='tab'][aria-selected='true'], .bk [role='tab']:hover { color: var(--text); }
+/* Class names other page groups also use (business.css .stat, kit-apps.css .eyebrow, .kv): reset. */
+.bk .stat { background: none; border: 1px solid var(--border-weak); border-radius: 6px; padding: 12px; min-height: 0; }
+.bk .stat .l { font-size: 12px; text-transform: none; letter-spacing: inherit; color: var(--text-muted); line-height: 1.5714; }
+.bk .stat .v { font-size: 20px; font-weight: 500; color: var(--text); margin: 2px 0; line-height: 1.5; }
+.bk .stat .v.red { color: var(--red); }
+.bk .stat .v.orange { color: var(--orange); }
+.bk .stat .v.green { color: var(--green); }
+.bk .stat .d { font-size: 12px; line-height: 1.5714; color: var(--text-muted); }
+.bk .eyebrow .badge { text-transform: none; }
+.bk .eyebrow { letter-spacing: inherit; text-transform: uppercase; color: var(--text-muted); font-size: 12px; margin: 4px 0 16px; }
+/* Database, Redis and Infrastructure (.bk.dash) draw their tables as Grafana's dashboards do:
+   14 px, sentence-case headers, 4 px × 8 px cells, 16 px panel titles. */
+.bk.dash .panel-h h3 { font-size: 16px; }
+.bk.dash table.t th { font-size: 14px; text-transform: none; color: var(--text); padding: 4px 8px; height: 38px; }
+.bk.dash table.t td { font-size: 14px; padding: 4px 8px; height: 38px; }
+.bk.dash table.t td.mono, .bk.dash table.t td .mono { font-size: 12px; }
 
 }

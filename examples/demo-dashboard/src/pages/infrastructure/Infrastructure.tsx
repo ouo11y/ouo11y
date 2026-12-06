@@ -1,3 +1,4 @@
+import { Alert } from '@grafana/ui';
 import { useState } from 'react';
 import { DAY, NOW, ago, dayHm, n0 } from '../../synthetic/core';
 import { BACKUPS, CERTS, DEPLOYS, HOSTS, PROBES, edgeTotals, type Host } from '../../synthetic/infrastructure';
@@ -29,14 +30,13 @@ export function Infrastructure() {
   const app1 = HOSTS[0]!;
 
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Infrastructure" sub="Is the fleet healthy, and what breaks first? The five dedicated boxes, the nginx edge, certificates, probes, backups and deploys." />
       <SubTabs tabs={INFRA_TABS} active="infrastructure" />
 
-      <div className="warnbox">
-        <b>One box carries production: app-1 runs the API, the public edge, the Redis master and the Postgres leader</b>
+      <Alert severity="warning" title="One box carries production: app-1 runs the API, the public edge, the Redis master and the Postgres leader">
         Postgres and Redis fail over to app-2; the API and the edge need a manual switch (DNS to app-2's standby edge, about 10 minutes). At the range's end the Postgres leader reports replica app-2 (lag 0 B), and Redis reports role primary. <A to="infrastructure/servers/app-1">app-1 →</A>
-      </div>
+      </Alert>
 
       <div className="bk-stack">
         <Panel title="The fleet at a glance" sub="last 24 hours">

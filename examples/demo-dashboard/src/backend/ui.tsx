@@ -1,5 +1,10 @@
-// Pieces the Backend pages share: sub-tabs, wide stat tiles, filters, and small SVG charts.
+// Pieces the Backend pages share: sub-tabs, wide stat tiles, filters and charts. Tabs, filters,
+// checkboxes and charts are Grafana's own (@grafana/ui, and uPlot panels through PanelRenderer),
+// as on the reference pages; the rest is styled to Grafana's theme in backend.css (.bk).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FieldType, LoadingState, dateTime, toDataFrame, type FieldConfigSource, type PanelData } from '@grafana/data';
+import { PanelRenderer } from '@grafana/runtime';
+import { Checkbox, RadioButtonGroup, Tab, TabsBar } from '@grafana/ui';
 import { href } from '../router';
 import './backend.css';
 
@@ -7,12 +12,12 @@ export type BTone = 'green' | 'blue' | 'orange' | 'red' | 'grey';
 
 export function SubTabs({ tabs, active, aside }: { tabs: { label: string; to: string }[]; active: string; aside?: ReactNode }) {
   return (
-    <div className="subtabs">
-      {tabs.map((t) => (
-        <a key={t.to} href={href(t.to)} className={t.to === active ? 'on' : ''}>
-          {t.label}
-        </a>
-      ))}
+    <div className="bk-subtabs">
+      <TabsBar>
+        {tabs.map((t) => (
+          <Tab key={t.to} label={t.label} href={href(t.to)} active={t.to === active} />
+        ))}
+      </TabsBar>
       {aside && <span className="aside">{aside}</span>}
     </div>
   );
@@ -52,9 +57,9 @@ export interface StatDef {
 }
 
 /** The bordered boxes inside a panel (no coloured top). */
-export function Stats({ stats }: { stats: StatDef[] }) {
+export function Stats({ stats, cols }: { stats: StatDef[]; cols?: number }) {
   return (
-    <div className="stats">
+    <div className="stats" style={cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
       {stats.map((s) => (
         <div key={s.label} className="stat">
           <div className="l">{s.label}</div>
@@ -69,24 +74,11 @@ export function Stats({ stats }: { stats: StatDef[] }) {
 }
 
 export function Seg<T extends string>({ options, value, onChange }: { options: { label: string; value: T }[]; value: T; onChange: (v: T) => void }) {
-  return (
-    <span className="seg">
-      {options.map((o) => (
-        <button key={o.value} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>
-          {o.label}
-        </button>
-      ))}
-    </span>
-  );
+  return <RadioButtonGroup size="sm" options={options} value={value} onChange={(v) => onChange(v as T)} />;
 }
 
 export function Check({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <span className={`chk ${on ? 'on' : ''}`} onClick={() => onChange(!on)}>
-      <i>{on ? '✓' : ''}</i>
-      {label}
-    </span>
-  );
+  return <Checkbox label={label} value={on} onChange={(e) => onChange(e.currentTarget.checked)} />;
 }
 
 export function RouteName({ method, route }: { method: string; route: string }) {
@@ -117,8 +109,8 @@ export const ShareBar = ({ pct }: { pct: number }) => (
 /** The 7-day sparkline of a table row. */
 export function Spark({ values, tone, title }: { values: number[]; tone?: 'red'; title?: string }) {
   const max = Math.max(1, ...values);
-  const w = 64;
-  const h = 16;
+  const w = 72;
+  const h = 18;
   const pts = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * w},${h - 1 - (v / max) * (h - 3)}`).join(' ');
   const c = tone === 'red' ? 'var(--red)' : 'var(--green)';
   return (
@@ -130,28 +122,18 @@ export function Spark({ values, tone, title }: { values: number[]; tone?: 'red';
   );
 }
 
-const PAD_L = 46;
-
-/** The chart's own pixel width, so the SVG draws 1:1 and its text is never stretched. */
+/** The chart's own pixel width: a panel renders at a fixed size. */
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(600);
+  const [w, setW] = useState(0);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setW(Math.max(200, Math.round(el.clientWidth))));
+    const ro = new ResizeObserver(() => setW(Math.round(el.clientWidth)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   return [ref, w] as const;
-}
-const PAD_B = 18;
-
-function ticks(max: number, n = 4) {
-  const raw = max / n;
-  const mag = 10 ** Math.floor(Math.log10(raw || 1));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
-  return Array.from({ length: n + 1 }, (_, i) => i * step);
 }
 
 export interface Series {
@@ -161,91 +143,69 @@ export interface Series {
   fill?: boolean;
 }
 
-/** A Grafana-like time series: lines over a grid, x labels every few points. */
-export function LineChart({ series, labels, fmt = String, height = 130, max }: { series: Series[]; labels: string[]; fmt?: (v: number) => string; height?: number; max?: number }) {
-  const [ref, W] = useWidth();
-  const top = max ?? Math.max(1, ...series.flatMap((s) => s.values)) * 1.1;
-  const ts = ticks(top);
-  const ymax = ts[ts.length - 1]!;
-  const n = labels.length;
-  const x = (i: number) => PAD_L + (i / Math.max(1, n - 1)) * (W - PAD_L - 6);
-  const y = (v: number) => (height - PAD_B) - (v / ymax) * (height - PAD_B - 6);
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(W / 70))));
+/** One Grafana panel (timeseries or barchart) drawn from columns, the way a dashboard draws it. */
+function GPanel({ pluginId, fields, height, unit, legend, options = {}, max, decimals }: { pluginId: string; fields: Parameters<typeof toDataFrame>[0]['fields']; height: number; unit?: string; legend: boolean; options?: Record<string, unknown>; max?: number; decimals?: number }) {
+  const [ref, width] = useWidth();
+  const frame = toDataFrame({ fields });
+  const times = fields.find((f: { type?: FieldType }) => f.type === FieldType.time)?.values as number[] | undefined;
+  const from = times?.length ? times[0]! : Date.now() - 86_400_000;
+  const to = times?.length ? times[times.length - 1]! : Date.now();
+  const data: PanelData = { state: LoadingState.Done, series: [frame], timeRange: { from: dateTime(from), to: dateTime(to), raw: { from: dateTime(from), to: dateTime(to) } } };
+  const fieldConfig: FieldConfigSource = { defaults: { unit, min: 0, ...(max != null ? { max } : {}), ...(decimals != null ? { decimals } : {}), custom: { fillOpacity: 10, lineWidth: 1, showPoints: 'never', axisSoftMin: 0, gradientMode: 'opacity' } }, overrides: [] };
   return (
-    <div ref={ref}>
-      <svg className="chart" viewBox={`0 0 ${W} ${height}`} style={{ width: '100%', height, display: 'block' }}>
-        {ts.map((t) => (
-          <g key={t}>
-            <line className="grid" x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} />
-            <text x={PAD_L - 5} y={y(t) + 3} textAnchor="end">{fmt(t)}</text>
-          </g>
-        ))}
-        {labels.map((l, i) => (i % every === 0 ? <text key={i} x={x(i)} y={height - 4} textAnchor="middle">{l}</text> : null))}
-        {series.map((s) => {
-          const d = s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
-          return (
-            <g key={s.name}>
-              {s.fill !== false && <path d={`${d}L${x(s.values.length - 1)},${y(0)}L${x(0)},${y(0)}Z`} fill={s.color} opacity={0.1} />}
-              <path d={d} fill="none" stroke={s.color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-            </g>
-          );
-        })}
-      </svg>
-      {series.length > 1 && (
-        <div className="legend">
-          {series.map((s) => (
-            <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>
-          ))}
-        </div>
+    <div ref={ref} style={{ height }}>
+      {width > 0 && (
+        <PanelRenderer
+          title=""
+          pluginId={pluginId}
+          width={width}
+          height={height}
+          data={data}
+          timeZone="Europe/Berlin"
+          fieldConfig={fieldConfig}
+          options={{ legend: { showLegend: legend, displayMode: 'list', placement: 'bottom', calcs: [] }, tooltip: { mode: 'multi', sort: 'none' }, ...options }}
+        />
       )}
     </div>
   );
 }
 
-/** Bars, one per label; `stacks` draws several series on top of each other. */
-export function BarChart({ stacks, labels, fmt = String, height = 130 }: { stacks: Series[]; labels: string[]; fmt?: (v: number) => string; height?: number }) {
-  const [ref, W] = useWidth();
-  const n = labels.length;
-  const totals = labels.map((_, i) => stacks.reduce((a, s) => a + (s.values[i] ?? 0), 0));
-  const ts = ticks(Math.max(1, ...totals) * 1.05);
-  const ymax = ts[ts.length - 1]!;
-  const slot = (W - PAD_L - 4) / n;
-  const bw = Math.max(2, slot * 0.72);
-  const y = (v: number) => (height - PAD_B) - (v / ymax) * (height - PAD_B - 6);
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(W / 60))));
+const fixed = (c: string) => ({ color: { mode: 'fixed', fixedColor: c } });
+
+/**
+ * A Grafana time series: one line per series over `times` (epoch ms). `unit` is a Grafana unit
+ * ("ms", "bytes", "percent", "short", "Bps"). `bars` draws bars instead of lines.
+ */
+export function LineChart({ series, times, unit = 'short', height = 160, max, bars = false, stacked = false, legend }: { series: Series[]; times: number[]; unit?: string; height?: number; max?: number; bars?: boolean; stacked?: boolean; legend?: boolean }) {
   return (
-    <div ref={ref}>
-      <svg className="chart" viewBox={`0 0 ${W} ${height}`} style={{ width: '100%', height, display: 'block' }}>
-        {ts.map((t) => (
-          <g key={t}>
-            <line className="grid" x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} />
-            <text x={PAD_L - 5} y={y(t) + 3} textAnchor="end">{fmt(t)}</text>
-          </g>
-        ))}
-        {labels.map((l, i) => {
-          let base = 0;
-          const x0 = PAD_L + i * slot + (slot - bw) / 2;
-          return (
-            <g key={i}>
-              {stacks.map((s) => {
-                const v = s.values[i] ?? 0;
-                const r = <rect key={s.name} x={x0} width={bw} y={y(base + v)} height={Math.max(0, y(base) - y(base + v))} fill={s.color}><title>{`${l} · ${s.name}: ${fmt(v)}`}</title></rect>;
-                base += v;
-                return r;
-              })}
-              {i % every === 0 && <text x={x0 + bw / 2} y={height - 4} textAnchor="middle">{l}</text>}
-            </g>
-          );
-        })}
-      </svg>
-      {stacks.length > 1 && (
-        <div className="legend">
-          {stacks.map((s) => (
-            <span key={s.name} className="dot"><i style={{ background: s.color }} />{s.name}</span>
-          ))}
-        </div>
-      )}
-    </div>
+    <GPanel
+      pluginId="timeseries"
+      height={height}
+      unit={unit}
+      max={max}
+      legend={legend ?? series.length > 1}
+      fields={[
+        { name: 'time', type: FieldType.time, values: times },
+        ...series.map((s) => ({ name: s.name, type: FieldType.number, values: s.values, config: { ...fixed(s.color), custom: { stacking: { mode: stacked ? 'normal' : 'none', group: 'A' }, drawStyle: bars ? 'bars' : 'line', fillOpacity: bars ? 50 : s.fill === false ? 0 : 10, lineWidth: 1, showPoints: 'never', gradientMode: 'opacity', barAlignment: -1 } } })),
+      ]}
+    />
+  );
+}
+
+/** Bars over categories (days, tables): Grafana's bar chart, `stacks` stacked on each other. */
+export function BarChart({ stacks, labels, unit = 'short', height = 160, legend }: { stacks: Series[]; labels: string[]; unit?: string; height?: number; legend?: boolean }) {
+  return (
+    <GPanel
+      pluginId="barchart"
+      height={height}
+      unit={unit}
+      legend={legend ?? stacks.length > 1}
+      options={{ xTickLabelRotation: 0, xTickLabelSpacing: 0, showValue: 'never', stacking: stacks.length > 1 ? 'normal' : 'none', groupWidth: 0.7, barWidth: 0.97, barRadius: 0, fullHighlight: false, orientation: 'auto' }}
+      fields={[
+        { name: 'x', type: FieldType.string, values: labels },
+        ...stacks.map((s) => ({ name: s.name, type: FieldType.number, values: s.values, config: { ...fixed(s.color), custom: { fillOpacity: 80, lineWidth: 1, gradientMode: 'none' } } })),
+      ]}
+    />
   );
 }
 

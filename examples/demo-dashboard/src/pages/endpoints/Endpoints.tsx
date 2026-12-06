@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { Icon, Input } from '@grafana/ui';
 import { n0 } from '../../synthetic/core';
 import { ENDPOINTS, endpointTo, n4, reqs24, totals, type Ep } from '../../synthetic/endpoints';
 import { A, exploreHref, go, href } from '../../router';
-import { Badge, PageHeader, Panel } from '../../ui';
+import { PageHeader, Panel } from '../../ui';
 import { BigTiles, Check, RouteName, Seg, Spark, SubTabs, usePager } from '../../backend/ui';
 import { bytes, ms, rate, share } from '../../backend/format';
 
@@ -65,10 +66,6 @@ export function Endpoints() {
   const flows = ['All', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'AUTH'].filter((x) => x === 'All' || ENDPOINTS.some((e) => e.flow === x));
 
   const slowest = ENDPOINTS.reduce((m, e) => (e.p95 > m.p95 ? e : m));
-  const heaviest = ENDPOINTS.reduce((m, e) => ((e.sqlShare ?? 0) * e.p50 * e.rpm > (m.sqlShare ?? 0) * m.p50 * m.rpm ? e : m));
-  const sqlTime = (e: Ep) => ((e.sqlShare ?? 0) / 100) * e.p50 * reqs24(e);
-  const allSql = ENDPOINTS.reduce((a, e) => a + sqlTime(e), 0);
-  const nPlus = ENDPOINTS.filter((e) => e.n1).length;
   const filter = (only: Only, text: string) => (
     <a onClick={() => set({ only })}>{text}</a>
   );
@@ -83,7 +80,7 @@ export function Endpoints() {
   );
 
   return (
-    <div className="page">
+    <div className="page bk">
       <PageHeader
         title="Endpoints"
         sub="Which backend routes carry the traffic, which are slow or failing, and where does their time go? Every route of tendlo-api in production with traffic in the range."
@@ -94,14 +91,13 @@ export function Endpoints() {
           { title: 'Requests', tone: 'blue', value: n0(totals.requests), lines: [`${rate(totals.rpm)} req/min`, `${ENDPOINTS.length} routes with traffic`] },
           { title: 'HTTP 5xx', tone: totals.c5 ? 'orange' : 'green', value: n0(totals.c5), lines: [`${share(totals.c5, totals.requests)} of responses`, filter('5xx', `${ENDPOINTS.filter((e) => e.s5).length} routes with 5xx`)] },
           { title: 'Client errors 4xx', tone: 'green', value: share(totals.c4, totals.requests), lines: [`${n0(totals.c4)} responses`, filter('4xx', `${ENDPOINTS.filter((e) => e.r4 > 0.1).length} routes above 10 %`)] },
-          { title: 'Slowest p95', tone: slowest.p95 >= 5000 ? 'red' : 'orange', value: ms(slowest.p95), lines: [<A key="s" to={endpointTo(slowest)}>{`${slowest.method} ${slowest.route}`}</A>, filter('slow', `${ENDPOINTS.filter((e) => e.p95 >= 1000).length} routes with p95 ≥ 1 s`)] },
-          { title: 'Most SQL time (of all routes)', tone: nPlus ? 'orange' : 'blue', value: share(sqlTime(heaviest), allSql), lines: [<A key="h" to={endpointTo(heaviest)}>{`${heaviest.method} ${heaviest.route}`}</A>, filter('n1', `${nPlus} routes with N+1`)] },
+          { title: 'Slowest p95', tone: 'orange', value: ms(slowest.p95), lines: [<A key="s" to={endpointTo(slowest)}>{`${slowest.method} ${slowest.route}`}</A>, filter('slow', `${ENDPOINTS.filter((e) => e.p95 >= 1000).length} routes with p95 ≥ 1 s`)] },
         ]}
       />
 
       <Panel title="Endpoints" sub="last 24 hours · click a row for the route's traffic, latency, requests and traces" end={<a href={href(traces())}>All backend traces ↗</a>}>
         <div className="fbar">
-          <input className="inp" style={{ width: 230 }} placeholder="⌕ method or path, e.g. POST /v2/visits" value={f.q} onChange={(e) => set({ q: e.target.value })} />
+          <Input width={20} prefix={<Icon name="search" />} placeholder="method or path, e.g. POST /v2/visits" value={f.q} onChange={(e) => set({ q: e.currentTarget.value })} />
           <Seg options={APPS.map((a) => ({ label: `${a}${facet('app', (e) => a === 'All' || e.app === a)}`, value: a }))} value={f.app} onChange={(v) => set({ app: v })} />
           <Seg options={flows.map((x) => ({ label: `${x}${facet('flow', (e) => x === 'All' || e.flow === x)}`, value: x }))} value={f.flow} onChange={(v) => set({ flow: v })} />
         </div>
@@ -109,7 +105,6 @@ export function Endpoints() {
           <Check label={`With 5xx${facet('only', (e) => e.s5 > 0)}`} on={f.only === '5xx'} onChange={(v) => set({ only: v ? '5xx' : '' })} />
           <Check label={`p95 ≥ 1 s${facet('only', (e) => e.p95 >= 1000)}`} on={f.only === 'slow'} onChange={(v) => set({ only: v ? 'slow' : '' })} />
           <Check label={`4xx above 10 %${facet('only', (e) => e.r4 > 0.1)}`} on={f.only === '4xx'} onChange={(v) => set({ only: v ? '4xx' : '' })} />
-          <Check label={`N+1 suspected${facet('only', (e) => !!e.n1)}`} on={f.only === 'n1'} onChange={(v) => set({ only: v ? 'n1' : '' })} />
         </div>
         {rows.length === 0 ? (
           <div className="muted" style={{ padding: 20, textAlign: 'center' }}>No route with traffic matches these filters.</div>
@@ -128,8 +123,6 @@ export function Endpoints() {
                 {head('5xx', '5xx')}
                 {head('Req', 'req', true, 'average request content-length')}
                 {head('Resp', 'resp', true, 'average response content-length')}
-                {head('SQL/req', 'qpr', true, 'SQL statements per request')}
-                {head('SQL %', 'sql', true, 'share of the route’s server time in SQL')}
                 <th>7 days</th>
                 <th />
               </tr>
@@ -154,13 +147,8 @@ export function Endpoints() {
                     <td className={`num mono ${e.s5 ? 'red' : ''}`}>{e.s5}</td>
                     <td className="num mono">{bytes(e.req)}</td>
                     <td className="num mono">{bytes(e.resp)}</td>
-                    <td className="num mono">
-                      {e.n1 && <span title={`${e.n1.op} ${e.n1.table} ran ${e.n1.times}× in one request`}><Badge tone="red">N+1</Badge> </span>}
-                      {e.sqlPer == null ? <span className="muted">–</span> : e.sqlPer >= 10 ? Math.round(e.sqlPer) : e.sqlPer.toFixed(1)}
-                    </td>
-                    <td className={`num mono ${(e.sqlShare ?? 0) >= 50 ? 'orange' : ''}`}>{e.sqlShare == null ? <span className="muted">–</span> : `${e.sqlShare} %`}</td>
                     <td><Spark values={e.perDay} tone={isBad(e) ? 'red' : undefined} title={e.perDay.map(n0).join(' · ')} /></td>
-                    <td onClick={(ev) => ev.stopPropagation()}>{!noRoute && <a href={href(traces(e.route))} title="Traces of this route">↗</a>}</td>
+                    <td className="num" onClick={(ev) => ev.stopPropagation()}>{!noRoute && <a href={href(traces(e.route))} title="Traces of this route"><Icon name="external-link-alt" /></a>}</td>
                   </tr>
                 );
               })}
@@ -169,7 +157,7 @@ export function Endpoints() {
         )}
         {pager.pager}
         <p className="foot">
-          {rows.length} of {ENDPOINTS.length} routes with traffic · Rows tinted red: p95 ≥ 5 s or 4xx above 10 %. req/min, p50/p95/p99, 4xx and 5xx: Mimir <code>http_server_request_duration</code> (production API instances). Req and Resp: average content-length in the API's access log (Loki), paths folded to routes. SQL/req and SQL %: Tempo TraceQL metrics over every trace, <code>db.query</code> spans by the trace's root. N+1: one statement shape repeated 10+ times in one request. 7 days: requests per day.
+          {rows.length} of {ENDPOINTS.length} routes with traffic · Rows tinted red: p95 ≥ 5 s or 4xx above 10 %. req/min, p50/p95/p99, 4xx and 5xx: Mimir <code>http_server_request_duration</code> (production API instances). Req and Resp: average content-length in the API's access log (Loki), paths folded to routes. 7 days: requests per day.
         </p>
       </Panel>
     </div>

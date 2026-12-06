@@ -13,7 +13,7 @@ export function PayView() {
   const me = PAY_VIEWS[0]!;
   const callTotal = PAY_MV.callers.reduce((a, c) => a + c.traces, 0);
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Table helper_pay_mv" sub="The materialized view behind helper payroll (F4), refreshed CONCURRENTLY every 15 minutes by the job refresh-pay-views. What does refreshing it cost, and who writes and reads it?" />
       <SubTabs tabs={DB_TABS} active="database/tables/helper_pay_mv" />
       <div className="bk-stack">
@@ -55,7 +55,7 @@ export function PayView() {
 
         <div className="bk-grid2" style={{ marginBottom: 0 }}>
           <Panel title="Refresh duration, 14 days" sub="mean per day, all three views">
-            <BarChart labels={PAY_MV.refresh14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={180} stacks={[{ name: 'mean refresh', color: C.orange, values: PAY_MV.refresh14.map((p) => p.v) }]} fmt={(v) => ms(v)} />
+            <BarChart labels={PAY_MV.refresh14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={180} stacks={[{ name: 'mean refresh', color: C.orange, values: PAY_MV.refresh14.map((p) => p.v) }]} unit="ms" />
             <p className="foot">Slowly growing with the months the view holds: it keeps every month since the start. <a href={href(exploreHref('mimir', 'histogram_quantile(0.95, sum by (le) (rate(db_client_operation_duration_bucket{db_operation_name="REFRESH"}[1d])))'))}>Explore ↗</a></p>
           </Panel>
           <Panel title="Who writes and reads it" sub="last 24 hours">

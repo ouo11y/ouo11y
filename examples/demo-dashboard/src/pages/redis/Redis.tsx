@@ -4,7 +4,7 @@ import { COMMANDS, MEM24, PREFIXES, REDIS, cmdTotal } from '../../synthetic/redi
 import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
 import { C, LineChart, Seg, ShareBar, Stats, SubTabs, usePager } from '../../backend/ui';
-import { bytes, hhmm, share, us } from '../../backend/format';
+import { bytes, share, us } from '../../backend/format';
 
 export const REDIS_TABS = [
   { label: 'Overview', to: 'redis' },
@@ -23,13 +23,13 @@ export function Redis() {
   const first = MEM24[0]!;
   const last = MEM24[MEM24.length - 1]!;
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Redis" sub={`Is tendlo-redis healthy, what fills its memory, and who uses it? Production Redis on ${REDIS.host} (BullMQ queues, rate limits, admin sessions and the legacy bull:* keys), from the OTel redis receiver in Mimir.`} />
       <SubTabs tabs={REDIS_TABS} active="redis" />
       <div className="eyebrow">Redis {REDIS.version} · BullMQ + rate limits + sessions · production</div>
       <div className="bk-stack">
         <Panel title="Memory, keys, hit ratio, ops, evicted" sub="now · evicted over the range">
-          <Stats
+          <Stats cols={3}
             stats={[
               { label: 'Memory', value: bytes(REDIS.used), lines: [`of ${bytes(REDIS.max)} maxmemory (${share(REDIS.used, REDIS.max, 0)})`] },
               { label: 'Keys', value: n0(REDIS.keys), lines: [`${n0(REDIS.ttl)} with a TTL`] },
@@ -74,7 +74,7 @@ export function Redis() {
         </div>
 
         <Panel title="Memory" sub="used memory and keys, last 24 hours" end={<a href={href(exploreHref('mimir', 'redis_memory_used{job="tendlo/redis"}'))}>Explore ↗</a>}>
-          <LineChart labels={MEM24.map((p) => hhmm(p.t))} fmt={(v) => bytes(v)} series={[{ name: 'used memory', color: C.green, values: MEM24.map((p) => p.mem) }]} height={140} />
+          <LineChart times={MEM24.map((p) => p.t)} unit="bytes" series={[{ name: 'used memory', color: C.green, values: MEM24.map((p) => p.mem) }]} height={140} />
           <p className="foot">
             {dayHm(first.t)} → {dayHm(last.t)} · last {bytes(last.mem)} · change {last.mem < first.mem ? '−' : '+'}{bytes(Math.abs(last.mem - first.mem))} · keys {n0(REDIS.keys)}
           </p>

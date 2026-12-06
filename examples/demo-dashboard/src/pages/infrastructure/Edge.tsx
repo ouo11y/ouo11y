@@ -4,8 +4,8 @@ import { ENDPOINTS, endpointTo, reqs24 } from '../../synthetic/endpoints';
 import { EDGE_SETTINGS, STATUS_MIX, VHOSTS, edgeTotals } from '../../synthetic/infrastructure';
 import { A, exploreHref, href } from '../../router';
 import { Badge, PageHeader, Panel } from '../../ui';
-import { BarChart, C, RouteName, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
-import { hhmm, ms, share } from '../../backend/format';
+import { LineChart, C, RouteName, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
+import { ms, share } from '../../backend/format';
 import { INFRA_TABS } from './Infrastructure';
 
 export function Edge() {
@@ -17,7 +17,7 @@ export function Edge() {
   const rpager = usePager(routes, 10);
   const api = edgeTotals.api;
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Nginx edge" sub={`Is the public edge serving well, where does its traffic go, and which API routes are slow? ${VHOSTS.length} vhosts; app-1 serves the public edge, app-2 stands by.`} />
       <SubTabs tabs={INFRA_TABS} active="infrastructure/edge" />
       <div className="bk-stack">
@@ -35,11 +35,12 @@ export function Edge() {
         </Panel>
 
         <Panel title="Status mix over time" sub="requests per 1h by status class">
-          <BarChart
-            labels={STATUS_MIX.hours.map(hhmm)}
-            height={160}
-            fmt={(v) => n0(Math.round(v))}
-            stacks={[
+          <LineChart
+            times={STATUS_MIX.hours}
+            bars
+            stacked
+            height={180}
+            series={[
               { name: '2xx', color: C.green, values: STATUS_MIX.s2 },
               { name: '3xx', color: C.blue, values: STATUS_MIX.s3 },
               { name: '4xx', color: C.orange, values: STATUS_MIX.s4 },
@@ -69,7 +70,7 @@ export function Edge() {
               {vpager.shown.map((v) => (
                 <tr key={v.host}>
                   <td className="mono strong">{v.host === 'api.tendlo.example' ? <A to="endpoints">{v.host}</A> : v.host}</td>
-                  <td>{v.binds}</td>
+                  <td><span className={`bind ${v.binds === 'public' ? 'pub' : 'vpn'}`}>{v.binds}</span></td>
                   <td className="mono" style={{ fontSize: 10 }}>{v.ups.map((u) => u.split(':')[0] && u.includes(':') ? <span key={u}><A to={`infrastructure/servers/${u.split(':')[0]}`}>{u.split(':')[0]}</A>:{u.split(':')[1]} </span> : <span key={u}>{u} </span>)}</td>
                   <td className="num mono">{n0(v.req)}</td>
                   <td className="num mono">{share(v.req, edgeTotals.req)}</td>

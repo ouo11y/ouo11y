@@ -19,7 +19,7 @@ export function TablesByFlow() {
   const touched = new Set(TABLES.filter((t) => t.flows.length).map((t) => t.name));
   const max = Math.max(...per.map((p) => p.size));
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader
         title="Tables by flow"
         sub="If a flow breaks, which tables are involved, and how does a visit become an invoice? The tables each business flow writes, from tendlo-api's models and the db span statements, with their size now."

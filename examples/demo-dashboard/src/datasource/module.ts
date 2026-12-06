@@ -14,6 +14,7 @@ import {
 import { RadioButtonGroup, Stack, TextArea } from '@grafana/ui';
 import { DATASOURCE, fixture } from '../constants';
 import { shiftTimes } from '../shift';
+import { apiTrace } from './apitrace';
 import type { LogLine, Logs, Metrics, Span, Traces } from './types';
 
 // The Tendlo demo's datasource. Explore asks it what Loki, Tempo, Mimir or the Sentry bridge would
@@ -39,7 +40,8 @@ type Cond = (l: LogLine) => boolean;
 
 function logQuery(expr: string): Cond[] {
   const conds: Cond[] = [];
-  const sel = expr.match(/^\s*\{([^}]*)\}/);
+  // The stream selector, also inside a metric query: sum(count_over_time({…} [1h])).
+  const sel = expr.match(/\{([^}]*)\}/);
   if (sel) {
     for (const m of sel[1]!.matchAll(/([\w.]+)\s*(=~|!=|=)\s*"([^"]*)"/g)) {
       const [, k, op, v] = m as unknown as [string, string, string, string];
@@ -50,7 +52,7 @@ function logQuery(expr: string): Cond[] {
       });
     }
   }
-  const rest = sel ? expr.slice(sel[0].length) : expr;
+  const rest = sel ? expr.slice(sel.index! + sel[0].length) : expr;
   for (const m of rest.matchAll(/(\|=|!=|\|~)\s*"([^"]*)"/g)) {
     const [, op, v] = m as unknown as [string, string, string];
     conds.push(op === '|=' ? (l) => l.line.includes(v!) : op === '!=' ? (l) => !l.line.includes(v!) : (l) => new RegExp(v!).test(l.line));
@@ -155,11 +157,41 @@ function searchFrame(all: Traces['traces'], expr: string, refId: string): DataFr
   });
 }
 
-/* ---------- Metrics: every series whose metric name the expression names ---------- */
+/** A request that has only its access-log line (the Endpoints pages' rows): its trace, from that line. */
+async function fromLog(id: string): Promise<Span[] | undefined> {
+  logs ??= load<Logs>('logs.json');
+  const l = (await logs).lines.find((x) => x.line.includes(`trace_id=${id}`));
+  const route = l && field(l, 'route');
+  if (!l || !route) return undefined;
+  const full = l.line.match(/trace_id=([0-9a-f]{32})/)?.[1] ?? id;
+  return apiTrace(full, l.t, field(l, 'method') ?? 'GET', route, Number(field(l, 'status') ?? 200), Number(field(l, 'duration_ms') ?? 0));
+}
+
+/** A TraceQL search on one route also finds the requests that have only their log line. */
+async function routeTraces(expr: string, kept: Traces['traces']): Promise<Traces['traces']> {
+  const route = expr.match(/span\.http\.route\s*=\s*"([^"]*)"/)?.[1];
+  if (!route) return {};
+  logs ??= load<Logs>('logs.json');
+  const out: Traces['traces'] = {};
+  for (const l of (await logs).lines) {
+    const id = l.line.match(/trace_id=([0-9a-f]{32})/)?.[1];
+    if (!id || kept[id] || field(l, 'route') !== route) continue;
+    out[id] = apiTrace(id, l.t, field(l, 'method') ?? 'GET', route, Number(field(l, 'status') ?? 200), Number(field(l, 'duration_ms') ?? 0));
+    if (Object.keys(out).length >= 50) break;
+  }
+  return out;
+}
+
+/* ---------- Metrics: every series whose metric name the expression names, minus those
+   a label matcher (host_name="app-2") rules out ---------- */
+
+const matchers = (expr: string) => [...expr.matchAll(/(\w+)\s*=\s*"([^"]*)"/g)].map((m) => [m[1]!, m[2]!] as const);
 
 function metricFrames(m: Metrics, expr: string, refId: string): DataFrame[] {
+  const want = matchers(expr);
   return m.series
     .filter((s) => new RegExp(`\\b${s.name}(?:_bucket|_count|_sum)?\\b`).test(expr))
+    .filter((s) => want.every(([k, v]) => s.labels[k] === undefined || s.labels[k] === v))
     .map((s) =>
       createDataFrame({
         refId,
@@ -190,9 +222,9 @@ export class TendloDatasource extends DataSourceApi<TendloQuery> {
         const t = await traces;
         const id = expr.toLowerCase();
         if (/^[0-9a-f]{16,32}$/.test(id)) {
-          const spans = t.traces[id] ?? Object.entries(t.traces).find(([k]) => k.startsWith(id) || id.startsWith(k))?.[1];
+          const spans = t.traces[id] ?? Object.entries(t.traces).find(([k]) => k.startsWith(id) || id.startsWith(k))?.[1] ?? (await fromLog(id));
           if (spans) data.push(traceFrame(spans, q.refId));
-        } else data.push(searchFrame(t.traces, expr, q.refId));
+        } else data.push(searchFrame({ ...t.traces, ...(await routeTraces(expr, t.traces)) }, expr, q.refId));
       } else if (kind === 'metrics') {
         metrics ??= load<Metrics>('metrics.json');
         data.push(...metricFrames(await metrics, expr, q.refId));

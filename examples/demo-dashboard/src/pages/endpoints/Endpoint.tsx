@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { LoadingPlaceholder, RadioButtonGroup, Tab, TabsBar } from '@grafana/ui';
 import { dayHm, dayTime, n0, NOW, DAY } from '../../synthetic/core';
-import { detail, ENDPOINTS, endpointTo, findEndpoint, n4, reqs24, type Ep } from '../../synthetic/endpoints';
+import { ENDPOINTS, endpointTo, findEndpoint, n4, reqs24, useDetail, type Detail, type Ep } from '../../synthetic/endpoints';
 import { A, exploreHref, go, href } from '../../router';
 import { Building, PageHeader, Panel, useClearance } from '../../ui';
-import { BarChart, BigTiles, C, LineChart, Seg, Status, usePager } from '../../backend/ui';
-import { bytes, hhmm, ms, rate, share, weekday } from '../../backend/format';
+import { BarChart, BigTiles, C, LineChart, Status, usePager } from '../../backend/ui';
+import { bytes, ms, rate, share, weekday } from '../../backend/format';
 
 const traceHref = (id: string, name: string, dur: number) => exploreHref('tempo', id, { view: 'trace', name, ms: String(dur) });
 
@@ -21,9 +22,35 @@ export function Endpoint({ r }: { r: string }) {
   return <EndpointPage e={e} />;
 }
 
+/** A person's page, when the demo has one: "helper 21588" → people/helper/21588. */
+function Person({ who, level }: { who: string; level: number }) {
+  const [kind, id] = who.split(' ');
+  if (kind === 'helper' && id) return level >= 3 ? <A to={`people/helper/${id}`}>{who}</A> : <span>helper ••••</span>;
+  if (kind === 'staff' && id) return <A to={`people/staff/${id}`}>{who}</A>;
+  return <span className="muted">{who}</span>;
+}
+
 function EndpointPage({ e }: { e: Ep }) {
+  const d = useDetail(e);
+  const name = `${e.method} ${e.route}`;
+  return (
+    <div className="page bk">
+      <PageHeader title={name} sub={e.screen ? `Called by ${e.screen}.` : 'How much traffic does this route get, how fast is it, how often does it fail, where does its time go, and who calls it?'} />
+      <div className="eyebrow">
+        Endpoint{e.flow && <> · {e.flow}</>} · {e.app}
+        <span className="end">
+          <a href={href(exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`))}>Traces ↗</a>
+          {'   '}
+          <A to="endpoints">All endpoints</A>
+        </span>
+      </div>
+      {d ? <Body e={e} d={d} /> : <LoadingPlaceholder text="Loading the route's requests…" />}
+    </div>
+  );
+}
+
+function Body({ e, d }: { e: Ep; d: Detail }) {
   const level = useClearance();
-  const d = useMemo(() => detail(e), [e]);
   const [tab, setTab] = useState<'requests' | 'traces' | 'status'>('requests');
   const [cls, setCls] = useState('all');
   const name = `${e.method} ${e.route}`;
@@ -33,8 +60,8 @@ function EndpointPage({ e }: { e: Ep }) {
   const outside = d.split.db + d.split.up + d.split.pool;
   const rows = d.rows.filter((q) => cls === 'all' || `${Math.floor(q.status / 100)}xx` === cls);
   const pager = usePager(rows, 25);
-  const tracePager = usePager(d.traces, 15);
-  const classes = ['2xx', '4xx', '5xx'].map((c) => ({ c, n: d.statuses.filter(([s]) => `${Math.floor(s / 100)}xx` === c).reduce((a, [, n]) => a + n, 0) })).filter((x) => x.n > 0);
+  const tracePager = usePager(d.traces, 25);
+  const classes = ['2xx', '3xx', '4xx', '5xx'].map((c) => ({ c, n: d.statuses.filter(([s]) => `${Math.floor(s / 100)}xx` === c).reduce((a, [, n]) => a + n, 0) })).filter((x) => x.n > 0);
   const days = Array.from({ length: 7 }, (_, i) => weekday(NOW - (6 - i) * DAY));
   const parts = [
     { name: 'app code', v: d.split.code, c: C.blue },
@@ -42,43 +69,37 @@ function EndpointPage({ e }: { e: Ep }) {
     { name: `DB queries (${d.split.statements})`, v: d.split.db, c: C.orange },
     { name: 'upstream', v: d.split.up, c: C.red },
   ];
+  const oldest = d.rows[d.rows.length - 1];
 
   return (
-    <div className="page">
-      <PageHeader title={name} sub={e.screen ? `Called by ${e.screen}.` : 'How much traffic does this route get, how fast is it, how often does it fail, where does its time go, and who calls it?'} />
-      <div className="eyebrow">
-        Endpoint{e.flow && <> · {e.flow}</>} · {e.app}
-        <span className="end">
-          <a href={href(exploreHref('tempo', `{resource.service.name="tendlo-api" && span.http.route="${e.route}"}`))}>Traces ↗</a> · <A to="endpoints">All endpoints</A>
-        </span>
-      </div>
-
+    <>
       <BigTiles
         tiles={[
           { title: 'Requests', tone: 'blue', value: n0(total), lines: [`${rate(e.rpm)} req/min`] },
           { title: 'Latency p95', tone: e.p95 >= 5000 ? 'red' : e.p95 >= 1000 ? 'orange' : 'green', value: ms(e.p95), lines: [`p50 ${ms(e.p50)} · p99 ${ms(e.p99)}`, `worst 1h: ${ms(d.worst.v)}, ${dayHm(d.worst.at)}`] },
-          { title: 'Client errors 4xx', tone: e.r4 > 0.1 ? 'red' : e.r4 > 0.03 ? 'orange' : 'green', value: share(c4, total), lines: [codes4.length ? codes4.map(([c, n]) => `${n} × ${c}`).join(' · ') : 'none'] },
-          { title: 'HTTP 5xx', tone: e.s5 ? 'red' : 'green', value: e.s5, lines: [e.s5 ? `${share(e.s5, total)} of responses` : 'none'] },
-          { title: 'Time outside the code', tone: 'blue', value: share(outside, d.split.all, 0), lines: [[d.split.db && `DB ${ms(d.split.db + d.split.pool)}`, d.split.up && `upstream ${ms(d.split.up)}`].filter(Boolean).join(' + ') + ` of ${ms(d.split.all)}`, 'one typical trace (Tempo)'] },
-          { title: 'Response size', tone: 'grey', value: `${bytes(e.resp)} avg`, lines: [`p50 ${bytes(e.resp * 1.05)} · p95 ${bytes(e.resp * 1.6)}`, e.req != null ? `request avg ${bytes(e.req)}` : 'no request body'] },
+          { title: 'Client errors 4xx', tone: e.r4 > 0.1 ? 'red' : 'orange', value: share(c4, total), lines: [codes4.length ? codes4.map(([c, n]) => `${n0(n)} × ${c}`).join(' · ') : 'none'] },
+          { title: 'HTTP 5xx', tone: e.s5 ? 'red' : 'grey', value: e.s5, lines: [e.s5 ? `${share(e.s5, total)} of responses` : 'none'] },
+          { title: 'Time outside the code', tone: 'blue', value: share(outside, d.split.all, 0), lines: [[d.split.db && `DB queries, ${ms(d.split.db + d.split.pool)}`, d.split.up && `upstream ${ms(d.split.up)}`].filter(Boolean).join(' + ') + ` of ${ms(d.split.all)}`, 'one typical trace (Tempo)'] },
+          { title: 'Response size', tone: 'grey', value: `${bytes(e.resp)} avg`, lines: [`p50 ${bytes(e.resp * 0.86)} · p95 ${bytes(e.resp * 2.25)}`, e.req != null ? `request avg ${bytes(e.req)}` : 'no request body'] },
         ]}
       />
 
       <div className="bk-grid2">
         <Panel title="Traffic and latency" sub="p50 and p95 per 1h · last 24 hours">
           <LineChart
-            labels={d.hours.map(hhmm)}
-            fmt={(v) => ms(v)}
+            times={d.hours}
+            unit="ms"
+            height={130}
+            legend
             series={[
               { name: 'p50', color: C.green, values: d.p50s },
               { name: 'p95', color: C.orange, values: d.p95s },
             ]}
           />
-          <BarChart labels={d.hours.map(hhmm)} height={70} stacks={[{ name: 'requests per 1h', color: C.blue, values: d.perHour }]} fmt={(v) => n0(Math.round(v))} />
-          <div className="legend"><span><i style={{ background: C.blue }} />requests per 1h</span></div>
+          <LineChart times={d.hours} bars height={70} legend series={[{ name: 'requests per 1h', color: C.blue, values: d.perHour }]} />
         </Panel>
-        <Panel title="Requests per day" sub="the last 7 days, Berlin">
-          <BarChart labels={days} height={190} stacks={[{ name: 'requests', color: C.blue, values: e.perDay }]} fmt={(v) => n0(Math.round(v))} />
+        <Panel title="Requests per day" sub="Berlin days, the last 7">
+          <BarChart labels={days} height={200} stacks={[{ name: 'requests', color: C.blue, values: e.perDay }]} />
         </Panel>
       </div>
 
@@ -94,10 +115,10 @@ function EndpointPage({ e }: { e: Ep }) {
               <span key={p.name} className="dot"><i style={{ background: p.c }} />{p.name} {ms(p.v)}</span>
             ))}
           </div>
-          <p style={{ fontSize: 11, margin: '8px 0' }}>
-            {ms(d.split.all)} in all. <a href={href(traceHref(d.split.trace, name, Math.round(d.split.all)))}>Open trace {d.split.trace.slice(0, 8)}</a>.
+          <p style={{ margin: '12px 0' }}>
+            {ms(d.split.all)} in all. <a href={href(traceHref(d.split.trace, name, d.split.all))}>Open trace {d.split.trace.slice(0, 8)}</a>.
           </p>
-          {e.upstream ? (
+          {e.upstream && (
             <table className="t">
               <thead>
                 <tr><th>Upstream service</th><th className="num">Calls</th><th className="num">Time</th></tr>
@@ -106,8 +127,6 @@ function EndpointPage({ e }: { e: Ep }) {
                 <tr><td className="mono">{e.upstream.name}</td><td className="num mono">1</td><td className="num mono">{ms(d.split.up)}</td></tr>
               </tbody>
             </table>
-          ) : (
-            <p className="foot">No upstream call in this trace.</p>
           )}
           {e.n1 && <p className="foot red">N+1: {e.n1.op} on {e.n1.table} ran {e.n1.times}× in one request. <A to="database/signatures">Query signatures</A></p>}
         </Panel>
@@ -119,7 +138,7 @@ function EndpointPage({ e }: { e: Ep }) {
             <tbody>
               {d.callers.map((c) => (
                 <tr key={c.release}>
-                  <td className="strong">{c.app}</td>
+                  <td>{c.app}</td>
                   <td className="mono">{c.release}</td>
                   <td className="num mono">{n0(c.n)}</td>
                   <td className="num mono">{share(c.n, total, 0)}</td>
@@ -131,37 +150,40 @@ function EndpointPage({ e }: { e: Ep }) {
       </div>
 
       <Panel>
-        <div className="tabs" style={{ margin: '-8px -10px 8px', padding: '0 10px' }}>
-          <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Requests<span className="n">{n0(total)}</span></button>
-          <button className={tab === 'traces' ? 'on' : ''} onClick={() => setTab('traces')}>Traces<span className="n">{d.traces.length}</span></button>
-          <button className={tab === 'status' ? 'on' : ''} onClick={() => setTab('status')}>Status codes<span className="n">{d.statuses.length}</span></button>
+        <div className="ptabs">
+          <TabsBar>
+            <Tab label="Requests" counter={total} active={tab === 'requests'} onChangeTab={() => setTab('requests')} />
+            <Tab label="Traces" counter={d.traces.length} active={tab === 'traces'} onChangeTab={() => setTab('traces')} />
+            <Tab label="Status codes" counter={d.statuses.length} active={tab === 'status'} onChangeTab={() => setTab('status')} />
+          </TabsBar>
         </div>
         {level < 2 ? (
           <div className="building" style={{ padding: 30 }}><div><h2>Rows need c2 Telemetry</h2><p>At c1 the tiles and charts above are all you see. Switch clearance to c2 or higher.</p></div></div>
         ) : tab === 'requests' ? (
           <>
             <div className="fbar">
-              <Seg
+              <RadioButtonGroup
+                size="sm"
                 options={[{ label: `All ${n0(total)}`, value: 'all' }, ...classes.map((x) => ({ label: `${x.c} ${n0(x.n)}`, value: x.c }))]}
                 value={cls}
                 onChange={(v) => { setCls(v); pager.reset(); }}
               />
-              <span className="muted" style={{ fontSize: 10.5 }}>newest first · a row opens its trace: spans and logs</span>
+              <span className="muted" style={{ fontSize: 12 }}>newest first · a row opens its trace: spans and logs</span>
             </div>
             <table className="t">
               <thead>
-                <tr><th>Time (Berlin)</th><th>Status</th><th>App</th><th>Person</th><th>Session</th><th className="num">Duration</th><th>Trace</th></tr>
+                <tr><th>Time (Berlin)</th><th>Status</th><th>Path</th><th>App</th><th>Person</th><th>Session</th><th className="num">Duration</th><th>Trace</th></tr>
               </thead>
               <tbody>
                 {pager.shown.map((q) => {
                   const to = traceHref(q.trace, name, q.ms);
-                  const person = level >= 3 || !q.person.startsWith('helper') ? q.person : 'helper ••••';
                   return (
                     <tr key={q.trace} className="click" onClick={() => go(to)}>
                       <td className="mono">{dayTime(q.at)}</td>
                       <td><Status code={q.status} /></td>
-                      <td>{q.app} <span className="muted mono" style={{ fontSize: 10 }}>{q.release}</span></td>
-                      <td>{person}</td>
+                      <td className="mono ellip" style={{ maxWidth: 360 }}>{level >= 3 ? q.path : q.path.replace(/\/\d{3,}/g, '/••••')}</td>
+                      <td>{q.app} <span className="muted mono">{q.release}</span></td>
+                      <td onClick={(ev) => ev.stopPropagation()}><Person who={q.person} level={level} /></td>
                       <td onClick={(ev) => ev.stopPropagation()}>{q.session ? <A to={`sessions/replay/${q.session}`} className="mono">{q.sessionShort}</A> : <span className="mono muted" title="older than the sessions the demo keeps">{q.sessionShort}</span>}</td>
                       <td className="num mono">{ms(q.ms)}</td>
                       <td><A to={to} className="mono">{q.trace.slice(0, 8)}</A></td>
@@ -172,7 +194,7 @@ function EndpointPage({ e }: { e: Ep }) {
             </table>
             {pager.pager}
             <p className="foot">
-              {n0(total)} in the range, the newest {d.rows.length} listed · from the API's access log (Loki), joined to sessions by session id · duration from the trace.
+              The newest {d.rows.length}{oldest ? `, since ${dayTime(oldest.at)}` : ''} · from the API's access log (Loki), joined to sessions by session id · duration from the trace.
             </p>
           </>
         ) : tab === 'traces' ? (
@@ -210,7 +232,7 @@ function EndpointPage({ e }: { e: Ep }) {
                   <td><Status code={c} /></td>
                   <td className="num mono">{n0(n)}</td>
                   <td className="num mono">{share(n, total)}</td>
-                  <td><a href={href(exploreHref('loki', `{service_name="tendlo-api"} | json | route="${e.route}" | status = ${c}`))}>Logs ↗</a></td>
+                  <td><a href={href(exploreHref('loki', `{service_name="tendlo-api"} | route="${e.route}" | status = ${c}`))}>Logs ↗</a></td>
                 </tr>
               ))}
             </tbody>
@@ -223,6 +245,6 @@ function EndpointPage({ e }: { e: Ep }) {
           <span key={x.route + x.method}>{i > 0 && ' · '}<A to={endpointTo(x)}>{`${x.method} ${x.route}`}</A></span>
         ))}
       </p>
-    </div>
+    </>
   );
 }

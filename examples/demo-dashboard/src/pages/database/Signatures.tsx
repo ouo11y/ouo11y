@@ -22,7 +22,7 @@ export function Signatures() {
   const sel = SIGS.find((s) => s.id === open);
 
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Query signatures" sub="Which SQL costs the database most, and which route do I fix? tendlo-api's statements, literals removed and grouped by shape, ranked by time, from a sample of production traces." />
       <SubTabs tabs={DB_TABS} active="database/signatures" />
       {level < 2 ? (

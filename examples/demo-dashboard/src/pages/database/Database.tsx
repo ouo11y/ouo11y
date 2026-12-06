@@ -22,7 +22,7 @@ export function Database() {
   const sigs = [...SIGS].sort((a, b) => b.time - a.time).slice(0, 6);
 
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Database" sub={`Is ${DB.name} healthy, where does database time go, which queries and tables cost the most? ${DB_SUB}`} />
       <SubTabs tabs={DB_TABS} active="database" />
 
@@ -96,7 +96,7 @@ export function Database() {
             </p>
           </Panel>
           <Panel title="Size, last 14 days" sub={`since ${date(SIZE14[0]!.t)}`}>
-            <BarChart labels={SIZE14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={200} stacks={[{ name: 'size', color: C.blue, values: SIZE14.map((p) => p.v) }]} fmt={(v) => bytes(v)} />
+            <BarChart labels={SIZE14.map((p) => date(p.t).replace(/ \d{4}$/, ''))} height={200} stacks={[{ name: 'size', color: C.blue, values: SIZE14.map((p) => p.v) }]} unit="bytes" />
             <p className="foot">
               <code>postgresql_db_size</code>, daily. <a href={href(exploreHref('mimir', `postgresql_db_size{postgresql_database_name="${DB.name}"}`))}>Explore ↗</a>
             </p>

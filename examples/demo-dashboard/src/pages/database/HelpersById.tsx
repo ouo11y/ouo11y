@@ -12,7 +12,7 @@ export function HelpersById() {
   const pager = usePager(H.callers, 10);
   const days = H.perDay.map((_, i) => weekday(NOW - (6 - i) * DAY));
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title="Query helpers by id" sub="The most-called query: SELECT of the full helpers row by id, which the auth middleware runs before every helper route. Who issues it, and what does it cost?" />
       <SubTabs tabs={DB_TABS} active="database/queries/helpers-by-id" />
       <div className="bk-stack">
@@ -33,7 +33,7 @@ export function HelpersById() {
 
         <div className="bk-grid2" style={{ marginBottom: 0 }}>
           <Panel title="Calls and time per day" sub="the last 7 days, Berlin">
-            <BarChart labels={days} height={180} stacks={[{ name: 'calls', color: C.blue, values: H.perDay }]} fmt={(v) => n0(Math.round(v))} />
+            <BarChart labels={days} height={180} stacks={[{ name: 'calls', color: C.blue, values: H.perDay }]} />
           </Panel>
           <Panel title="Signature" sub="from the code: column names, no values">
             <pre className="sqlbox">{sig.sql}</pre>

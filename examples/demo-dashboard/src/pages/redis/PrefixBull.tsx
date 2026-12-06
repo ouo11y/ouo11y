@@ -11,13 +11,13 @@ export function PrefixBull() {
   const oldest = Math.min(...BULL.queues.map((q) => q.oldest));
   const newest = Math.max(...BULL.queues.map((q) => q.newest));
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader
         title="bull:*"
         sub={`Is this prefix dead, how much does it cost, and how do we remove it safely? Keys written by the Bull v3 library until ${date(BULL.lastWrite)}; tendlo-api runs only BullMQ under bullmq: now, and bull:* does not match bullmq:*.`}
       />
       <SubTabs tabs={REDIS_TABS} active="redis/prefixes/bull" />
-      <div className="eyebrow">Key prefix · legacy Bull · Redis <Badge tone="orange">dead</Badge></div>
+      <div className="eyebrow">Key prefix · legacy Bull · Redis <Badge tone="red">dead</Badge></div>
       <div className="bk-stack">
         <Panel title="Keys, memory, queues, oldest and newest job, readers in code">
           <Stats

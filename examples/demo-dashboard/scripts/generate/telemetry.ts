@@ -1,10 +1,12 @@
 // Writes fixtures/telemetry/{logs,traces,metrics}.json (scripts/fixtures.ts): what Loki, Tempo,
 // Mimir and the Sentry bridge would hold for the last 24 hours, so every Explore link of the app
 // has an answer. The sessions' own requests come first (their logs and traces are the ones the
-// session pages link to); then background traffic, job runs, hosts, app logs and Sentry events.
+// session pages link to); then the Endpoints pages' requests, job runs, hosts, app logs and Sentry events.
 import { DAY, HOUR, MIN, NOW, rng } from '../../src/synthetic/core';
-import { ENDPOINTS, API_RELEASES } from '../../src/synthetic/endpoints';
-import { HOSTS, hostSeries } from '../../src/synthetic/infrastructure';
+import { API_RELEASES } from './endpoints';
+import { foldPath } from '../../src/model/endpoint-keys';
+import { HOSTS, hostSeries } from './infrastructure';
+import { apiTrace } from '../../src/datasource/apitrace';
 import { JOBS } from '../../src/synthetic/jobs';
 import { ERRORS, PROJECT } from '../../src/synthetic/apps';
 import type { LogLine, Series, Span } from '../../src/datasource/types';
@@ -13,47 +15,6 @@ import type { Sess } from '../../src/model/sessions';
 const r = rng(20261206);
 const API_VERSION = API_RELEASES.find((x) => x.current)?.version ?? API_RELEASES[0]!.version;
 
-/** "/v2/helpers/23376/visits?day=today" → "/v2/helpers/{id}/visits" */
-export const routeOf = (path: string) => path.split('?')[0]!.replace(/\/\d+(?=\/|$)/g, '/{id}');
-
-const DB = [
-  ['SELECT', 'visits'],
-  ['SELECT', 'helpers'],
-  ['SELECT', 'monthly_visits'],
-  ['UPDATE', 'visits'],
-  ['INSERT', 'signatures'],
-  ['SELECT', 'client_budgets'],
-] as const;
-
-/** A trace of tendlo-api: the HTTP span, auth, Redis, a few queries, maybe the PDF renderer. */
-function apiTrace(trace: string, at: number, method: string, route: string, status: number, ms: number): Span[] {
-  const t = rng(Number.parseInt(trace.slice(0, 8), 16));
-  const span = () => t.hex(16);
-  const root: Span = {
-    traceID: trace,
-    spanID: span(),
-    name: `${method} ${route}`,
-    service: 'tendlo-api',
-    start: at,
-    duration: ms,
-    attributes: { 'http.request.method': method, 'http.route': route, 'http.response.status_code': status },
-    ...(status >= 500 ? { error: true } : {}),
-  };
-  const spans: Span[] = [root];
-  const child = (name: string, service: string, start: number, duration: number, attributes: Record<string, string | number> = {}) =>
-    spans.push({ traceID: trace, spanID: span(), parentSpanID: root.spanID, name, service, start: Math.round(at + start), duration: Math.max(0.2, Math.round(duration * 10) / 10), ...(Object.keys(attributes).length ? { attributes } : {}) });
-  child('middleware auth', 'tendlo-api', 1, ms * 0.05);
-  child('GET session:*', 'redis', 2, ms * 0.02 + 0.3, {});
-  let x = ms * 0.08;
-  for (let i = 0, n = t.int(2, 5); i < n && x < ms * 0.9; i++) {
-    const [op, table] = t.pick(DB);
-    const d = ms * (0.04 + t.next() * 0.16);
-    child(`${op} ${table}`, 'postgres', x, d, { 'db.collection.name': table, 'db.query.summary': `${op} ${table}` });
-    x += d + 1;
-  }
-  if (route.includes('contract') || route.includes('payroll')) child('POST /render', 'pdf-renderer', x, Math.max(1, ms - x - 2));
-  return spans;
-}
 
 const logfmt = (o: Record<string, string | number | undefined>) =>
   Object.entries(o)
@@ -61,28 +22,41 @@ const logfmt = (o: Record<string, string | number | undefined>) =>
     .map(([k, v]) => (typeof v === 'number' || /^[\w.:/{}-]+$/.test(v!) ? `${k}=${v}` : `${k}="${v}"`))
     .join(' ');
 
-export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>) {
+/** A request row of an Endpoints route page (fixtures/endpoints/*.json). */
+export interface RouteRow {
+  at: number;
+  method: string;
+  route: string;
+  path: string;
+  status: number;
+  ms: number;
+  trace: string;
+}
+
+export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>, routeRows: RouteRow[]) {
   const lines: LogLine[] = [];
   const traces: Record<string, Span[]> = {};
-  const api = (at: number, method: string, path: string, status: number, ms: number, trace: string, extra: Record<string, string | number> = {}) => {
-    const route = routeOf(path);
+  const api = (at: number, method: string, path: string, status: number, ms: number, trace: string, extra: Record<string, string | number> = {}, keepTrace = true, route = foldPath(path)) => {
     const level = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
     lines.push({ t: at, labels: { service_name: 'tendlo-api', service_version: API_VERSION, level, host_name: 'app-1', source: 'otel' }, line: logfmt({ level, method, route, path, status, duration_ms: ms, trace_id: trace, ...extra }) });
-    traces[trace] = apiTrace(trace, at, method, route, status, ms);
+    if (keepTrace) traces[trace] = apiTrace(trace, at, method, route, status, ms);
   };
 
   // The sessions' requests.
   for (const s of sessions) for (const q of s.reqs) api(q.at, q.method, q.path, q.status, q.ms, q.trace, { session_id: s.id });
 
-  // Background traffic over the day, by each route's share of requests.
-  const weights = ENDPOINTS.filter((e) => e.route !== '/').map((e) => ({ e, w: e.rpm }));
-  const total = weights.reduce((n, x) => n + x.w, 0);
-  for (let at = NOW - DAY; at < NOW - HOUR; at += r.int(60, 240) * 1000) {
-    let pick = r.next() * total;
-    const { e } = weights.find((x) => (pick -= x.w) <= 0) ?? weights[0]!;
-    const status = r.chance(e.r4) ? r.pick([400, 401, 404, 409, 422]) : r.chance(e.s5 ? 0.02 : 0.0005) ? 500 : e.method === 'POST' ? 201 : 200;
-    const ms = Math.round(e.p50 * (0.5 + r.next()) + (r.chance(0.05) ? e.p95 : 0));
-    api(at, e.method, e.route.replace(/\{\w+\}/g, () => String(r.int(3000, 99999))), status, ms, r.hex(32));
+  // Background traffic: every request the Endpoints route pages list that no session made. Only the
+  // log line is written; the datasource builds the trace from it when Explore asks (apitrace.ts).
+  for (const q of routeRows) api(q.at, q.method, q.path, q.status, q.ms, q.trace, {}, false, q.route);
+
+  // The nginx edge's JSON access log (Infrastructure → Nginx edge): a sample of the API requests,
+  // the status vhost's 503s and the collector's 499s.
+  const edge = (at: number, host: string, method: string, uri: string, status: number, ms: number, upstream: string) =>
+    lines.push({ t: at, labels: { service_name: 'nginx', host_name: 'app-1', level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', source: 'otel' }, line: JSON.stringify({ host, method, uri, status, request_time: +(ms / 1000 + 0.003).toFixed(3), upstream_addr: upstream }) });
+  routeRows.forEach((q, i) => i % 6 === 0 && edge(q.at, 'api.tendlo.example', q.method, q.path, q.status, q.ms, `app-${1 + (i % 2)}:3000`));
+  for (let at = NOW - DAY; at < NOW; at += r.int(10, 30) * MIN) {
+    edge(at, 'status.tendlo.example', 'GET', '/', 503, 1, 'ops-1:3001');
+    edge(at + r.int(1, 300) * 1000, 'otel.tendlo.example', 'POST', '/v1/traces', 499, r.int(2000, 9000), 'app-1:4318');
   }
 
   // Every trace another page links to has its trace, named and timed as the link says.

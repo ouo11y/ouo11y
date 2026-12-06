@@ -4,7 +4,7 @@ import { hostByKey, hostSeries, HOSTS, type Host } from '../../synthetic/infrast
 import { exploreHref, href } from '../../router';
 import { Building, PageHeader, Panel } from '../../ui';
 import { C, LineChart, Seg, Stats, SubTabs, usePager } from '../../backend/ui';
-import { bytes, date, hhmm } from '../../backend/format';
+import { bytes, date } from '../../backend/format';
 import { INFRA_TABS } from './Infrastructure';
 
 export function Server({ host }: { host: string }) {
@@ -13,12 +13,12 @@ export function Server({ host }: { host: string }) {
   return <ServerPage h={h} />;
 }
 
-function Chart({ title, values, labels, fmt, q, max }: { title: string; values: number[]; labels: string[]; fmt: (v: number) => string; q: string; max?: number }) {
+function Chart({ title, values, times, fmt, unit, q, max }: { title: string; values: number[]; times: number[]; fmt: (v: number) => string; unit: string; q: string; max?: number }) {
   const last = values[values.length - 1]!;
   const top = Math.max(...values);
   return (
     <Panel title={title} sub={`last ${fmt(last)} · max ${fmt(top)}`} end={<a href={href(exploreHref('mimir', q))}>Explore</a>}>
-      <LineChart labels={labels} series={[{ name: title, color: C.green, values }]} fmt={fmt} height={120} max={max} />
+      <LineChart times={times} series={[{ name: title, color: C.green, values }]} unit={unit} height={110} max={max} />
     </Panel>
   );
 }
@@ -28,12 +28,11 @@ function ServerPage({ h }: { h: Host }) {
   const [sort, setSort] = useState<'mem' | 'peak' | 'cpu'>('mem');
   const procs = [...h.procs].sort((a, b) => (sort === 'cpu' ? b.cpu - a.cpu : sort === 'peak' ? b.peak - a.peak : b.mem - a.mem));
   const pager = usePager(procs, 10);
-  const labels = s.t.map(hhmm);
   const sel = `host_name="${h.key}"`;
   const avg = s.cpu.reduce((a, b) => a + b, 0) / s.cpu.length;
   const used = (h.diskPct / 100) * h.disk;
   return (
-    <div className="page">
+    <div className="page bk dash">
       <PageHeader title={h.key} sub={h.question} />
       <SubTabs tabs={INFRA_TABS} active={`infrastructure/servers/${h.key}`} />
       <div className="bk-stack">
@@ -59,16 +58,14 @@ function ServerPage({ h }: { h: Host }) {
           />
         </Panel>
 
-        <div className="bk-grid3" style={{ marginBottom: 0 }}>
-          <Chart title="CPU %" values={s.cpu} labels={labels} fmt={(v) => `${v.toFixed(v < 10 ? 1 : 0)}%`} q={`avg(1 - rate(system_cpu_time_seconds_total{${sel}, state="idle"}[5m]))`} />
-          <Chart title="Memory used %" values={s.mem} labels={labels} fmt={(v) => `${v.toFixed(0)}%`} q={`system_memory_utilization{${sel}, state="used"}`} max={100} />
-          <Chart title="Disk write" values={s.write} labels={labels} fmt={(v) => `${bytes(v)}/s`} q={`rate(system_disk_io_bytes_total{${sel}, direction="write"}[5m])`} />
+        <div className="bk-grid5">
+          <Chart title="CPU %" values={s.cpu} times={s.t} unit="percent" fmt={(v) => `${v.toFixed(v < 10 ? 1 : 0)}%`} q={`avg(1 - rate(system_cpu_time_seconds_total{${sel}, state="idle"}[5m]))`} />
+          <Chart title="Memory used %" values={s.mem} times={s.t} unit="percent" fmt={(v) => `${v.toFixed(0)}%`} q={`system_memory_utilization{${sel}, state="used"}`} max={100} />
+          <Chart title="Disk write" values={s.write} times={s.t} unit="Bps" fmt={(v) => `${bytes(v)}/s`} q={`rate(system_disk_io_bytes_total{${sel}, direction="write"}[5m])`} />
+          <Chart title="Disk used /" values={s.disk} times={s.t} unit="bytes" fmt={(v) => bytes(v)} q={`system_filesystem_usage{${sel}, mountpoint="/", state="used"}`} />
+          <Chart title="Swap used" values={s.swap} times={s.t} unit="bytes" fmt={(v) => bytes(v)} q={`system_paging_usage{${sel}, state="used"}`} />
         </div>
-        <div className="bk-grid3" style={{ marginBottom: 0 }}>
-          <Chart title="Disk used /" values={s.disk} labels={labels} fmt={(v) => bytes(v)} q={`system_filesystem_usage{${sel}, mountpoint="/", state="used"}`} />
-          <Chart title="Swap used" values={s.swap} labels={labels} fmt={(v) => bytes(v)} q={`system_paging_usage{${sel}, state="used"}`} />
-        </div>
-        <p className="foot" style={{ marginTop: -4 }}>One point per 15 min; CPU and disk write are averaged over the step. Explore opens the same series.</p>
+        <p className="foot" style={{ marginTop: -4, marginBottom: 16 }}>One point per 15 min; CPU and disk write are averaged over the step. Explore opens the same series.</p>
 
         <Panel title="Processes" sub={`the ${h.procs.length} largest executables by memory at the range's end`}>
           <div className="fbar">
