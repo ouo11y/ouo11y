@@ -1,5 +1,5 @@
-import { day } from '../../synthetic/core';
-import { OWNERS, PLANNED, RECORD_FROM, RULE, SLOS, STATUS, TRIGGERS, backtest, statusOf, type Status } from '../../synthetic/availability';
+import { day } from '../../model/core';
+import { OWNERS, PLANNED, RECORD_FROM, RULE, SLOS, STATUS, TRIGGERS, backtest, statusOf, type Status } from '../../model/availability';
 import { A } from '../../router';
 import { PageHeader, Panel } from '../../ui';
 import { TimeChart } from '../kit-apps';
@@ -36,11 +36,11 @@ function Backtest() {
     <Panel title={`What this page would have said: the platform since ${day(RECORD_FROM)} (backtest)`} sub="28-day budget at 99.9 % per day, from zero-write minutes" end={<A to={`${BASE}/incidents`}>Incidents & RTO</A>}>
       <TimeChart
         series={[{ name: 'platform budget left', points: backtest }]}
-        fmt={(v) => `${Math.round(v * 100)} %`}
+        unit="percentunit"
         max={1}
-        lines={[{ v: 0.5, text: 'ship ≥ 50 %' }, { v: 0.25, text: 'care ≥ 25 %' }, { v: 0, text: 'freeze < 0' }]}
+        lines={[0.5, 0.25, 0]}
       />
-      <table className="t" style={{ width: 'auto', minWidth: 320 }}>
+      <table className="t">
         <thead>
           <tr>
             <th>Status</th>
@@ -71,7 +71,7 @@ function Backtest() {
 
 export function Policy() {
   return (
-    <div className="page">
+    <div className="page ka">
       <PageHeader
         time={false}
         right={<span className="tp">◷ 28-day budgets · backtest since {day(RECORD_FROM)}</span>}
@@ -83,7 +83,7 @@ export function Policy() {
         <Cards />
       </Panel>
       <Backtest />
-      <Panel title="The rule" end="per SLO, 28-day rolling budget, read every Monday">
+      <Panel title="The rule" sub="per SLO, 28-day rolling budget, read every Monday">
         <table className="t">
           <tbody>
             {RULE.map((r) => (
@@ -117,7 +117,7 @@ export function Policy() {
         </table>
         <p className="muted small">The burn rates these triggers read are on each SLO’s page (1 h, 6 h, 3 d).</p>
       </Panel>
-      <Panel title="Who owns what" end="roles, not people">
+      <Panel title="Who owns what" sub="roles, not people">
         <table className="t">
           <thead>
             <tr>

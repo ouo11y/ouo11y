@@ -1,5 +1,5 @@
 import type { RouteDef } from '../../router';
-import { errorById } from '../../synthetic/apps';
+import { errorById } from '../../model/apps';
 import { AppError } from './AppError';
 import { HelperApp } from './HelperApp';
 import { HelperRelease } from './Release';

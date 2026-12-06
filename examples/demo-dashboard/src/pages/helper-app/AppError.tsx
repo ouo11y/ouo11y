@@ -1,5 +1,5 @@
-import { HOUR, dayHm, n0 } from '../../synthetic/core';
-import { APP_NAME, PROJECT, RELEASES, errorById, type AppId, type ErrorGroup } from '../../synthetic/apps';
+import { HOUR, dayHm, n0 } from '../../model/core';
+import { APP_NAME, PROJECT, RELEASES, errorById, type AppId, type ErrorGroup } from '../../model/apps';
 import { A, exploreHref } from '../../router';
 import { Building, PageHeader, Panel } from '../../ui';
 import { StatTiles, TimeChart, steps, type TileProps } from '../kit-apps';
@@ -25,22 +25,20 @@ export function AppError({ app, id }: { app: AppId; id: string }) {
   if (!g) return <Building title={`${APP_NAME[app]} error ${id}`} what="No error group has this id in the last 24 hours. The groups are listed on the app's page." />;
   const series = steps(24 * HOUR, HOUR, (_t, i) => g.trend[Math.min(23, i)] ?? 0).slice(1);
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title={title(g)} sub={`An error group of ${APP_NAME[app]} (${PROJECT[app]}): its error events, grouped by type and message.`} />
       <div className="verline">
         <A to={sentryIssues(app, `${g.type} ${g.message}`.slice(0, 60))}>Search it in Sentry ↗</A>
         <span>·</span>
-        <A to={exploreHref('loki', `{service_name="${PROJECT[app]}"} |= "${g.type}"`)}>Its log lines ↗</A>
+        <A to={exploreHref('loki', `{service_name="${PROJECT[app]}"} |= "${g.type}"`, {}, { from: 'now-24h', to: 'now' })}>Its log lines ↗</A>
       </div>
       <StatTiles tiles={tiles(g)} />
-      <div className="two">
-        <Panel title="Events over time" sub="last 24 hours · this group's events per hour">
-          <TimeChart bars series={[{ name: 'events', color: g.fatal ? 'var(--red)' : 'var(--orange)', points: series }]} min={0} height={140} />
-        </Panel>
-        <Panel title="Sessions with this error" sub="newest first · a row opens the session · rows c2, people c3">
-          {g.sessions.length ? <SessionRows ids={g.sessions} showRelease={app === 'helper-app'} events={(sid) => 1 + (sid.charCodeAt(1) % 2)} /> : <p className="muted small">No session carried an id.</p>}
-        </Panel>
-      </div>
+      <Panel title="Events over time" sub="last 24 hours · this group's events per hour">
+        <TimeChart bars series={[{ name: 'events', color: g.fatal ? 'red' : 'orange', points: series }]} min={0} height={140} />
+      </Panel>
+      <Panel title="Sessions with this error" sub="newest first · a row opens the session · rows c2, people c3">
+        {g.sessions.length ? <SessionRows ids={g.sessions} showRelease={app === 'helper-app'} events={(sid) => 1 + (sid.charCodeAt(1) % 2)} /> : <p className="muted small">No session carried an id.</p>}
+      </Panel>
       <Panel title="Where it happens" sub="the newest event's stack, and where the group's events came from">
         <table className="t kv">
           <tbody>

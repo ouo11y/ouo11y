@@ -1,6 +1,6 @@
-import { DAY, HOUR, NOW, day, n0 } from '../../synthetic/core';
+import { DAY, HOUR, NOW, day, n0 } from '../../model/core';
 import { platforms } from '../../model/overview';
-import { ADMIN_ROUTES, ADMIN_SESSIONS, BUILDS, errorsOf } from '../../synthetic/apps';
+import { ADMIN_ROUTES, ADMIN_SESSIONS, BUILDS, errorsOf } from '../../model/apps';
 import { A, exploreHref, go } from '../../router';
 import { PageHeader, Panel } from '../../ui';
 import { CategoryChart, StatTiles, Spark } from '../kit-apps';
@@ -56,7 +56,7 @@ export function AdminWeb() {
   const today = (new Date(NOW).getDay() + 6) % 7;
   const perDay = days.map((label, i) => ({ label, v: i === today ? platforms.admin.staffSessions : i < today ? [9, 11, 8, 12, 10, 3][i] ?? 0 : 0 }));
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title="Admin web" sub="How healthy is the office's admin app, route by route? From the browser SDK's errors, navigation and web vitals, joined to the backend's admin routes." />
       <div className="verline">
         <span className="ver">Version main.{cur.hash}.js</span>
@@ -78,7 +78,7 @@ export function AdminWeb() {
         <ErrorsTable groups={errorsOf('admin-web')} filters />
       </Panel>
       <Panel title="Staff sessions" sub="this week" end={<A to="sessions">All staff sessions</A>}>
-        <CategoryChart bars={perDay} color="var(--blue)" height={110} />
+        <CategoryChart bars={perDay} color="blue" height={110} />
         <p className="muted small" style={{ marginBottom: 6 }}>Sessions in the last 24 hours, newest first: a row opens the session with its replay.</p>
         <SessionRows ids={ADMIN_SESSIONS.filter((s) => s.start > NOW - DAY - HOUR).map((s) => s.id)} showRelease={false} />
       </Panel>

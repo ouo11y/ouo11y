@@ -1,9 +1,15 @@
-import { n0 } from '../../synthetic/core';
-import type { Bulk, Job, Result, RunResult } from '../../synthetic/jobs';
+import { DAY, HOUR, NOW, n0 } from '../../model/core';
+import type { Bulk, Job, Result, Run, RunResult } from '../../model/jobs';
+import { exploreHref } from '../../router';
 import { Badge } from '../../ui';
 
 export const runHref = (queue: string, job?: string) => `jobs/run?${new URLSearchParams({ queue, ...(job ? { job } : {}) }).toString()}`;
 export const queueLogs = (queue: string) => `{service_name="tendlo-api"} | json | queue="${queue}"`;
+/** The queue's logs in Explore, from an hour before its newest run (a monthly job ran days ago). */
+export const queueLogsHref = (j: Job) => exploreHref('loki', queueLogs(j.queue), {}, { from: String(Math.round(Math.min(NOW - DAY, j.lastRun - HOUR))), to: 'now' });
+/** One run's logs: its trace id, an hour either side (the demo's clock moves on while a page stays open). */
+export const runLogsHref = (run: Run) =>
+  exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${run.trace}"`, {}, { from: String(Math.round(run.started - HOUR)), to: String(Math.round(run.started + run.ms + HOUR)) });
 
 /** "14.0 s", "6 min 12 s", "1 h 22 min". */
 export function span(ms: number): string {

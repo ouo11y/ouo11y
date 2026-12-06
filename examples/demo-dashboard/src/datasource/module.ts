@@ -79,6 +79,27 @@ function logQuery(expr: string): Cond[] {
   return conds;
 }
 
+// Sentry's issue search, as far as the app's links use it: key:value and key:"value" match the
+// event's tags (project, release, level, user.id, replay_id; a project name also matches with a
+// suffix, "tendlo-helper-app" for tendlo-helper), is:… and has:… are ignored, and every other
+// word or "quoted phrase" must be in the event's title.
+function sentryQuery(expr: string): Cond[] {
+  const conds: Cond[] = [];
+  for (const m of expr.matchAll(/([\w.]+):("[^"]*"|\S+)|"([^"]*)"|(\S+)/g)) {
+    const [, k, raw, phrase, word] = m as unknown as [string, string | undefined, string | undefined, string | undefined, string | undefined];
+    const text = phrase ?? word;
+    if (text !== undefined) conds.push((l) => l.line.includes(text));
+    else if (k !== 'is' && k !== 'has') {
+      const v = raw!.replace(/^"|"$/g, '');
+      conds.push((l) => {
+        const x = l.labels[k!] ?? field(l, k!) ?? '';
+        return x === v || (k === 'project' && x !== '' && v.startsWith(`${x}-`));
+      });
+    }
+  }
+  return conds;
+}
+
 // A field of a logfmt line (key=value or key="value"), else a label.
 function field(l: LogLine, k: string): string | undefined {
   const m = l.line.match(new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=("([^"]*)"|\\S+)`));
@@ -198,7 +219,7 @@ export class TendloDatasource extends DataSourceApi<TendloQuery> {
         data.push(...metricFrames(await metrics, expr, q.refId));
       } else {
         logs ??= load<Logs>('logs.json');
-        const conds = logQuery(expr);
+        const conds = kind === 'events' && !expr.startsWith('{') ? sentryQuery(expr) : logQuery(expr);
         const src = kind === 'events' ? 'sentry' : 'otel';
         const lines = (await logs).lines.filter((l) => (l.labels.source ?? 'otel') === src && l.t >= from && l.t <= to && conds.every((c) => c(l)));
         data.push(logsFrame(lines.slice(0, 1000), q.refId));

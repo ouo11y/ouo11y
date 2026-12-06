@@ -1,4 +1,5 @@
 .tendlo {
+.ka {
 /* Shared by the Availability, Jobs, Helper app and Admin web pages (src/pages/kit-apps.tsx). */
 
 .small { font-size: 10px; }
@@ -24,11 +25,10 @@ p.muted { margin: 6px 0 0; line-height: 1.45; }
 .kpi .v { font-size: 17px; color: var(--text-strong); margin: 3px 0; }
 .kpi .d { font-size: 9.5px; color: var(--text-muted); line-height: 1.45; }
 
-.subtabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--border-weak); margin: 2px 0 10px; }
-.subtabs a { padding: 6px 10px 5px; font-size: 11.5px; color: var(--text-muted); border-bottom: 2px solid transparent; text-decoration: none; }
-.subtabs a:hover { color: var(--text); }
-.subtabs a.on { color: var(--text-strong); border-bottom-color: var(--accent); }
-.subtabs .aside { margin-left: auto; padding-bottom: 6px; font-size: 10px; color: var(--text-muted); }
+.ka-tabs { display: flex; align-items: flex-end; margin: 0 0 16px; }
+.ka-tabs > div:first-child { flex: 1; }
+.ka-tabs a:hover { text-decoration: none; }
+.ka-tabs .aside { margin-left: auto; padding: 0 0 8px 16px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 
 .chart { margin-top: 4px; }
 .chart .ax { font-size: 8.5px; fill: var(--text-muted); }
@@ -61,5 +61,77 @@ pre.stack { font-family: var(--mono); font-size: 10px; background: var(--bg-canv
 .verline .ver { background: var(--bg-secondary); color: var(--text-strong); padding: 1px 6px; border-radius: 8px; font-family: var(--mono); font-size: 10px; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
 p .sub { margin-left: 6px; color: var(--text-muted); }
+}
+
+/* Grafana's own sizes for these pages (laid out like the reference app): 14 px text, panels with 16 px
+   padding and 6 px corners, 16 px between panels. Scoped to .ka so the other pages keep theirs. */
+.ka { font-size: 14px; line-height: 1.5714; }
+.ka .small, .ka p.muted { font-size: 12px; }
+.ka p.muted { margin: 8px 0 0; line-height: 1.5714; }
+.ka .mono { font-size: 13px; }
+.ka .ext { font-size: 14px; }
+.ka .panel { background: #181b1f; border: 1px solid var(--border-weak); border-radius: 6px; padding: 16px; }
+.ka .panel + .panel, .ka .panel + .two, .ka .two + .panel, .ka .two + .two, .ka .st-tiles + .panel, .ka .st-tiles + .two, .ka .kpis + .panel, .ka .ka-tabs + .panel, .ka .since + .st-tiles { margin-top: 16px; }
+.ka .two { gap: 16px; }
+.ka .panel-h { margin-bottom: 8px; align-items: baseline; }
+.ka .panel-h h3 { font-size: 16px; font-weight: 400; color: var(--text); }
+.ka .panel-h .sub, .ka .panel-h .end { font-size: 12px; }
+.ka .panel-h .end a { font-size: 14px; }
+
+.ka .kpis { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.ka .kpi { padding: 12px; border-radius: 6px; background: none; }
+.ka .kpi .l { font-size: 12px; color: var(--text-muted); }
+.ka .kpi .v { font-size: 22px; font-weight: 500; color: var(--text); margin: 0; line-height: 1.5714; }
+.ka .kpi .d { font-size: 12px; line-height: 1.5714; }
+
+.ka .st-tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 0; }
+.ka .st-tile { background: #181b1f; border: 1px solid var(--border-weak); border-top: 3px solid var(--border-medium); border-radius: 6px; padding: 10px 12px; min-height: 0; }
+.ka .st-tile.good { border-top-color: #73bf69; }
+.ka .st-tile.warn { border-top-color: #ff9900; }
+.ka .st-tile.bad { border-top-color: #f2495c; }
+.ka .st-tile.info { border-top-color: #5794f2; }
+.ka .st-tile .l { font-size: 12px; letter-spacing: 0.04em; color: var(--text-muted); }
+.ka .st-tile .v { font-size: 28px; font-weight: 500; color: var(--text); margin: 0; line-height: 1.3; }
+.ka .st-tile .d { font-size: 12px; line-height: 1.5714; }
+
+.ka table.t { font-size: 14px; }
+.ka table.t th { font-size: 14px; font-weight: 500; text-transform: none; color: var(--text-muted); padding: 4px 8px 4px 0; border-bottom: 0; }
+.ka table.t td { padding: 4px 8px 4px 0; border-bottom: 0; height: auto; }
+.ka table.t .sub { font-size: 12px; line-height: 1.5714; }
+.ka table.t tr.freeze td { background: rgba(242, 73, 92, 0.12); }
+.ka table.t td.vtop, .ka table.t tr.vtop td { padding-top: 4px; padding-bottom: 4px; }
+/* Tables of the app pages (Helper app, Admin web): Grafana's interactive table look. */
+.ka.apps table.t th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 12px; border-bottom: 1px solid var(--border-weak); }
+.ka.apps table.t td { padding: 8px 12px; border-bottom: 1px solid var(--border-weak); }
+/* Job tables: striped rows. */
+.ka.jobs table.t th { color: var(--text); padding: 4px 8px; }
+.ka.jobs table.t td { padding: 4px 8px; }
+.ka.jobs table.t tbody tr:nth-child(odd) td { background: #1c1f23; }
+
+.ka .badge { font-size: 12px; line-height: 18px; padding: 1px 4px; border-radius: 4px; }
+.ka .badge.green { background: rgba(115, 191, 105, 0.15); color: #a5d69f; border-color: rgba(115, 191, 105, 0.25); }
+.ka .badge.red { background: rgba(242, 73, 92, 0.15); color: #ff8d99; border-color: rgba(242, 73, 92, 0.25); }
+.ka .badge.orange { background: rgba(255, 152, 48, 0.15); color: #ffb36e; border-color: rgba(255, 152, 48, 0.25); }
+.ka .badge.blue { background: rgba(87, 148, 242, 0.15); color: #8ab8ff; border-color: rgba(87, 148, 242, 0.25); }
+.ka .badge.grey { background: rgba(204, 204, 220, 0.08); color: var(--text-muted); border-color: var(--border-weak); }
+.ka .appchip { font-size: 12px; padding: 1px 4px; border-radius: 4px; background: rgba(204, 204, 220, 0.08); }
+.ka .bbar { width: 48px; height: 6px; border-radius: 3px; background: rgba(204, 204, 220, 0.12); margin-right: 8px; }
+.ka .decision { font-size: 16px; color: var(--text); }
+.ka .pager { font-size: 12px; }
+.ka .since, .ka .verline { font-size: 12px; margin: 0 0 16px; }
+.ka .logs, .ka pre.stack { font-size: 12px; border-radius: 6px; padding: 8px 12px; }
+.ka .runhead h2 { font-size: 18px; font-weight: 400; }
+.ka .cards .card { border-radius: 6px; padding: 12px; background: none; }
+.ka .cards .card .ct { font-size: 14px; }
+.ka .cards .card .cd { font-size: 12px; }
+.ka .filter { margin-bottom: 8px; }
+.ka .chart { margin-top: 0; }
+.ka .eyebrow { font-size: 12px; }
+.ka .kv td:first-child { width: 160px; }
+.ka .panel a, .ka p a { text-decoration: underline; text-underline-offset: 2px; }
+.ka .panel a.ext { text-decoration: none; }
+.ka .ka-tabs a { color: var(--text-muted); }
+.ka .ka-tabs a[class*='activeTabStyle'], .ka .ka-tabs a:hover { color: var(--text); }
+.ka:not(.apps) table.t td.num, .ka:not(.apps) table.t th.num { text-align: left; }
 
 }

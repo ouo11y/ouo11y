@@ -1,12 +1,10 @@
-import { day, n0, NOW } from '../../synthetic/core';
-import { STATUS, backtest, outages28, sloById, type SloRow } from '../../synthetic/availability';
+import { day, n0, NOW } from '../../model/core';
+import { STATUS, backtest, outages28, sloById, type SloRow } from '../../model/availability';
 import { A, exploreHref } from '../../router';
 import { Building, PageHeader, Panel, usePager } from '../../ui';
 import { CategoryChart, Kpi, Kpis, TimeChart } from '../kit-apps';
 import { SLO_WINDOW } from './Slos';
 import { BASE, ConsumerLink, IncidentTable, StatusChip, SubNav, budget, burn, endpointHref, units, when } from './parts';
-
-const pctFmt = (v: number) => `${Math.round(v * 100)} %`;
 
 function Head({ d }: { d: SloRow }) {
   return (
@@ -35,7 +33,7 @@ function Routes({ d }: { d: SloRow }) {
   const latency = d.sli.includes('under');
   const { shown, pager } = usePager(d.routes, 20);
   return (
-    <Panel title="Endpoints eating the budget" end={`28 days · ${latency ? 'requests over 1 s' : '5xx'} per route · ${d.routes.length} route${d.routes.length === 1 ? '' : 's'}`}>
+    <Panel title="Endpoints eating the budget" sub={`28 days · ${latency ? 'requests over 1 s' : '5xx'} per route · ${d.routes.length} route${d.routes.length === 1 ? '' : 's'}`}>
       <table className="t">
         <thead>
           <tr>
@@ -73,7 +71,7 @@ export function Slo({ id }: { id: string }) {
   const platform = id === 'admin-api';
   const unit = { minutes: 'bad minutes', requests: 'bad requests', jobs: 'failed runs', sessions: 'crashed sessions' }[d.kind];
   return (
-    <div className="page">
+    <div className="page ka">
       <PageHeader
         time={false}
         right={SLO_WINDOW}
@@ -82,39 +80,39 @@ export function Slo({ id }: { id: string }) {
       />
       <SubNav at="slos" />
       <Head d={d} />
-      <Panel title={`Error budget left, 28-day window (${d.target} %)`} end="one point per day, the last at the last full hour">
+      <Panel title={`Error budget left, 28-day window (${d.target} %)`} sub="one point per day, the last at the last full hour">
         <TimeChart
           series={[{ name: 'budget left', points: d.burnDown.map((p) => ({ t: p.t, v: p.v })) }]}
-          fmt={pctFmt}
+          unit="percentunit"
           min={Math.min(0, ...d.burnDown.map((p) => p.v)) - 0.05}
           max={1}
-          lines={[{ v: 0.5, text: '50 %' }, { v: 0.25, text: '25 %' }, { v: 0, text: '0 %' }]}
+          lines={[0.5, 0.25, 0]}
         />
       </Panel>
-      <Panel title={`${unit[0]!.toUpperCase()}${unit.slice(1)} per day (the SLI)`} end="Berlin days, last 28">
+      <Panel title={`${unit[0]!.toUpperCase()}${unit.slice(1)} per day (the SLI)`} sub="Berlin days, last 28">
         {d.perDay.every((x) => x.bad === 0) ? (
           <p className="muted small">None in the window: no {unit} on any of the 28 days.</p>
         ) : (
           <CategoryChart bars={d.perDay.map((x) => ({ label: day(x.t), v: x.bad }))} />
         )}
       </Panel>
-      <Panel title="Burn rate per hour, last 7 days (log scale)" end="error ratio of the hour ÷ (1 − target)">
+      <Panel title="Burn rate per hour, last 7 days (log scale)" sub="error ratio of the hour ÷ (1 − target)">
         {d.burnHours.some((p) => p.v !== null) ? (
           <TimeChart
             log
             series={[{ name: 'burn rate', points: d.burnHours }]}
             min={0.01}
             max={20}
-            fmt={(v) => `${v}×`}
-            lines={[{ v: 14.4, text: '14.4× page (1 h)' }, { v: 6, text: '6× page (6 h)' }, { v: 1, text: '1× ticket (3 d)' }]}
+            unit="suffix:×"
+            lines={[14.4, 6, 1]}
           />
         ) : (
           <p className="muted small">No bad unit in the last 7 days: the burn rate is 0.</p>
         )}
       </Panel>
       {platform && (
-        <Panel title="Error budget left since the record began (zero-write minutes)" end="one point per day: the 28 days before it, holidays not counted">
-          <TimeChart series={[{ name: 'budget left (zero writes)', points: backtest }]} fmt={pctFmt} max={1} lines={[{ v: 0.5, text: '50 %' }, { v: 0.25, text: '25 %' }, { v: 0, text: '0 %' }]} />
+        <Panel title="Error budget left since the record began (zero-write minutes)" sub="one point per day: the 28 days before it, holidays not counted">
+          <TimeChart series={[{ name: 'budget left (zero writes)', points: backtest }]} unit="percentunit" max={1} lines={[0.5, 0.25, 0]} />
           <p className="muted small">
             Lowest: {budget(Math.min(...backtest.map((p) => p.v)))}. {backtest.filter((p) => p.v < 0).length} days below 0 (feature freeze by the policy). Zero writes see
             whole 5-minute buckets and miss partial outages; the probe chart above is the minute-level SLI.

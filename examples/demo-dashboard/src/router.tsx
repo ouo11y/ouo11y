@@ -32,10 +32,14 @@ export function go(to: string) {
 // The data source a link names, as the datasource's query type (src/datasource/module.ts).
 const KIND = { loki: 'logs', tempo: 'traces', mimir: 'metrics', sentry: 'events' } as const;
 
-/** Opens a query in Grafana's Explore, on the Tendlo datasource, which answers it from the fixtures. */
-export function exploreHref(ds: keyof typeof KIND, query: string, extra: Record<string, string> = {}) {
+/**
+ * Opens a query in Grafana's Explore, on the Tendlo datasource, which answers it from the fixtures.
+ * `range` (Grafana's from/to: "now-6h" or epoch ms) defaults to the last hour, a day for metrics
+ * and Sentry, whose pages speak of the last 24 hours.
+ */
+export function exploreHref(ds: keyof typeof KIND, query: string, extra: Record<string, string> = {}, range?: { from: string; to: string }) {
   const queries = [{ refId: 'A', datasource: DATASOURCE, queryType: KIND[ds], expr: query, ...extra }];
-  const range = { from: ds === 'mimir' ? 'now-24h' : 'now-1h', to: 'now' };
+  range ??= { from: ds === 'mimir' || ds === 'sentry' ? 'now-24h' : 'now-1h', to: 'now' };
   const panes = { a: { datasource: DATASOURCE.uid, queries, range } };
   return `/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }

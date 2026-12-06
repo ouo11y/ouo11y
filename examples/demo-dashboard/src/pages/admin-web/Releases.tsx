@@ -1,5 +1,5 @@
-import { dayHm, n0 } from '../../synthetic/core';
-import { BUILDS, buildById, errorsOf } from '../../synthetic/apps';
+import { dayHm, n0 } from '../../model/core';
+import { BUILDS, buildById, errorsOf } from '../../model/apps';
 import { A } from '../../router';
 import { Badge, Building, PageHeader, Panel } from '../../ui';
 import { StatTiles } from '../kit-apps';
@@ -9,7 +9,7 @@ const STATUS = { current: { text: 'serving now', tone: 'green' }, previous: { te
 
 export function AdminReleases() {
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title="Releases" sub="Which Admin web build ran when, and with which errors? Builds as the bundle names them (main.<hash>.js), first and last seen in the browser SDK's events." />
       <Panel title="Builds" sub="last 30 days · newest last seen first · when events carried it, not the deploy time">
         <table className="t">
@@ -47,7 +47,7 @@ export function AdminRelease({ build }: { build: string }) {
   const b = buildById(build);
   if (!b) return <Building title={`Build ${build}`} what="No Admin web build has this hash in the last 30 days. The builds are listed on Releases." />;
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title={`main.${b.hash}.js`} sub="One Admin web build: when its events arrived and which errors it had." />
       <StatTiles
         tiles={[

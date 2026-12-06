@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { day, n0, NOW, pct } from '../../synthetic/core';
-import { PLATFORM, QUARTER, SLOS, STATUS, lastIncident, quarterMinutes, inQuarter, type SloRow, type Status } from '../../synthetic/availability';
+import { day, n0, NOW, pct } from '../../model/core';
+import { PLATFORM, QUARTER, SLOS, STATUS, lastIncident, quarterMinutes, inQuarter, type SloRow, type Status } from '../../model/availability';
 import { A } from '../../router';
 import { PageHeader, Panel, usePager } from '../../ui';
 import { Kpi, Kpis, Radio } from '../kit-apps';
@@ -119,12 +119,12 @@ function Table() {
 
 export function Slos() {
   return (
-    <div className="page">
+    <div className="page ka">
       <PageHeader time={false} right={SLO_WINDOW} title="Availability" sub="Can helpers and staff use Tendlo, and do we ship features this week? One SLO per user journey, 28-day rolling window." />
       <SubNav at="slos" />
       <Platform />
       <Decision />
-      <Panel title="SLOs by user journey" end={`28-day window to ${when(NOW)} (last full hour) · budget left = 1 − error ratio ÷ (1 − target)`}>
+      <Panel title="SLOs by user journey" sub={`28-day window to ${when(NOW)} (last full hour) · budget left = 1 − error ratio ÷ (1 − target)`}>
         <Table />
         <p className="muted small">
           * server-side: a request that never reached the API is not counted; the platform SLO counts those minutes. Valid requests exclude 4xx. Latency SLIs count

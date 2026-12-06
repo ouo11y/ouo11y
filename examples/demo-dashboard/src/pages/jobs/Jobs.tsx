@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { dayHm, n0 } from '../../synthetic/core';
-import { JOBS, lastRunOf, resultOf, runsOf, type Job } from '../../synthetic/jobs';
+import { dayHm, n0 } from '../../model/core';
+import { JOBS, lastRunOf, resultOf, runsOf, type Job } from '../../model/jobs';
 import { A, exploreHref } from '../../router';
 import { Badge, PageHeader, Panel, usePager } from '../../ui';
 import { Ext, Radio } from '../kit-apps';
-import { BulkChip, ResultChip, processed, queueLogs, runHref, span } from './parts';
+import { BulkChip, ResultChip, processed, queueLogsHref, runHref, span } from './parts';
 
 type JobFilter = 'design' | 'failing' | 'noresult' | 'idle' | 'all';
 type QueueFilter = 'user' | 'backlog' | 'all';
@@ -49,7 +49,7 @@ function JobLine({ j }: { j: Job }) {
       <td className="num">{j.failed + j.retried > 0 ? <Badge tone="red">{n0(j.failed * 3 + j.retried)}</Badge> : 0}</td>
       <td>{span(j.p95)}</td>
       <td className="muted">{j.source === 'audit' ? 'job_audit' : 'metrics'}</td>
-      <td><Ext to={exploreHref('loki', queueLogs(j.queue))} label="G" title="The queue's logs" /></td>
+      <td><Ext to={queueLogsHref(j)} label="G" title="The queue's logs" /></td>
     </tr>
   );
 }
@@ -62,7 +62,7 @@ export function Jobs() {
   const jp = usePager(jobs, 20);
   const qp = usePager(queues, 20);
   return (
-    <div className="page">
+    <div className="page ka jobs">
       <PageHeader title="Jobs" sub="Is every cron and batch running, and did each run process everything it should have? Times are Berlin." />
       <Panel title="Jobs" sub="production · last 24 hours">
         <Radio

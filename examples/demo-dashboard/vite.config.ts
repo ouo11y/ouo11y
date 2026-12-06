@@ -47,15 +47,15 @@ function cssIntoJs(): Plugin {
   };
 }
 
-// Copies the fixtures, and stamps the build into the plugin's version: Grafana loads module.js
-// with ?_cache=<version>, so a browser would keep an older build of the same version.
-function copyFixtures(): Plugin {
+// Stamps the build into a plugin's version: Grafana loads module.js with ?_cache=<version>, so a
+// browser would keep an older build of the same version. The app also gets the fixtures.
+function stampBuild(dir: string, fixtures: boolean): Plugin {
   return {
-    name: 'copy-fixtures',
+    name: 'stamp-build',
     apply: 'build',
     closeBundle() {
-      cpSync(root('./fixtures'), root('./dist/fixtures'), { recursive: true });
-      const p = root('./dist/plugin.json');
+      if (fixtures) cpSync(root('./fixtures'), root('./dist/fixtures'), { recursive: true });
+      const p = root(`${dir}/plugin.json`);
       const json = JSON.parse(readFileSync(p, 'utf8'));
       json.info.version = `${json.info.version}+${Date.now().toString(36)}`;
       writeFileSync(p, JSON.stringify(json, null, 2) + '\n');
@@ -87,6 +87,6 @@ export default defineConfig(({ mode }) => {
         output: { format: 'amd', entryFileNames: 'module.js', inlineDynamicImports: true },
       },
     },
-    plugins: ds ? [] : [cssIntoJs(), copyFixtures()],
+    plugins: ds ? [stampBuild('./dist/datasource', false)] : [cssIntoJs(), stampBuild('./dist', true)],
   };
 });

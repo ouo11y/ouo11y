@@ -1,5 +1,5 @@
 import type { RouteDef } from '../../router';
-import { errorById } from '../../synthetic/apps';
+import { errorById } from '../../model/apps';
 import { AppError } from '../helper-app/AppError';
 import { title } from '../helper-app/parts';
 import { AdminRoute } from './AdminRoute';

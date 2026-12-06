@@ -1,5 +1,5 @@
-import { HOUR, n0 } from '../../synthetic/core';
-import { ADMIN_SESSIONS, adminRoute, routeOfSession } from '../../synthetic/apps';
+import { HOUR, n0 } from '../../model/core';
+import { ADMIN_SESSIONS, adminRoute, routeOfSession } from '../../model/apps';
 import { A } from '../../router';
 import { Building, PageHeader, Panel } from '../../ui';
 import { StatTiles, TimeChart, steps } from '../kit-apps';
@@ -38,7 +38,7 @@ export function AdminRoute({ path }: { path: string }) {
   const series = steps(24 * HOUR, HOUR, (_t, i) => r.trend[Math.min(23, i)] ?? 0).slice(1);
   const sessions = ADMIN_SESSIONS.filter((s) => routeOfSession(s) === r.path).map((s) => s.id);
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title={r.path} sub="Who uses this page of the admin app, how often, and how fast? From the Admin web's navigation spans (ids folded to :id) and web vitals." />
       <StatTiles
         tiles={[
@@ -49,7 +49,7 @@ export function AdminRoute({ path }: { path: string }) {
         ]}
       />
       <Panel title="Page views over time" sub="last 24 hours">
-        <TimeChart bars series={[{ name: 'page views', color: 'var(--blue)', points: series }]} min={0} height={120} />
+        <TimeChart bars series={[{ name: 'page views', color: 'blue', points: series }]} min={0} height={120} />
       </Panel>
       <div className="two">
         <Panel title="Came from" sub="the route the staff member was on before">

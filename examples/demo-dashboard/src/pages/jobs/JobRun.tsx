@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { HOUR, MIN, day, dayHm, hms, month, lastMonth, n0 } from '../../synthetic/core';
-import { detailOf, jobOf, lastRunOf, resultOf, runsOf, type Run, type RunResult } from '../../synthetic/jobs';
+import { HOUR, MIN, day, dayHm, hms, month, lastMonth, n0 } from '../../model/core';
+import { detailOf, jobOf, lastRunOf, resultOf, runsOf, type Run, type RunResult } from '../../model/jobs';
 import { SESSIONS } from '../../model/sessions';
 import { A, exploreHref } from '../../router';
 import { Building, PageHeader, Panel, useClearance, usePager } from '../../ui';
-import { Radio, StatTiles, type TileTone } from '../kit-apps';
-import { BulkChip, ResultChip, RunChip, processed, queueLogs, runHref, span } from './parts';
+import { Radio, KpiRow, type TileTone } from '../kit-apps';
+import { BulkChip, ResultChip, RunChip, processed, queueLogsHref, runHref, runLogsHref, span } from './parts';
 
 const CONFIRM_ALL = SESSIONS.find((s) => s.replay === 'admin-confirm-all')!;
 const traceHref = (t: string, name: string, ms: number) => exploreHref('tempo', t, { view: 'trace', name, ms: String(Math.round(ms)) });
@@ -68,7 +68,7 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
   const tone: TileTone = res === 'failed' ? 'bad' : res === 'ok' ? 'good' : res === 'none' ? 'quiet' : 'warn';
   const scope = j.bulk?.scope === 'last month' ? ` · ${month(lastMonth)}` : j.bulk?.scope === 'month' ? ` · ${month(run.started)}` : '';
   return (
-    <div className="page">
+    <div className="page ka jobs">
       <PageHeader title={j.queue} sub={j.summary ?? 'What happened in one run of this job, and did it process everything?'} />
       <div className="runhead">
         <span className="eyebrow">JOB RUN{j.flow ? ` · ${j.flow}` : ''}{j.design ? ` · design ${j.design}` : ' · not in the design'}</span>
@@ -78,7 +78,7 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
       </div>
 
       <Panel title="This job" sub="production · every run in the last 24 hours">
-        <StatTiles
+        <KpiRow
           tiles={[
             { title: 'Last run', value: hms(lastRunOf(j)).slice(0, 5), lines: [`${day(lastRunOf(j))} · ${j.schedule}`], tone: 'info' },
             { title: j.source === 'audit' ? 'Runs' : 'Attempts', value: n0(j.runs24), lines: [`${n0(Math.max(0, j.runs24 - j.failed - j.retried - j.noResult))} OK${j.retried ? `, ${j.retried} after a retry` : ''}${j.failed ? `, ${j.failed} failed` : ''}${j.noResult ? `, ${j.noResult} no result` : ''} · ${j.source === 'audit' ? 'job_audit' : 'metrics'}`], tone: 'quiet' },
@@ -96,7 +96,7 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
       ) : (
         <>
           <Panel title="Run" sub={`job ${run.id}`}>
-            <StatTiles
+            <KpiRow
               tiles={
                 j.bulk
                   ? [
@@ -116,27 +116,31 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
             />
           </Panel>
 
-          <div className="two">
-            <Panel title="Timeline" sub="Berlin · what job_audit, the bulk run and the trace recorded">
-              <table className="t">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>What happened</th>
-                    <th>Source</th>
+          <Panel title="Runs" sub={`the newest ${runs.length} jobs by job_audit, newest first`}>
+            <RunsTable queue={j.queue} runs={runs} cur={run.id} />
+          </Panel>
+
+          <Panel title="Timeline" sub="Berlin · what job_audit, the bulk run and the trace recorded">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>What happened</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.lines.map((t, i) => (
+                  <tr key={i}>
+                    <td className="mono">{hms(t.at)}{t.to ? ` – ${hms(t.to)}` : ''}</td>
+                    <td className={`wrap ${t.tone === 'bad' ? 'red' : t.tone === 'good' ? 'green' : ''}`}>{t.text}</td>
+                    <td className="muted">{t.source}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {d.lines.map((t, i) => (
-                    <tr key={i}>
-                      <td className="mono">{hms(t.at)}{t.to ? ` – ${hms(t.to)}` : ''}</td>
-                      <td className={`wrap ${t.tone === 'bad' ? 'red' : t.tone === 'good' ? 'green' : ''}`}>{t.text}</td>
-                      <td className="muted">{t.source}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+          <div className="two">
             <Panel title="Trace and logs">
               <table className="t kv">
                 <tbody>
@@ -146,11 +150,11 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
                   </tr>
                   <tr>
                     <td>Logs of this run</td>
-                    <td><A to={exploreHref('loki', `{service_name="tendlo-api"} | json | trace_id="${run.trace}"`)}>Explore ↗</A></td>
+                    <td><A to={runLogsHref(run)}>Explore ↗</A></td>
                   </tr>
                   <tr>
                     <td>All logs of the queue</td>
-                    <td><A to={exploreHref('loki', queueLogs(j.queue))}>Explore ↗</A></td>
+                    <td><A to={queueLogsHref(j)}>Explore ↗</A></td>
                   </tr>
                 </tbody>
               </table>
@@ -163,32 +167,31 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
               </div>
               {level < 3 && <p className="muted small">Emails and IP addresses in messages are masked below c3.</p>}
             </Panel>
-          </div>
-
-          <Panel title="Errors" sub="failed attempts, failed bulk items and error log lines, ids folded">
-            {d.errors.length === 0 ? (
-              <p className="muted small">No error in this run.</p>
-            ) : (
-              <table className="t">
-                <thead>
-                  <tr>
-                    <th>Error</th>
-                    <th className="num">Count</th>
-                    <th>From</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.errors.map((e) => (
-                    <tr key={e.from}>
-                      <td className="mono red">{e.message}</td>
-                      <td className="num">{n0(e.count)}</td>
-                      <td>{e.from}</td>
+            <Panel title="Errors" sub="failed attempts, failed bulk items and error log lines, ids folded">
+              {d.errors.length === 0 ? (
+                <p className="muted small">No error in this run.</p>
+              ) : (
+                <table className="t">
+                  <thead>
+                    <tr>
+                      <th>Error</th>
+                      <th className="num">Count</th>
+                      <th>From</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Panel>
+                  </thead>
+                  <tbody>
+                    {d.errors.map((e) => (
+                      <tr key={e.from}>
+                        <td className="mono red">{e.message}</td>
+                        <td className="num">{n0(e.count)}</td>
+                        <td>{e.from}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          </div>
 
           {j.queue === 'send-match-offers' && (
             <Panel title="Stuck request" sub="now, not the page's range · Postgres match requests">
@@ -198,10 +201,6 @@ export function JobRun({ queue, job }: { queue: string; job?: string }) {
               </p>
             </Panel>
           )}
-
-          <Panel title="Runs" sub={`the newest ${runs.length} jobs by job_audit, newest first`}>
-            <RunsTable queue={j.queue} runs={runs} cur={run.id} />
-          </Panel>
 
           {j.endpoint && (
             <Panel title="Endpoint">

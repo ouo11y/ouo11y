@@ -5,8 +5,9 @@
 import { DAY, HOUR, MIN, NOW, rng } from '../../src/synthetic/core';
 import { ENDPOINTS, API_RELEASES } from '../../src/synthetic/endpoints';
 import { HOSTS, hostSeries } from '../../src/synthetic/infrastructure';
-import { JOBS } from '../../src/synthetic/jobs';
-import { ERRORS, PROJECT } from '../../src/synthetic/apps';
+import { JOBS, type jobsFixture } from './jobs';
+import { ERRORS, PROJECT } from './apps';
+import { availabilityFixture } from './availability';
 import type { LogLine, Series, Span } from '../../src/datasource/types';
 import type { Sess } from '../../src/model/sessions';
 
@@ -61,7 +62,7 @@ const logfmt = (o: Record<string, string | number | undefined>) =>
     .map(([k, v]) => (typeof v === 'number' || /^[\w.:/{}-]+$/.test(v!) ? `${k}=${v}` : `${k}="${v}"`))
     .join(' ');
 
-export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>) {
+export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?: string; ms?: number; at?: number }>, jobs: ReturnType<typeof jobsFixture>) {
   const lines: LogLine[] = [];
   const traces: Record<string, Span[]> = {};
   const api = (at: number, method: string, path: string, status: number, ms: number, trace: string, extra: Record<string, string | number> = {}) => {
@@ -85,6 +86,11 @@ export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?
     api(at, e.method, e.route.replace(/\{\w+\}/g, () => String(r.int(3000, 99999))), status, ms, r.hex(32));
   }
 
+  // Every SLO route has a few requests of its own, one failed and one slow, so the SLO page's
+  // "5xx" and "over 1 s" trace searches find them.
+  for (const s of availabilityFixture().slos)
+    for (const x of s.routes) for (let i = 0; i < 4; i++) api(NOW - r.int(10, 23 * 60) * MIN, x.method, x.route, i === 0 ? 500 : x.method === 'POST' ? 201 : 200, i === 1 ? r.int(1_200, 4_000) : r.int(40, 400), r.hex(32));
+
   // Every trace another page links to has its trace, named and timed as the link says.
   for (const [id, ref] of referenced) {
     if (traces[id]) continue;
@@ -93,15 +99,24 @@ export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?
     traces[id] = apiTrace(id, ref.at ?? NOW - r.int(5, 600) * MIN, method!, route, 200, ref.ms ?? r.int(40, 900));
   }
 
-  // Job runs: the worker logs every job with its queue.
-  for (const j of JOBS) {
-    const every = j.every ?? (j.lastAgo !== undefined ? DAY * 30 : undefined);
-    const last = j.lastAgo !== undefined ? NOW - j.lastAgo : NOW - r.int(1, 30) * MIN;
-    for (let at = last, k = 0; at > NOW - DAY && k < 96; at -= every ?? DAY, k++) {
-      const trace = r.hex(32);
-      const ms = Math.round(j.p95 * (0.4 + r.next() * 0.6));
-      lines.push({ t: at, labels: { service_name: 'tendlo-api', service_version: API_VERSION, level: 'info', host_name: 'app-1', source: 'otel' }, line: logfmt({ level: 'info', msg: 'job completed', queue: j.queue, attempts: 1, duration_ms: ms, trace_id: trace }) });
-      if (!every) break;
+  // Job runs: every run the Jobs pages show, with its trace (the worker's span and its queries) and
+  // the log lines its run page lists, so "Open the trace" and "Logs of this run" find them.
+  for (const j of jobs.jobs) {
+    for (const run of jobs.runs[j.queue] ?? []) {
+      const detail = jobs.details[j.queue]?.[run.id];
+      const t = rng(Number.parseInt(run.trace.slice(0, 8), 16));
+      const root = { traceID: run.trace, spanID: t.hex(16), name: `process ${j.queue}`, service: 'tendlo-api', start: run.started, duration: Math.max(1, run.ms), attributes: { 'messaging.system': 'bullmq', 'messaging.destination.name': j.queue, 'messaging.message.id': run.id, 'job.attempts': run.attempts }, ...(run.result === 'failed' ? { error: true } : {}) } as Span;
+      const spans: Span[] = [root];
+      for (let k = 0, x = 5; k < 3 && x < run.ms; k++) {
+        const [op, table] = t.pick(DB);
+        const d = Math.max(1, run.ms * (0.05 + t.next() * 0.2));
+        spans.push({ traceID: run.trace, spanID: t.hex(16), parentSpanID: root.spanID, name: `${op} ${table}`, service: 'postgres', start: Math.round(run.started + x), duration: Math.round(d), attributes: { 'db.collection.name': table, 'db.query.summary': `${op} ${table}` } });
+        x += d + 2;
+      }
+      traces[run.trace] = spans;
+      for (const l of detail?.logs ?? []) {
+        lines.push({ t: l.at, labels: { service_name: 'tendlo-api', service_version: API_VERSION, level: l.level, host_name: 'app-1', source: 'otel' }, line: logfmt({ level: l.level, msg: l.msg, queue: j.queue, job_id: run.id, trace_id: run.trace }) });
+      }
     }
   }
 
@@ -126,13 +141,14 @@ export function buildTelemetry(sessions: Sess[], referenced: Map<string, { name?
   // Sentry events: every error group's events over its last day, with a user and a replay.
   const users = sessions.filter((s) => s.person.kind === 'helper').map((s) => s.person.id.split(' ')[1]!);
   for (const g of ERRORS) {
-    const releases = Object.keys(g.releases);
+    // Each release as often as the group counts it.
+    const releases = Object.entries(g.releases).flatMap(([v, k]) => Array<string>(k).fill(v));
     for (let i = 0, n = Math.min(g.events, 40); i < n; i++) {
       const at = Math.max(NOW - DAY, g.last - r.int(0, 20 * 60) * MIN);
       const s = r.pick(sessions.filter((x) => (g.app === 'admin-web') === (x.app === 'admin')));
       const user = g.app === 'admin-web' ? s.person.id.split(' ')[1]! : r.pick(users);
       const project = PROJECT[g.app];
-      const release = r.pick(releases);
+      const release = releases[i] ?? r.pick(releases);
       const labels = { source: 'sentry', project, level: g.fatal ? 'fatal' : 'error', release: `${project}@${release}`, 'user.id': user, replay_id: s.id };
       lines.push({ t: at, labels, line: logfmt({ title: `${g.type}: ${g.message}`, culprit: g.culprit, release: labels.release, 'user.id': user, replay_id: s.id }) });
       lines.push({ t: at, labels: { service_name: project, level: 'error', source: 'otel' }, line: `${g.type}: ${g.message}` });
@@ -164,6 +180,6 @@ export function buildMetrics(): Series[] {
   out.push({ name: 'db_client_operation_duration', labels: { db_system: 'postgresql', quantile: '0.95' }, unit: 's', points: wave(0.012, 0.004, 0.006) });
   out.push({ name: 'postgresql_db_size', labels: { postgresql_database_name: 'tendlo' }, unit: 'bytes', points: wave(41.2e9, 0.05e9, 0.01e9) });
   out.push({ name: 'redis_memory_used', labels: { job: 'tendlo/redis' }, unit: 'bytes', points: wave(612e6, 40e6, 12e6) });
-  for (const j of JOBS.slice(0, 6)) out.push({ name: 'bullmq_job_attempts_total', labels: { queue: j.queue }, unit: 'short', points: wave(j.runs24 / 96, j.runs24 / 200, 0.2) });
+  for (const j of JOBS) out.push({ name: 'bullmq_job_attempts_total', labels: { queue: j.queue }, unit: 'short', points: wave(j.runs24 / 96, j.runs24 / 200, 0.2) });
   return out;
 }

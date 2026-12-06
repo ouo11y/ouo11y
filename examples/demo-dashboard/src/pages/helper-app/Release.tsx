@@ -1,9 +1,9 @@
-import { DAY, HOUR, NOW, day, n0 } from '../../synthetic/core';
-import { RELEASES, adoption, crashFreeTrend, errorsOf, releaseById } from '../../synthetic/apps';
+import { DAY, HOUR, NOW, day, n0 } from '../../model/core';
+import { RELEASES, adoption, crashFreeTrend, errorsOf, releaseById } from '../../model/apps';
 import { SESSIONS } from '../../model/sessions';
 import { A } from '../../router';
 import { Building, PageHeader, Panel } from '../../ui';
-import { StatTiles, TimeChart } from '../kit-apps';
+import { StatTiles, TimeChart, platformColor } from '../kit-apps';
 import { crashTone, releaseHref, sentryRelease } from './HelperApp';
 import { ErrorsTable, SessionRows } from './parts';
 
@@ -26,12 +26,12 @@ export function HelperRelease({ id }: { id: string }) {
     { s: 'Crashed', n: crashed },
   ];
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title={r.version} sub={`tendlo-helper@${r.version} · ${r.platform} store build · health from the sessions the SDK reported.`} />
       <div className="verline">
         <span className="ver">{r.platform} {r.version}</span>
         <span>in the stores since {day(NOW - r.adopted)}</span>
-        <A to={sentryRelease(r.version)}>The release in Sentry ↗</A>
+        {r.errors > 0 ? <A to={sentryRelease(r.version)}>The release in Sentry ↗</A> : <span className="muted">no Sentry event in 24 hours</span>}
       </div>
       <StatTiles
         tiles={[
@@ -44,10 +44,10 @@ export function HelperRelease({ id }: { id: string }) {
       />
       <div className="two">
         <Panel title="Adoption" sub={`last 24 hours · sessions started per step, this release against the other ${r.platform} releases`}>
-          <TimeChart series={[...(mine ? [{ ...mine, color: 'var(--green)' }] : []), ...others.map((o) => ({ ...o, color: 'var(--text-muted)' }))]} min={0} height={160} />
+          <TimeChart series={[...(mine ? [{ ...mine, color: 'green' }] : []), ...others.map((o) => ({ ...o, color: 'text' }))]} min={0} height={160} />
         </Panel>
         <Panel title={`Crash-free sessions · ${r.platform}`} sub={`last 24 hours · all ${r.platform} releases together`}>
-          <TimeChart series={crashFreeTrend.filter((s) => s.name.startsWith(r.platform))} fmt={(v) => `${v.toFixed(1)} %`} min={97.5} max={100} height={160} />
+          <TimeChart series={crashFreeTrend.filter((s) => s.name.startsWith(r.platform)).map((x) => ({ ...x, color: platformColor(x.name) }))} unit="percent" min={97.5} max={100} height={160} />
         </Panel>
       </div>
       <div className="two">

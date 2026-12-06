@@ -1,5 +1,5 @@
 import type { RouteDef } from '../../router';
-import { sloById } from '../../synthetic/availability';
+import { sloById } from '../../model/availability';
 import { Incidents } from './Incidents';
 import { Policy } from './Policy';
 import { Slo } from './Slo';

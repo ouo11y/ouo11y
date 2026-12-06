@@ -7,7 +7,7 @@ export const DATASOURCE = { type: 'ouo11y-tendlo-datasource', uid: 'tendlo' };
 
 /** A JSON fixture the page does not bundle (a replay, the telemetry Explore reads). */
 export async function fixture<T>(path: string): Promise<T> {
-  const r = await fetch(`${FIXTURES}/${path}`);
+  const r = await fetch(`${FIXTURES}/${path}`, { cache: 'no-cache' }); // revalidate: a new deploy brings new telemetry
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return (await r.json()) as T;
 }

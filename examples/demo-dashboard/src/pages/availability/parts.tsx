@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { day, dayHm, hms, n0 } from '../../synthetic/core';
-import { INCIDENTS, POLICY_VERSION, STATUS, type Consumer, type Incident, type SloRow, type Status } from '../../synthetic/availability';
+import { day, dayHm, hms, n0 } from '../../model/core';
+import { INCIDENTS, POLICY_VERSION, STATUS, type Consumer, type Incident, type SloRow, type Status } from '../../model/availability';
 import { A } from '../../router';
 import { Badge, usePager } from '../../ui';
 import { Radio, SubTabs } from '../kit-apps';
@@ -35,7 +35,7 @@ export function SubNav({ at }: { at: 'slos' | 'incidents' | 'policy' }) {
 export const StatusChip = ({ status }: { status: Status }) => <Badge tone={STATUS[status].tone}>{STATUS[status].text}</Badge>;
 
 export function BudgetBar({ left }: { left: number }) {
-  const c = left >= 0.5 ? 'var(--green)' : left >= 0.25 ? 'var(--blue)' : left >= 0 ? 'var(--orange)' : 'var(--red)';
+  const c = left >= 0.5 ? '#73bf69' : left >= 0.25 ? '#5794f2' : left >= 0 ? '#ff9830' : '#f2495c';
   const w = left < 0 ? 100 : Math.max(0, Math.min(1, left)) * 100;
   return (
     <span className="bbar">

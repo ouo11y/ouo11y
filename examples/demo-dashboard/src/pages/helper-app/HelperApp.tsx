@@ -1,9 +1,9 @@
-import { day, n0, NOW, DAY } from '../../synthetic/core';
-import { RELEASES, SCREENS, adoption, crashFreeTrend, errorsOf, health, type Release } from '../../synthetic/apps';
+import { day, n0, NOW, DAY } from '../../model/core';
+import { RELEASES, SCREENS, adoption, crashFreeTrend, errorsOf, health, type Release } from '../../model/apps';
 import { SESSIONS } from '../../model/sessions';
 import { A, exploreHref } from '../../router';
 import { PageHeader, Panel } from '../../ui';
-import { Chip, Ext, StatTiles, TimeChart, type TileProps, type TileTone } from '../kit-apps';
+import { Chip, Ext, StatTiles, TimeChart, type TileProps, type TileTone, platformColor } from '../kit-apps';
 import { ErrorsTable, SessionRows } from './parts';
 
 export const crashTone = (v: number): TileTone => (v >= 99.8 ? 'good' : v >= 99 ? 'warn' : 'bad');
@@ -45,7 +45,7 @@ function ReleasesTable() {
             <td className={`num ${r.crashFree < 99.5 ? 'orange' : ''}`}>{r.crashFree.toFixed(2)} %</td>
             <td className="num">{r.crashFreeUsers.toFixed(2)} %</td>
             <td className="num">{n0(r.errors)}</td>
-            <td><Ext to={sentryRelease(r.version)} title="The release in Sentry" /></td>
+            <td>{r.errors > 0 && <Ext to={sentryRelease(r.version)} title="The release in Sentry" />}</td>
           </tr>
         ))}
       </tbody>
@@ -56,19 +56,19 @@ function ReleasesTable() {
 export function HelperApp() {
   const recent = SESSIONS.filter((s) => s.app === 'helper').slice(0, 30).map((s) => s.id);
   return (
-    <div className="page">
+    <div className="page ka apps">
       <PageHeader title="Helper app" sub="Is the helper app stable on iOS and Android, which build is out, and which errors hurt helpers most? From the app's Sentry SDK, sent through the ouo collector." />
       <div className="since">ⓘ Session health since {day(NOW - DAY)}, from the release health the SDK reports when a session ends.</div>
       <StatTiles tiles={healthTiles()} />
       <div className="two">
         <Panel title="Crash-free sessions over time" sub="last 24 hours · per platform, over the sessions that ended in each step">
-          <TimeChart series={crashFreeTrend} fmt={(v) => `${v.toFixed(1)} %`} min={97.5} max={100} height={170} />
+          <TimeChart series={crashFreeTrend.map((x) => ({ ...x, color: platformColor(x.name) }))} unit="percent" min={97.5} max={100} height={170} />
         </Panel>
         <Panel title="Sessions started by release" sub="last 24 hours · adoption: the top 4 releases, the rest summed">
           <TimeChart series={adoption} min={0} height={170} />
         </Panel>
       </div>
-      <Panel title="Releases" sub="last 24 hours · sessions started, crash-free over the sessions that ended" end={<A to={exploreHref('sentry', 'project:tendlo-helper releases')}>Releases in Sentry ↗</A>}>
+      <Panel title="Releases" sub="last 24 hours · sessions started, crash-free over the sessions that ended" end={<A to={exploreHref('sentry', 'project:tendlo-helper')}>Releases in Sentry ↗</A>}>
         <ReleasesTable />
       </Panel>
       <Panel title="Top issues" sub="grouped by type and message · network noise folded · last 24 hours" end={<A to={exploreHref('sentry', 'project:tendlo-helper is:unresolved')}>Issues in Sentry ↗</A>}>

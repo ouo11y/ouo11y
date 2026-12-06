@@ -23,6 +23,13 @@ const sessions = buildSessions();
 write('sessions.json', { sessions, tiles: SESSION_TILES });
 const { overviewFixture } = await import('./generate/overview');
 write('overview.json', overviewFixture());
+const { availabilityFixture } = await import('./generate/availability');
+write('availability.json', availabilityFixture());
+const { jobsFixture } = await import('./generate/jobs');
+const jobs = jobsFixture();
+write('jobs.json', jobs);
+const { appsFixture } = await import('./generate/apps');
+write('apps.json', appsFixture());
 
 // Every trace id a page links to (a field named like "trace" holding 16 or 32 hex characters),
 // with what the link says about it, so Explore finds each one.
@@ -48,7 +55,7 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts'))) walk(await im
 referenced.set('7c41e0d9a2f84b6c', { name: 'POST /v2/auth/helper/session', ms: 11_800 });
 
 const { buildTelemetry, buildMetrics } = await import('./generate/telemetry');
-const { lines, traces } = buildTelemetry(sessions, referenced);
+const { lines, traces } = buildTelemetry(sessions, referenced, jobs);
 write('telemetry/logs.json', { lines });
 write('telemetry/traces.json', { traces });
 write('telemetry/metrics.json', { series: buildMetrics() });
