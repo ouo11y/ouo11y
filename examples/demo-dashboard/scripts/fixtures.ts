@@ -21,6 +21,13 @@ mkdirSync(out('telemetry'), { recursive: true });
 // Sessions and the Overview first: the generators still in src/synthetic/ read them back.
 const sessions = buildSessions();
 write('sessions.json', { sessions, tiles: SESSION_TILES });
+// The Business pages: alerts first (features and flows name them by number), then the audit.
+const { ALERTS } = await import('./generate/alerts');
+const { FEATURES, ROUTES } = await import('./generate/features');
+const { FLOWS } = await import('./generate/flows');
+const { auditFixture } = await import('./generate/audit');
+const business = { alerts: { alerts: ALERTS }, features: { features: FEATURES, routes: ROUTES }, flows: { flows: FLOWS }, audit: auditFixture(sessions) };
+for (const [name, data] of Object.entries(business)) write(`${name}.json`, data);
 const { overviewFixture } = await import('./generate/overview');
 write('overview.json', overviewFixture());
 
@@ -42,8 +49,11 @@ function walk(v: unknown) {
     } else walk(x);
   }
 }
+walk(business);
+// The generators still in src/synthetic/ (the files there that only re-export a model were walked above).
+const MOVED = new Set(['alerts.ts', 'features.ts', 'flows.ts', 'audit.ts', 'sessions.ts']);
 const dir = fileURLToPath(new URL('../src/synthetic/', import.meta.url));
-for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts'))) walk(await import(`../src/synthetic/${f}`));
+for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts') && !MOVED.has(f))) walk(await import(`../src/synthetic/${f}`));
 // The Overview's slow-login link (its own fixture names the trace only in text).
 referenced.set('7c41e0d9a2f84b6c', { name: 'POST /v2/auth/helper/session', ms: 11_800 });
 

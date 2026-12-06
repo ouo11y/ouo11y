@@ -1,9 +1,9 @@
-import { dayTime } from '../../synthetic/core';
+import { dayTime } from '../../model/core';
 import { sessionById } from '../../model/sessions';
-import { causeClass, monthLabel, type Action } from '../../synthetic/audit';
-import { A, exploreHref, href } from '../../router';
+import { causeTone, monthLabel, type Action } from '../../model/audit';
+import { A } from '../../router';
 import { useClearance } from '../../ui';
-import { helperHref } from '../business/parts';
+import { Badge, helperHref, traceHref } from '../business/parts';
 
 export const storyHref = (helper: number, month: string) => `invoice-audit/helper/${helper}/${month}`;
 
@@ -18,18 +18,21 @@ export function Feed({ actions }: { actions: Action[] }) {
     <div className="feed">
       {actions.map((a) => {
         const months = [...new Map(a.records.map((r) => [`${r.helper}/${r.month}`, r])).values()];
+        const name = a.method ? `${a.method} ${a.path}` : (a.endpoint ?? `job ${a.title.toLowerCase()}`);
         return (
           <div className="row" key={a.id}>
             <div>
               <div className="when">{dayTime(a.at)}</div>
-              <span className={`cause ${causeClass(a.cause)}`}>{a.cause}</span>
-              {a.late && <span className="cause job" style={{ marginLeft: 4 }}>late</span>}
+              <span style={{ display: 'inline-flex', gap: 4 }}>
+                <Badge tone={causeTone(a.cause)}>{a.cause}</Badge>
+                {a.late && <Badge tone="orange">late</Badge>}
+              </span>
             </div>
             <div style={{ minWidth: 0 }}>
               <div className="ti">{a.title}</div>
               <div className="who">
                 {a.actor?.helper && <A to={helperHref(a.actor.helper)}>helper {a.actor.helper} (app)</A>}
-                {a.actor?.staff && <span className="strong">{staff(a.actor.staff)} (admin web)</span>}
+                {a.actor?.staff && <span>{staff(a.actor.staff)} (admin web)</span>}
                 {a.actor?.queue && <span className="muted">job {a.actor.queue}</span>}
                 {a.method && (
                   <code>
@@ -44,9 +47,9 @@ export function Feed({ actions }: { actions: Action[] }) {
               </div>
               {a.records.map((r) => (
                 <div className="diff" key={r.id}>
-                  <span className="rec">
+                  <span>
                     {r.op !== 'update' && <span className="muted">{r.op} </span>}
-                    {KIND[r.kind]} {r.kind === 'invoice totals' ? '' : r.id} · helper {r.helper}, {monthLabel(r.month)}
+                    {KIND[r.kind]} {r.kind === 'invoice totals' ? '' : r.id} <span className="muted">· helper {r.helper}, {monthLabel(r.month)}</span>
                   </span>
                   {r.changes.map((c) => (
                     <span className="chg" key={c.k}>
@@ -64,8 +67,8 @@ export function Feed({ actions }: { actions: Action[] }) {
               ))}
             </div>
             <div className="acts">
-              {a.session && <A to={`sessions/replay/${a.session}`}>{sessionById(a.session)?.replay ? '▶ watch it happen' : 'session'}</A>}
-              <a href={href(exploreHref('tempo', a.trace, { view: 'trace', name: a.method ? `${a.method} ${a.path}` : `job ${a.title.toLowerCase()}`, ms: String(40 + (a.id % 300)) }))}>trace</a>
+              {a.session && <A to={`sessions/replay/${a.session}`}>{sessionById(a.session)?.replay ? '▶ watch it happen' : '▶ session'}</A>}
+              <A to={traceHref(a.trace, name, 40 + (a.id > 0 ? a.id % 300 : 120))}>trace</A>
             </div>
           </div>
         );

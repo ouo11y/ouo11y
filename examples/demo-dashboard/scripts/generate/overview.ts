@@ -1,7 +1,7 @@
 // Writes fixtures/overview.json (scripts/fixtures.ts).
 import { DAY, HOUR, MIN, NOW, RELEASE, T, lastMonth } from '../../src/synthetic/core';
-import { ALERTS } from '../../src/synthetic/alerts';
-import { featureOf } from '../../src/synthetic/features';
+import { ALERTS } from './alerts';
+import { featureOf } from './features';
 import type { Attention, BizAlert, ChainCard, Slo } from '../../src/model/overview';
 
 
@@ -35,7 +35,7 @@ export const slos: Slo[] = [
 
 
 
-/** The business alerts, from the one list the Business alerts pages read (alerts.ts). */
+/** The business alerts, from the one list the Business alerts pages read (generate/alerts.ts). */
 export const bizAlerts: BizAlert[] = ALERTS.map((a) => ({
   n: a.n,
   name: a.name,
