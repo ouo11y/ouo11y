@@ -4,6 +4,17 @@ npm `@ouo11y/kit`, tag `kit-v<version>`. Policy: `docs/releasing.md`. Design: `d
 
 ## Unreleased
 
+## [0.4.0](https://github.com/ouo11y/ouo11y/compare/kit-v0.3.0...kit-v0.4.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **examples:** the compose stack no longer runs the demo backend (port 8081), and ouo-env no longer publishes or routes it.
+
+### Miscellaneous
+
+* **examples:** delete the old examples ([#244](https://github.com/ouo11y/ouo11y/issues/244)) ([ba764e4](https://github.com/ouo11y/ouo11y/commit/ba764e4bde2b9779875325feb659ad263ad507d1))
+
 ## [0.3.0](https://github.com/ouo11y/ouo11y/compare/kit-v0.2.0...kit-v0.3.0) (2026-12-04)
 
 
