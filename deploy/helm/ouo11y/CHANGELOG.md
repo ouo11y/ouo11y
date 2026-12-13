@@ -9,6 +9,17 @@ release-please from conventional commits (`feat(chart): ...`, `fix(chart): ...`)
 
 ## Unreleased
 
+## [0.3.0](https://github.com/ouo11y/ouo11y/compare/chart-v0.2.0...chart-v0.3.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chart:** the chart is now `ouo11y`; a release of chart `ouo` 0.2.0 cannot be upgraded in place. Install `ouo11y` as a new release.
+
+### Added
+
+* **chart:** ouo11y chart, public, deploys Muninn (ADR-0029) ([#238](https://github.com/ouo11y/ouo11y/issues/238)) ([1a5abbc](https://github.com/ouo11y/ouo11y/commit/1a5abbc8e9af33e8c834550fd51db9f1b93028f4))
+
 ## 0.2.0 (2026-10-31)
 
 First published version of the chart (0.1.0 and 0.1.1 were never pushed).
