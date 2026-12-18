@@ -2,7 +2,7 @@
 
 Installs ouo11y on Kubernetes: the **ouo collector** (the custom OpenTelemetry Collector
 distribution from `collector/`, the only public ingest: project tokens as HTTP Basic
-credentials, OTLP/HTTP on 4318, the Sentry SDK bridge on 4320, rate and size limits),
+credentials, OTLP/HTTP on 4318, the Sentry SDK bridge on 4320, optionally the PostHog SDK bridge on 4321, rate and size limits),
 **Muninn** (the replay and debug-file store, ADR-0019 and ADR-0026), **Grafana** (stock
 `grafana/grafana` with the LGTM datasources provisioned), and either a **bundled**
 single-binary Loki, Tempo and Mimir or the customer's **external** LGTM stack. Name, public
@@ -12,6 +12,7 @@ Ingest design: ADR-0007 (`docs/adr-archive/0007-ingest-gateway-project-tokens.md
 ```
 browser / mobile SDK --POST /v1/{traces,logs,metrics} + Authorization: Basic id:token--> collector:4318 (Ingress)
 Sentry SDK           --POST /api/<id>/envelope/ + DSN key-------------------------> collector:4320 (Ingress, /api/*)
+PostHog SDK          --its own paths + project token (off by default)-------------> collector:4321 (Ingress, a host of its own)
 collector --OTLP--> Loki / Tempo / Mimir (bundled or external)          [ouo.project.id stamped from the credential]
 collector --OTLP logs, scope ouo.replay + Bearer ingest token + X-Scope-OrgID--> Muninn:3400 [disk queue, fsync]
 your plugin backend (libs/ouo-go) --Bearer read token--> Muninn:3400 (cluster-internal)
@@ -257,8 +258,11 @@ The collector is the only service SDKs reach. Three ways:
    allowed origin, Grafana through the Grafana Ingress. Raise the controller's body limit
    above `collector.limits.otlpMaxBodyBytes` (`nginx.ingress.kubernetes.io/proxy-body-size: 16m`).
    The SDK `endpoint` is then `https://otel.example.com`; replay chunks use the same OTLP path.
-2. **LoadBalancer** (`collector.service.type=LoadBalancer`): the Service exposes 4318 and
-   4320 on the address the cloud hands out. No TLS unless the load balancer terminates it.
+   The PostHog bridge (`collector.posthog.enabled`, ADR-0030) gets a second host,
+   `collector.ingress.posthogHost`, because PostHog's paths overlap `/api` and `/`; the TLS
+   Secret must cover both names.
+2. **LoadBalancer** (`collector.service.type=LoadBalancer`): the Service exposes 4318,
+   4320 and, when the PostHog bridge is on, 4321 on the address the cloud hands out. No TLS unless the load balancer terminates it.
 3. **Port-forward** for a laptop or CI (`values-kind.yaml`).
 
 The gRPC receiver (4317, Basic auth like the public ports), the health port (13133) and the
@@ -388,12 +392,14 @@ to render without a project source), so always render with them.
 | `collector.replayQueue.sizeBytes` | `2147483648` | Muninn exporter disk queue bound |
 | `collector.replayQueue.persistence.{enabled,size,storageClass,accessModes,existingClaim}` | `false`, `4Gi` | PVC for the queue (emptyDir when disabled) |
 | `collector.sentry.{projectId,publicKey,upstream,ouoProjectId,serviceName}` | `1`, dev key, `none`, `demo`, `sentry-demo` | the bridged Sentry DSN (ADR-0008) |
+| `collector.posthog.{enabled,token,upstream,assetsUpstream,ouoProjectId,serviceName}` | `false`, dev token, `none`, `""`, `demo`, `posthog-demo` | the PostHog SDK bridge (ADR-0030); needs a collector image newer than 0.7, and `collector.replicas` 1 |
 | `collector.rateLimit.project.{requestsPerSecond,burst}` | `1000`, `5000` | `ouoratelimit` per authenticated project |
 | `collector.rateLimit.client.{requestsPerSecond,burst,keyFrom}` | `100`, `300`, auto | `ouoratelimit` per client; `keyFrom` `address` or `x_forwarded_for` (auto: XFF with the Ingress) |
 | `collector.memoryLimiter.{limitMib,spikeLimitMib}`, `collector.batch.*` | `512`/`128`, `1s`/`512`/`1024` | processors |
 | `collector.configOverride` | `""` | full collector config, replaces the generated one |
-| `collector.service.{type,annotations}` | `ClusterIP` | public Service (4318, 4320) |
+| `collector.service.{type,annotations}` | `ClusterIP` | public Service (4318, 4320, and 4321 with the PostHog bridge) |
 | `collector.ingress.{enabled,className,annotations,host,pathType,tls.enabled,tls.secretName}` | disabled | `/api` to 4320, `/` to 4318 |
+| `collector.ingress.posthogHost` | `""` | second host, all of it to the PostHog bridge on 4321 |
 | `collector.{resources,podSecurityContext,containerSecurityContext,nodeSelector,tolerations,affinity,podAnnotations,podLabels}` | see values.yaml | scheduling and hardening |
 | `grafana.enabled` | `true` | `false` when the customer runs Grafana |
 | `grafana.image.*` | `grafana/grafana`, `13.2.5` | stock image |

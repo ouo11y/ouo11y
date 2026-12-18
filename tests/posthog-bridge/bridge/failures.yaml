@@ -1,0 +1,42 @@
+# bridge/failures.mjs: two bridges, one with a passthrough for tokens it does not know, and limits small
+# enough to hit. The collector's OTLP goes back to the test as JSON.
+receivers:
+  ouoposthog:
+    endpoint: 127.0.0.1:4601
+    max_request_body_size: 1048576
+    max_translate_bytes: 4194304
+    upstream_timeout: 1s
+    passthrough_upstream: http://127.0.0.1:4600
+    projects:
+      - tokens: [phc_forward]
+        upstream: http://127.0.0.1:4600
+        ouo_project_id: forward
+        service_name: forward
+      - tokens: [phc_goldenfixturetoken000000000000000000000000000] # the demo shop's
+        upstream: none
+        assets_upstream: http://127.0.0.1:4600
+        ouo_project_id: none
+        service_name: none
+  ouoposthog/strict:
+    endpoint: 127.0.0.1:4602
+    projects:
+      - tokens: [phc_forward]
+        upstream: http://127.0.0.1:4600
+        ouo_project_id: strict
+        service_name: strict
+exporters:
+  otlp_http:
+    endpoint: http://127.0.0.1:4603
+    encoding: json
+    compression: none
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus: { host: 127.0.0.1, port: 4604 }
+  pipelines:
+    logs:
+      receivers: [ouoposthog, ouoposthog/strict]
+      exporters: [otlp_http]

@@ -77,6 +77,19 @@ test.describe("chromium only", () => {
     await leave(page);
   });
 
+  // PostHog cannot be reached for a while. Only a bridge can show what it makes of that.
+  test("upstream-down", async ({ page, tap }) => {
+    test.skip(!process.env.BRIDGE_URL, "needs a bridge");
+    await open(page, tap, {}, "/product.html");
+    await pause(page, 4000);
+    await tap.down();
+    await page.click("#add");
+    await pause(page, 10_000);
+    await tap.up();
+    await pause(page, 25_000);
+    await leave(page);
+  });
+
   // The browser is offline for a while: nothing reaches the tap, then the queue is sent.
   test("offline", async ({ page, context, tap }) => {
     await open(page, tap, {}, "/product.html");

@@ -1,6 +1,6 @@
 # ADR-0030 PostHog SDK bridge
 
-Status: **proposed** (2026-12-18). Follows [ADR-0008](../adr-archive/0008-sentry-sdk-bridge.md) and [ADR-0028](0028-sentry-bridge-mirrors-and-passthrough.md) (the Sentry bridge). Spec: [posthog-bridge.md](../specs/posthog-bridge.md).
+Status: **accepted** (2026-12-18). Follows [ADR-0008](../adr-archive/0008-sentry-sdk-bridge.md) and [ADR-0028](0028-sentry-bridge-mirrors-and-passthrough.md) (the Sentry bridge). Spec: [posthog-bridge.md](../specs/posthog-bridge.md).
 
 ## 1. Context
 

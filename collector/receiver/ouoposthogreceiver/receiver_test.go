@@ -503,6 +503,7 @@ func TestAnswerLocally(t *testing.T) {
 		"flags":          {"POST", "/flags/?v=2", `{"token":"phc_test"}`, 200, `"flags":{}`},
 		"decide":         {"POST", "/decide?v=3", `{"token":"phc_test"}`, 200, `"featureFlagPayloads":{}`},
 		"config":         {"GET", "/array/phc_test/config", "", 200, `"sessionRecording":{"endpoint":"/s/"}`},
+		"config clicks":  {"GET", "/array/phc_test/config", "", 200, `"autocapture_opt_out":false`},
 		"config row key": {"GET", "/array/phc_test/config", "", 200, `"surveys":true`},
 		"config.js":      {"GET", "/array/phc_test/config.js", "", 200, `window._POSTHOG_REMOTE_CONFIG["phc_test"]={config:{`},
 		"script":         {"GET", "/static/array.js", "", 404, ""},

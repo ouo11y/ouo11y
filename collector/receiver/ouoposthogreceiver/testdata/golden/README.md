@@ -8,6 +8,8 @@ One folder per request, numbered in the order they arrived:
 - `body.bin`: the body as received, still compressed
 - `response.json`: what the fake PostHog answered. Script bodies (`/static/*`) are left out: `body_omitted`, with length and hash
 
+`translated.txt` beside the requests is what the receiver makes of them, a line per record and per replay stream. A change in it is a change in what ouo stores: after one that is meant, `go test -run TestGolden -update .` writes the files and the diff is the review.
+
 | Folder | SDK | Platform | Scenario | Requests |
 |---|---|---|---|---|
 | `web-posthog-js-1.467.0/config-js` | posthog-js 1.467.0 | Chromium 156 | `opt_in_site_apps`: remote config as a script | 12 |
@@ -41,4 +43,4 @@ The numbers include what an app sends besides the SDK: `GET /stock` is the app's
 
 **Edited bodies.** In the iOS fixtures, the bodies of handled errors and crashes name the app's path on the Mac that ran the simulator. There the macOS user name was replaced by `runner`, and the body compressed again with its length and hash updated. Every other byte is the SDK's. The token is a made-up one, set in the apps from the start; names and ids in the data are invented.
 
-**Update.** `npm run fixtures` in `tests/posthog-bridge` replaces these folders from new captures; then update this table.
+**Update.** `npm run fixtures` in `tests/posthog-bridge` replaces these folders from new captures; then write `translated.txt` again (above) and update this table.

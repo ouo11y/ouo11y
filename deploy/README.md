@@ -10,7 +10,7 @@ in one Docker Compose project. `deploy/vm` adds TLS and systemd for a server ins
 ```
 browser SDK ──┐  Authorization: Basic base64("<project id>:<project token>")
 mobile SDK  ──┼──> ouo-collector :4318  /v1/traces /v1/logs /v1/metrics  (OTLP/HTTP; replay = logs of scope ouo.replay)
-any OTel SDK ─┤                  :4320  Sentry SDK envelopes (bridge, ADR-0008)
+any OTel SDK ─┤                  :4320  Sentry SDK envelopes (bridge, ADR-0008)   :4321  PostHog SDK requests (bridge, ADR-0030)
 your backend ─┘        │  401 no/unknown credential · CORS preflight · 413 · 429 (per project, per client)
                        │  stamps resource ouo.project.id = Basic username (client value overwritten)
                        ├──OTLP──> tempo  (traces)   loki (logs / session events)   mimir (metrics)
@@ -46,6 +46,16 @@ fails after a release until the file is regenerated, and when the file or its se
 drift from `compose.yaml` + `compose.images.yaml`, the release set breaks
 [compatibility.md](../docs/compatibility.md), the `compose.images.yaml` / `.env.example` pins
 lag, or a digest no longer matches ghcr.io.
+
+## PostHog SDKs through the bridge
+
+Apps that keep the PostHog SDK change only `api_host` (web) or `host` (mobile) to port 4321
+([spec](../docs/specs/posthog-bridge.md)). In `.env`: `OUO_POSTHOG_TOKEN` is the app's project token
+(`phc_...`), `OUO_POSTHOG_UPSTREAM` where its requests go on to (`https://us.i.posthog.com`, `https://eu.i.posthog.com`
+or your own PostHog). The default `none` answers the SDKs locally, for an app without PostHog; posthog-js
+then records no replay unless `OUO_POSTHOG_ASSETS_UPSTREAM=https://us-assets.i.posthog.com` serves its recorder
+script. Sessions show under project `demo`, service `OUO_POSTHOG_SERVICE_NAME`. Like the Sentry bridge it
+runs as [one replica](../docs/sentry-bridge-deployment.md). Try it with the real SDKs: [tests/posthog-bridge](../tests/posthog-bridge/README.md).
 
 ## Self-hosted Sentry as the bridge's upstream (testing)
 
@@ -86,6 +96,7 @@ plain `compose.yaml` above builds the same two from source.
 |---|---|---|---|
 | otel-collector | `0.0.0.0:4318` | 4318 | **OTLP/HTTP for every SDK**: `/v1/traces`, `/v1/logs`, `/v1/metrics`; Basic credential required; CORS for browsers |
 | otel-collector | `0.0.0.0:4320` | 4320 | Sentry SDK bridge (ADR-0008), DSN key auth |
+| otel-collector | `0.0.0.0:4321` | 4321 | PostHog SDK bridge (ADR-0030), PostHog project token |
 | otel-collector | `127.0.0.1:4317` | 4317 | OTLP/gRPC for backend development on this host |
 | otel-collector | `127.0.0.1:13133` | 13133 | collector health (`GET /`) |
 | grafana | `0.0.0.0:3000` | 3000 | UI, `admin` / `testing567` |
@@ -212,7 +223,7 @@ deploy/scripts/gen-quickstart.sh                writes / checks compose/quicksta
 deploy/envs/                                    ouo-env: named local envs behind one Traefik proxy (README)
 deploy/vm/                                      Caddy TLS override, install.sh, systemd unit, README
 deploy/helm/                                    Kubernetes chart (helm agent)
-collector/                                      ocb manifest, Dockerfile, ouosentry receiver, ouoratelimit processor, ouoauth extension (collector agent)
+collector/                                      ocb manifest, Dockerfile, ouosentry and ouoposthog receivers, ouoratelimit processor, ouoauth extension (collector agent)
 ```
 
 ## The collector
@@ -220,7 +231,7 @@ collector/                                      ocb manifest, Dockerfile, ouosen
 `collector/` is a custom OpenTelemetry Collector distribution built with ocb: upstream
 `otlp` receiver, `basicauth`, `resource`/`attributes`/`transform`, `batch`,
 `memory_limiter`, `routing`, the OTLP exporters, `file_storage`, `health_check`, plus ouo's
-`ouosentry` receiver, `ouoauth` extension and `ouoratelimit` processor. Compose builds it as `ouo/collector` from
+`ouosentry` and `ouoposthog` receivers, `ouoauth` extension and `ouoratelimit` processor. Compose builds it as `ouo/collector` from
 `../../collector` and mounts `deploy/compose/collector/config.yaml` at
 `/etc/otelcol/config.yaml` and `projects.htpasswd` at `/etc/otelcol/projects.htpasswd`.
 It needs `MUNINN_ENDPOINT`, `MUNINN_INGEST_TOKEN` and `MUNINN_TENANT` in its environment

@@ -16,11 +16,12 @@ import (
 	"time"
 )
 
-// fault makes the sink fail: Status instead of the normal answer, or no answer
-// at all (Hang), on the path prefixes in Paths (empty: every path) and for the
+// fault makes the sink fail: Status instead of the normal answer (with Body,
+// when set, as its JSON body), or no answer at all (Hang), on the path prefixes in Paths (empty: every path) and for the
 // next Count requests (0: until cleared).
 type fault struct {
 	Status int      `json:"status"`
+	Body   string   `json:"body"`
 	Hang   bool     `json:"hang"`
 	Count  int      `json:"count"`
 	Paths  []string `json:"paths"`
@@ -81,6 +82,10 @@ func (s *sink) answer(r *http.Request, body []byte) answer {
 		if f.Hang {
 			<-r.Context().Done()
 			return answer{err: "hang"}
+		}
+		if f.Body != "" {
+			h.Set("Content-Type", "application/json")
+			return answer{status: f.Status, header: h, body: []byte(f.Body)}
 		}
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		return answer{status: f.Status, header: h, body: []byte("posthogtap sink configured to fail")}

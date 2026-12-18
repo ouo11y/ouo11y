@@ -13,7 +13,9 @@ export ANDROID_AVD_HOME=$root/.build/avd
 image=${ANDROID_IMAGE:-system-images;android-35;google_apis;arm64-v8a}
 port=${EMULATOR_PORT:-5580}
 tap_port=${TAP_PORT:-4800}
-host=${PH_HOST:-http://127.0.0.1:$tap_port}
+# With BRIDGE_URL the app talks to a second tap in front of the bridge, whose upstream is the first.
+front_port=${FRONT_PORT:-4490}
+host=http://127.0.0.1:$([ -n "${BRIDGE_URL:-}" ] && echo "$front_port" || echo "$tap_port")
 app=com.example.teashop
 work=$root/.build/android
 mkdir -p "$work" "$ANDROID_AVD_HOME"
@@ -29,9 +31,9 @@ done
 "$ANDROID_HOME/emulator/emulator" -avd posthog-capture -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
   -no-metrics -timezone UTC -gpu swiftshader_indirect >"$work/emulator.log" 2>&1 &
 emulator=$!
-tap=
+tap= front=
 cleanup() {
-  [ -z "$tap" ] || kill "$tap" 2>/dev/null || true
+  [ -z "$tap" ] || kill $tap $front 2>/dev/null || true
   kill "$emulator" 2>/dev/null || true
   wait "$emulator" 2>/dev/null || true
   rm -rf "$ANDROID_AVD_HOME"
@@ -117,10 +119,12 @@ scenario() { # version, name, steps, replay mode, mask, tap flags...
   # Per scenario: the tunnel is lost when the emulator's adb connection drops, which a busy machine causes.
   adb reverse "tcp:${host##*:}" "tcp:${host##*:}" >/dev/null
   adb shell "setprop debug.teashop.host $host; setprop debug.teashop.replay $replay; setprop debug.teashop.mask $mask"
-  # Behind a bridge (PH_HOST) the caller runs the tap.
-  if [ -z "${PH_HOST:-}" ]; then
-    "$root/.build/posthogtap" -listen "127.0.0.1:$tap_port" -dir "$dir" -sink "$@" 2>"$work/tap-$name.log" &
-    tap=$!
+  "$root/.build/posthogtap" -listen "127.0.0.1:$tap_port" -dir "$dir" -sink "$@" 2>"$work/tap-$name.log" &
+  tap=$!
+  if [ -n "${BRIDGE_URL:-}" ]; then
+    rm -rf "$out/sdk-side/android-$version/$name"
+    "$root/.build/posthogtap" -listen "127.0.0.1:$front_port" -dir "$out/sdk-side/android-$version/$name" -forward "$BRIDGE_URL" 2>"$work/front-$name.log" &
+    front=$!
   fi
   adb logcat -c || true
   # Without `|| ...` after the function call, so that set -e still holds inside the steps.
@@ -130,8 +134,8 @@ scenario() { # version, name, steps, replay mode, mask, tap flags...
   set -e
   [ $code = 0 ] || { echo "android $version $name FAILED, see $work/$name-$version.logcat"; failed=1; }
   adb logcat -d >"$work/$name-$version.logcat" || true
-  [ -z "$tap" ] || { kill "$tap"; wait "$tap" 2>/dev/null || true; tap=; }
-  [ -n "${PH_HOST:-}" ] || [ -n "$(ls "$dir" 2>/dev/null)" ] || { echo "android $version $name captured nothing"; failed=1; }
+  kill $tap $front; wait $tap $front 2>/dev/null || true; tap= front=
+  [ -n "$(ls "$dir" 2>/dev/null)" ] || { echo "android $version $name captured nothing"; failed=1; }
   echo "android $version $name: $(ls "$dir" 2>/dev/null | wc -l | tr -d ' ') requests"
 }
 for v in "${versions[@]}"; do

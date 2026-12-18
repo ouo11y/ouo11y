@@ -10,11 +10,18 @@
     "web": "node scripts/build-tap.mjs && playwright test -c web/playwright.config.ts",
     "ios": "bash ios/run.sh",
     "android": "bash android/run.sh",
+    "verify": "node bridge/verify.mjs",
+    "play": "node bridge/play.mjs",
+    "failures": "node scripts/build-tap.mjs && node bridge/failures.mjs",
     "shapes": "node scripts/shapes.mjs",
     "fixtures": "node scripts/fixtures.mjs"
   },
   "devDependencies": {
+    "@ouo11y/kit": "0.3.0",
     "@playwright/test": "1.64.1",
-    "posthog-js": "1.467.0"
+    "esbuild": "0.28.2",
+    "posthog-js": "1.467.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
   }
 }

@@ -297,14 +297,19 @@ func answerLocally(w http.ResponseWriter, req *http.Request, p *project, c class
 	return http.StatusNotFound
 }
 
-// remoteConfig is the smallest document that turns on replay and exception
-// autocapture, with the row's remote_config keys on top.
+// remoteConfig is the smallest document that turns on what the bridge
+// translates, with the row's remote_config keys on top. posthog-js waits for
+// PostHog's word on autocapture: without autocapture_opt_out it sends no click.
 func remoteConfig(p *project, token string) []byte {
 	doc := map[string]any{
 		"token":                 token,
 		"supportedCompression":  []string{"gzip", "gzip-js"},
 		"hasFeatureFlags":       false,
 		"sessionRecording":      map[string]any{"endpoint": "/s/"},
+		"autocapture_opt_out":   false,
+		"elementsChainAsString": true,
+		"captureDeadClicks":     true,
+		"capturePerformance":    map[string]any{"web_vitals": true},
 		"autocaptureExceptions": true,
 		"errorTracking":         map[string]any{"autocaptureExceptions": true},
 	}

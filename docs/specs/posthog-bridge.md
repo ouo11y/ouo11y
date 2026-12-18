@@ -1,6 +1,6 @@
 # PostHog bridge specification
 
-Status: **draft** (2026-12-18), [ADR-0030](../adr/0030-posthog-sdk-bridge.md). Implemented by [`collector/receiver/ouoposthogreceiver`](../../collector/receiver/ouoposthogreceiver/doc.go), tested against one real web capture. Items marked **(verify)** come from reading SDK source or from one web capture ([kb](../../project/kb/vendor-internals/posthog/index.md)) and are settled from real captures before this spec becomes normative; the session that settles one replaces the mark with what it observed.
+Status: **accepted** (2026-12-18), [ADR-0030](../adr/0030-posthog-sdk-bridge.md). Implemented by [`collector/receiver/ouoposthogreceiver`](../../collector/receiver/ouoposthogreceiver/doc.go) and checked against real traffic of posthog-js 1.467.0, posthog-ios 4.5.11 and 3.98.2, and posthog-android 4.3.13 and 3.77.1 (section 12; what the SDKs send is in the [kb](../../project/kb/vendor-internals/posthog/index.md)). React Native and Flutter are specified from the SDK sources and not yet checked.
 
 Scope: requests from posthog-js (web), posthog-ios, posthog-android, and the React Native and Flutter SDKs built on them. Server SDKs are forwarded and not translated.
 
@@ -73,8 +73,8 @@ For tests and for apps that no longer send to PostHog. The bridge answers by its
 | Request | Answer |
 |---|---|
 | capture | `200 {"status":"Ok"}`; `204` with `beacon=1`; V1: `200 {"results":{}}` (an event missing from `results` counts as delivered, an answer without `results` makes the SDK drop the batch); then queued for translation |
-| `/flags`, `/decide` | `200 {"flags":{},"featureFlags":{},"featureFlagPayloads":{},"errorsWhileComputingFlags":false}` for every version: v2 clients read `flags`, older ones need the other two keys (from the SDK sources) **(verify against the SDKs)** |
-| `/array/{token}/config`, `/array/{token}/config.js` | JSON; for `.js` a script that sets `window._POSTHOG_REMOTE_CONFIG[token] = {config, siteApps: []}`, where posthog-js looks for it **(verify)**. Default document: `token`, `supportedCompression`, `hasFeatureFlags: false`, `sessionRecording: {"endpoint": "/s/"}`, `autocaptureExceptions: true`, `errorTracking.autocaptureExceptions: true`. The row's `remote_config` keys replace the default's |
+| `/flags`, `/decide` | `200 {"flags":{},"featureFlags":{},"featureFlagPayloads":{},"errorsWhileComputingFlags":false}` for every version: v2 clients read `flags`, older ones need the other two keys. posthog-js asks with `v=4` and the mobile SDKs with `v=2`; all take this answer |
+| `/array/{token}/config`, `/array/{token}/config.js` | JSON; for `.js` a script that sets `window._POSTHOG_REMOTE_CONFIG[token] = {config, siteApps: []}`, where posthog-js looks for it (it asks for the script only with `opt_in_site_apps`). Default document: `token`, `supportedCompression`, `hasFeatureFlags: false`, `sessionRecording: {"endpoint": "/s/"}`, `autocapture_opt_out: false` (without it posthog-js sends no click), `elementsChainAsString: true`, `captureDeadClicks: true`, `capturePerformance.web_vitals: true`, `autocaptureExceptions: true`, `errorTracking.autocaptureExceptions: true`. The row's `remote_config` keys replace the default's |
 | `/static/*` | forwarded to `assets_upstream` when the row sets one (the scripts are public), else `404` |
 | anything else | `404` |
 | `OPTIONS` | `204` with CORS headers |
@@ -86,12 +86,12 @@ CORS in this mode: the request's `Origin` is echoed in `Access-Control-Allow-Ori
 | Path class | Body shapes |
 |---|---|
 | analytics | `{"api_key", "batch": [event...], "sent_at"}`; V1: `{"created_at", "batch": [event...]}`; a single event object; a bare array of events |
-| replay | a bare array of `$snapshot` events; also `{"api_key","batch":[...]}` **(verify mobile)** |
+| replay | a bare array of `$snapshot` events, each with the token (every SDK observed); `{"api_key","batch":[...]}` is read too |
 | logs | OTLP/JSON `ExportLogsServiceRequest` |
 
 An event is `{uuid, event, timestamp, distinct_id?, properties{...}}`. `distinct_id` is top-level on mobile and in `properties` on web; both are read. In V1 `session_id`, `window_id` and `options` are event fields. A body, or one event of it, that does not parse is counted `malformed`; a field of an unexpected type is read as absent. Different tokens in a body without an envelope: the whole body is skipped (`malformed`), as PostHog rejects it. Inside an envelope a `token` property is the app's own.
 
-**Time.** A record's time is the event's `timestamp` (RFC 3339 or epoch) corrected by the server's rule: when the send time is known (`sent_at` of the event, else of the body, else the header `PostHog-Request-Timestamp`, else `_` in the query, ms), `timestamp + (received_at - sent_at)`, unless the event's `options.disable_skew_correction` is true; else `timestamp` as sent; an event without a timestamp but with `offset` (ms) happened that long before the receipt **(verify which SDKs still send `offset`)**. An event more than 23 h in the future is stamped at receipt.
+**Time.** A record's time is the event's `timestamp` (RFC 3339 or epoch), on the device's clock. Only a clock that is wrong by a minute or more is corrected, by the server's rule: when the send time is known (`sent_at` of the event, else of the body, else the header `PostHog-Request-Timestamp`, else `_` in the query, ms), `timestamp + (received_at - sent_at)`, unless the event's `options.disable_skew_correction` is true. A smaller difference is mostly network time, which differs per request: applied, it would reorder a session's events and move them against its recording, whose times are the device's. An event without a timestamp but with `offset` (ms) happened that long before the receipt (PostHog's API has it; none of the SDKs in section 12 sends it). An event more than 23 h in the future is stamped at receipt.
 
 **Retries.** The SDKs resend a batch with the same event `uuid`s (`retry_count` on web). The bridge remembers the uuids it translated per session (the latest 512; events without a session: per distinct id) and skips repeats, counted `duplicate`. Log records have no uuid: a resent log batch is translated again.
 
@@ -124,8 +124,8 @@ Scope `ouo.rum`, the schema URL of the SDK spec. The event name is set on the re
 
 PostHog sends no session start or end. `$session_id` is a UUIDv7 whose first 48 bits are the session's start in ms.
 
-- **`session.start`**: emitted once per `$session_id`, with the first record the bridge translates for it. Timestamp and `ouo.session.started_at`: the UUIDv7 time when the id is a v7 and that time is within 24 h before the event, else the event's time. (posthog-js stamps the first `$pageview` some ms before it makes the id; that session starts at the pageview.) The device clock's error is corrected only when it is over a minute, so that a repeated start after a restart has the same timestamp. `session.previous_id`: the same `distinct_id`'s latest earlier session, when the bridge knows it.
-- **`session.end`**: not emitted, with one exception: a fatal `$exception` (section 7.3) ends its session once with `ouo.session.end_reason = crash`, `ouo.session.started_at`, `.ended_at` and `.duration_ms` at the exception's time, unless that is before the session's start **(verify which session id a crash reported on the next launch carries)**. Readers fold a session without an end by its last activity, as they do for a killed app.
+- **`session.start`**: emitted once per `$session_id`, with the first record the bridge translates for it. Timestamp and `ouo.session.started_at`: the UUIDv7 time when the id is a v7 and that time is within 24 h before the event, else the event's time. (posthog-js stamps the first `$pageview` some ms before it makes the id; that session starts at the pageview.) The time rule of section 4 applies, so a repeated start after a restart has the same timestamp. `session.previous_id`: the same `distinct_id`'s latest earlier session, when the bridge knows it.
+- **`session.end`**: not emitted, with one exception: a fatal `$exception` (section 7.3) ends its session once with `ouo.session.end_reason = crash`, `ouo.session.started_at`, `.ended_at` and `.duration_ms` at the exception's time. posthog-ios and posthog-android, 3.x and 4.x, report a crash on the next launch with the id of the session that crashed, so the end lands on the right session, after the new session has started. posthog-ios stamps crashes in whole seconds: one that falls before the session's start is moved to the start. Readers fold a session without an end by its last activity, as they do for a killed app.
 - State: an LRU of `max_sessions` (default 200 000), TTL 4 h after the last record; up to 256 windows per session. After a restart a session can get a second `session.start` with the same timestamp.
 
 ## 7. Events
@@ -136,7 +136,7 @@ Translated or not, every event is counted in `ouo_posthog_events_total{event, tr
 
 | PostHog | ouo |
 |---|---|
-| `$pageview` (web) | the browser SDK's navigation record: `url.full` from `$current_url` (sanitised), `browser.navigation.same_document` true when the session already had a pageview in this window. The browser SDK has no referrer attribute, so none is copied |
+| `$pageview` (web) | the browser SDK's navigation record: `url.full` from `$current_url` (sanitised), `browser.navigation.same_document` true when the event has `$prev_pageview_pathname`: posthog-js names the previous pageview of the same page load only, so a full load has none. The browser SDK has no referrer attribute, so none is copied |
 | `$pageleave` (web) | none; `$prev_pageview_duration` is not copied |
 | `$screen` (mobile) | `navigation`: `url.path` = `/` + `$screen_name`, `ouo.navigation.kind = screen`, `ouo.navigation.from` = the session's previous screen from state when it is another one |
 
@@ -146,7 +146,7 @@ Translated or not, every event is counted in `ouo_posthog_events_total{event, tr
 |---|---|
 | `$autocapture` with `$event_type = click` (web) | `browser.user_action.click`: `browser.tag_name`, `browser.css_selector`, `ouo.viewport.width`, `.height`. The target is the innermost link, button or form control of `$elements_chain` (or the older `$elements`), as in the browser SDK; the selector is the SDK's (tags, usable ids and `nth-of-type`, no classes). PostHog sends no click position. `$el_text`, classes, other attribute values and `$input_value` are never copied |
 | `$autocapture` `change`, `submit` (web) | an event `posthog.autocapture.<type>` with `ouo.event.custom = true` and the same target attributes |
-| `$autocapture` (mobile) | `ui.tap` with `ouo.ui.gesture` `tap` (`touch`, `click`, `tap`, `primary_action`, `menu_action`), `long_press` or `swipe`; other types (`toggle`, `value_change`, `submit`, `scroll` ...) become `posthog.autocapture.<type>` as on web. `ouo.ui.target` is the nearest id the app gave (`attr_id`, testID, `ph-label`), else the element's type, never its text or accessibility label; `ouo.ui.view_type`, `ouo.ui.path`, `app.screen.name` from `$screen_name`, else the session's screen. `$touch_x`, `$touch_y` are not copied: the SDKs do not record a position **(verify with captures from posthog-ios and posthog-android)** |
+| `$autocapture` (mobile) | `ui.tap` with `ouo.ui.gesture` `tap` (`touch`, `click`, `tap`, `primary_action`, `menu_action`), `long_press` or `swipe`; other types (`change`, `toggle`, `value_changed`, `submit`, `scroll` ...) become `posthog.autocapture.<type>` as on web. `ouo.ui.target` is the nearest id the app gave (`attr_id`, testID, `ph-label`), else the element's type, never its text or accessibility label; `ouo.ui.view_type`, `ouo.ui.path`, `app.screen.name` from `$screen_name`, else the session's screen. `$touch_x`, `$touch_y` are not copied: ouo's SDKs record no position. posthog-ios puts the text of the touched view, typed text included, in `$elements_chain`; only its tags and ids are read |
 | `$rageclick`, `$dead_click` | `ouo.user_action.frustration`, type `rage` / `dead`, with the click's target attributes |
 | `$$heatmap` | none |
 
@@ -158,12 +158,12 @@ Translated or not, every event is counted in `ouo_posthog_events_total{event, tr
 |---|---|
 | severity, `ouo.exception.fatal` | mobile: `$exception_level` (`fatal` → FATAL and `true`, else ERROR and `false`). Web: always ERROR and no fatal attribute, as the browser SDK |
 | `ouo.posthog.exception_level`, `ouo.posthog.mechanism` | `$exception_level`, `mechanism.type` |
-| `ouo.exception.source` | web: from `mechanism.type` (`onerror` → `error`, `onunhandledrejection` → `unhandledrejection`, `generic` → `error` when `handled` is false, else `manual`; `onconsole` and others: none). posthog-js 1.447 reports an unhandled rejection as `generic`, so it reads as `error` |
+| `ouo.exception.source` | web: from `mechanism.type` (`onerror` → `error`, `onunhandledrejection` → `unhandledrejection`, a handled `generic` → `manual`; everything else: none). posthog-js 1.467 reports a thrown error and an unhandled rejection both as `generic` with `handled` false; they cannot be told apart, so neither gets a source |
 | `ouo.exception.kind` | mobile: `native` (unhandled signal, mach exception, NSException), `unhandledrejection`, `console`, else `captured` when handled, `uncaught` when not |
 | `ouo.posthog.exception_source` | `$exception_source` (mobile, for example `ios.crash_reporter`) |
 | `ouo.posthog.debug_images` | `$debug_images` reduced as the Sentry bridge reduces `debug_meta.images` |
 
-A fatal mobile `$exception` is the session's crash. It is emitted as a fatal `exception` followed by `session.end` with reason `crash` (section 6), not as `app.crash`: `libs/ouo-go` counts a session as crashed from exactly these two records and does not read `app.crash`.
+A fatal mobile `$exception` is the session's crash. It is emitted as a fatal `exception` followed by `session.end` with reason `crash` (section 6), not as `app.crash`: these are the records ouo's own mobile SDK sends for a crash, and `libs/ouo-go` takes a session's health from exactly these two (an `app.crash` would only count as an error).
 
 ### 7.4 Web vitals
 
@@ -194,12 +194,12 @@ One `$snapshot` event becomes one or more `ouo.replay.chunk` records on the Muni
 | `session.id`, `ouo.replay.id` | `$session_id` as in section 5 (PostHog has one recording per session). A `$snapshot` without it is dropped (`replay_no_session`) |
 | `ouo.replay.stream.id` | `$window_id`, else `$session_id`, as 32 hex characters |
 | `ouo.replay.sequence` | a counter per stream, from 0, in translation order (after a restart: below) |
-| `ouo.replay.segment.index` | the sequence of the stream's latest keyframe chunk (0 before the first; after a restart the first chunk's own sequence until the next keyframe) |
+| `ouo.replay.segment.index` | the sequence of the stream's latest keyframe chunk (before the first one: 0, or after a restart the stream's first sequence) |
 | `ouo.replay.keyframe` | the chunk holds a full snapshot (rrweb type 2) |
 | `ouo.replay.start_time`, `.end_time` | first and last rrweb event time in the chunk, as recorded (the device's clock, like the events in the body) |
 | `ouo.replay.format` | `rrweb/2` when `$snapshot_source` is `web` or absent; `posthog-mobile/1` when it is `mobile` |
 | `ouo.replay.encoding` | `gzip` |
-| `ouo.replay.masked` | web: from the recording's `$session_options` custom event, `sessionRecordingOptions`: `false` only when `maskAllInputs` is false and `maskTextSelector` is not set; kept per stream, `true` when unknown. Mobile: `true` **(verify whether the SDK reports its masking options)** |
+| `ouo.replay.masked` | web: from the recording's `$session_options` custom event, `sessionRecordingOptions`: `false` only when `maskAllInputs` is false and `maskTextSelector` is not set; kept per stream, `true` when unknown. Mobile: always `true`, the SDKs' default and not an observation: no SDK reports its masking options, and Muninn requires the attribute |
 | `ouo.replay.sha256`, `ouo.replay.byte_size` | of the chunk body |
 | `ouo.replay.mode` | `session` |
 | `ouo.replay.source.vendor`, `ouo.replay.source.id` | `posthog`, `$session_id` |
@@ -247,8 +247,8 @@ receivers:
 
 service:
   pipelines:
-    logs/posthog:
-      receivers: [ouoposthog]
+    logs/bridges:
+      receivers: [ouosentry, ouoposthog]
       processors: [memory_limiter, ouoratelimit, resource/project]
       exporters: [routing/replay]
 ```

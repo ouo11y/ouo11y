@@ -56,7 +56,7 @@ Unit tests: `npm run -w sdk/browser test`, `npm run -w sdk/react-native test`,
 | Path | What |
 |---|---|
 | `sdk/browser`, `sdk/react-native`, `sdk/ios` | the SDKs (`@ouo11y/browser`, `@ouo11y/react-native`, `OuoReplay`) |
-| `collector/` | `ouo-collector`, the OpenTelemetry Collector distribution that is the only ingest (replay, Sentry bridge, rate limit) |
+| `collector/` | `ouo-collector`, the OpenTelemetry Collector distribution that is the only ingest (replay, Sentry and PostHog bridges, rate limit) |
 | `services/muninn` | Muninn, the replay and debug-file store (Go) |
 | `libs/` | `ouo-go` (Go) and `@ouo11y/kit`, generic libraries for a client's own plugin |
 | `deploy/` | `compose/` local stack and configs, `helm/` chart, `vm/` single-VM install, `envs/` named local environments (`ouo-env`), `images/`, `scripts/` |

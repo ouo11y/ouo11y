@@ -2,7 +2,7 @@
 
 Drives the real PostHog SDKs through one scripted journey per platform and records every request they send. The recordings are the golden fixtures of the PostHog bridge ([spec](../../docs/specs/posthog-bridge.md), [fixtures](../../collector/receiver/ouoposthogreceiver/testdata/golden/README.md)); what they showed is in the kb ([web](../../project/kb/vendor-internals/posthog/web-sdk/observed-capture.md), [mobile](../../project/kb/vendor-internals/posthog/mobile-sdks/observed-capture.md)).
 
-Nothing talks to PostHog. Each app's host is [posthogtap](../../collector/tools/posthogtap/main.go) in `-sink` mode, a fake PostHog that answers as the real one does and writes `<NNNNNN>/{request.json,body.bin,response.json}` per request.
+Nothing talks to PostHog, except that the fake one fetches PostHog's public scripts (`/static/*`) once. Each app's host is [posthogtap](../../collector/tools/posthogtap/main.go) in `-sink` mode, a fake PostHog that answers as the real one does and writes `<NNNNNN>/{request.json,body.bin,response.json}` per request.
 
 ## Run
 
@@ -29,6 +29,7 @@ Mobile runs two versions because the SDKs changed their analytics endpoint and d
 |---|---|
 | `journey-<browser>` (web) | page views, clicks, rage and dead clicks, typed text, web vitals, console, three errors, custom events, identify, unload beacons, replay |
 | `retry-500`, `offline` (web) | the first answers are 500; the browser is offline for a while |
+| `upstream-down` (web, only through a bridge) | PostHog cannot be reached for a while |
 | `no-compression`, `config-js` (web) | `disable_compression` (base64 bodies); `opt_in_site_apps` (remote config as a script) |
 | `replay-unmasked`, `replay-text-masked` (web) | the recorder's masking options, as the recording reports them |
 | `screenshot` (mobile) | screens, taps, text, identify, a handled error, custom events, a log, background and foreground, screenshot replay |
@@ -62,6 +63,52 @@ A few differences between good captures are timing and are expected now and then
 
 `npm run fixtures` copies `captures/` over the golden fixtures, replaces the macOS user name in iOS crash paths, and fails if the user name, host name or time zone of this machine is left anywhere, compressed parts included.
 
+`translated.txt` in each fixture folder is what the receiver makes of it, and goes with the fixtures: write it with `go test -run TestGolden -update .` in the receiver's folder and read its diff.
+
 ## Through a bridge
 
-Start the bridge and a tap behind it, then set `PH_HOST=http://127.0.0.1:<bridge port>` for any of the three commands: the apps use it as their host and the scripts start no tap of their own.
+The same journeys end to end: SDK, tap, bridge, tap (the fake PostHog). The first tap records what the SDK sent, the second what PostHog got; `verify` then compares the two, and the second with Loki, Muninn and `libs/ouo-go`. Start the bridge on an [env](../../deploy/envs/README.md) with the second tap as its upstream:
+
+```bash
+OUO_POSTHOG_UPSTREAM=http://host.docker.internal:4500 OUO_POSTHOG_TOKEN=phc_goldenfixturetoken000000000000000000000000000 OUO_POSTHOG_SERVICE_NAME=tea-shop ../../deploy/envs/ouo-env up
+```
+
+```bash
+eval "$(../../deploy/envs/ouo-env env)" && export BRIDGE_URL=$OUO_POSTHOG_URL TAP_PORT=4500
+```
+
+```bash
+npm run web       # about 5 minutes: one upstream, so one scenario at a time
+```
+
+```bash
+npm run ios       # and npm run android: one after the other
+```
+
+```bash
+npm run verify    # prints a line per check, exits 1 when one fails, writes captures/verify.json
+```
+
+```bash
+npm run play -- web-posthog-js-1.467.0/journey-chromium    # the replay in the @ouo11y/kit player, with a screenshot
+```
+
+`npm run verify -- captures web-posthog-js-1.467.0` checks one platform, or one scenario of it. What it checks:
+
+| Check | Passes when |
+|---|---|
+| bytes | every request reached PostHog with the same body and headers, and the SDK got PostHog's answer; requests the bridge dropped because PostHog was down are counted apart |
+| records | every event PostHog took has exactly the records the spec gives it, found by its uuid, with its session; no record belongs to no event. The expectation is worked out from the capture, not by the receiver |
+| logs, session.start, privacy | the log records are all there; one start per session; no typed text in any record |
+| replay | Muninn holds every recorded event, equal and in order, in sequences without a gap |
+| readers | `libs/ouo-go` lists the sessions with the right health, pages and replay, and a funnel over them counts the orders |
+
+The harness apps name the bridge by `127.0.0.1`, so a tap runs on this machine, not in the env.
+
+## Failure cases
+
+```bash
+(cd ../../collector && builder --config builder.yaml) && npm run failures
+```
+
+About 40 seconds, no stack: it starts the collector binary with [failures.yaml](bridge/failures.yaml), a tap, and Chromium for the cases a browser decides. It covers `upstream: none` (CORS, remote config as JSON and as a script, replay), unknown tokens with and without `passthrough_upstream`, bodies over the limits and a gzip bomb, `quota_limited` recordings, and an upstream that answers 500, hangs or is gone.

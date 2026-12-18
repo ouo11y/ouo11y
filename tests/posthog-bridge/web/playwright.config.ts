@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // Same conventions as sdk/browser/e2e (three browsers, pages on an overridable port), but parallel:
-// every worker has its own tap on TAP_PORT + worker. Behind a bridge (PH_HOST) there is one tap, so one worker.
+// every worker has its own tap on TAP_PORT + worker. A bridge (BRIDGE_URL) has one upstream, so one worker.
 const PAGE_PORT = Number(process.env.PAGE_PORT ?? 4510);
 process.env.PAGE_PORT = String(PAGE_PORT);
 
@@ -14,7 +14,7 @@ export default defineConfig({
   testDir: ".",
   outputDir: "../test-results",
   fullyParallel: true,
-  workers: process.env.PH_HOST ? 1 : 5,
+  workers: process.env.BRIDGE_URL ? 1 : 5,
   retries: 0,
   timeout: 180_000,
   reporter: "list",
