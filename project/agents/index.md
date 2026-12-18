@@ -39,3 +39,4 @@ One folder per agent or team. Each folder has `index.md`, `tracker.md` and `summ
 | [beta-demo](beta-demo/) | The beta demo: OpenTelemetry Demo on ouo, every feature end to end (`examples/otel-demo/`, `project/kb/demo/`) | beta |
 
 Folders for agents that have not run yet are created by the orchestrator when the phase starts.
+| [posthog-bridge](posthog-bridge/) | The PostHog SDK bridge (ADR-0030, `docs/specs/posthog-bridge.md`): `collector/receiver/ouoposthogreceiver`, `collector/tools/posthogtap`, its wiring in `deploy/`, the capture harness `tests/posthog-bridge/` | bridge |
