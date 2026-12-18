@@ -23,6 +23,8 @@ Start with the explainer.
 | [mobile-sdks/sdks-ios-android-rn.md](mobile-sdks/sdks-ios-android-rn.md) | How are the iOS, Android and React Native SDKs built, configured and made reliable (file queues, retries, crashes)? |
 | [mobile-sdks/replay-wireframe-vs-screenshot.md](mobile-sdks/replay-wireframe-vs-screenshot.md) | What is the mobile wireframe schema, how does screenshot mode encode frames, and what are the size, privacy and fidelity trade-offs? |
 | [wire-format/endpoints-and-payloads.md](wire-format/endpoints-and-payloads.md) | Which endpoints, headers, compression and limits apply, what is the JSON of each event type, and how is `$snapshot` chunked? |
+| [wire-format/capture-v1.md](wire-format/capture-v1.md) | How do current mobile SDKs send analytics, and what answer do they need? |
+| [wire-format/payload-facts.md](wire-format/payload-facts.md) | Which wire details mislead a reader: exception order, uncaught or not, autocapture, logs, flags |
 | [wire-format/fixtures/](wire-format/fixtures/) | Captured web requests (token redacted), listed in the wire-format entry |
 | [reliability/delivery-and-retries.md](reliability/delivery-and-retries.md) | How are events batched, flushed at page hide, retried, held offline and quota-limited, and when is data dropped? |
 | [storage/storage-and-ingestion.md](storage/storage-and-ingestion.md) | Which Kafka topics and ClickHouse tables hold events, sessions and replay metadata, how are replay blocks stored in S3, and how do retention and deletion work? |

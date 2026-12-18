@@ -4,7 +4,8 @@
 [OpenTelemetry Collector Builder (ocb)](https://github.com/open-telemetry/opentelemetry-collector/tree/main/cmd/builder).
 It is the only internet-facing ingest of ouo (ADR-0007): browsers, phones and backends send
 OTLP (replay chunks included, ADR-0019) to it with a project credential, and apps that use the Sentry SDKs send
-their envelopes to it unchanged (ADR-0008). Muninn, Loki, Tempo and Mimir stay
+their envelopes to it unchanged (ADR-0008); apps that use the PostHog SDKs do the same with
+their requests (ADR-0030). Muninn, Loki, Tempo and Mimir stay
 internal.
 
 ## What is in the distribution
@@ -15,7 +16,7 @@ versions as `otel/opentelemetry-collector-contrib:0.160.0`.
 | Kind | Components |
 |---|---|
 | Extensions | `basicauth`, `health_check`, **`ouoauth`**, **`ouoratelimit`** |
-| Receivers | `otlp`, **`ouosentry`** |
+| Receivers | `otlp`, **`ouosentry`**, **`ouoposthog`** |
 | Processors | `memory_limiter`, `batch`, `attributes`, `resource`, `transform`, **`ouoratelimit`** |
 | Exporters | `otlp_grpc`, `otlp_http`, `debug` |
 | Connectors | `routing` (sends replay chunks to Muninn and drops the Sentry bridge's video chunks) |
@@ -30,6 +31,9 @@ collector/
   receiver/ouosentryreceiver/           POST /api/{id}/envelope/ -> forward to Sentry unchanged, then
                                         sessions, errors, spans, logs, replay breadcrumbs and video
                                         replay chunks (ADR-0008)
+  receiver/ouoposthogreceiver/          any PostHog SDK request -> forward to PostHog unchanged, then
+                                        sessions, navigation, clicks, errors, vitals, logs, custom
+                                        events and replay chunks (ADR-0030)
   tools/sentrytap/                      records Sentry SDK traffic, fakes Sentry, proves byte-identical forwarding
   processor/ouoratelimitprocessor/      token buckets per project and per client; its
     ouoratelimitextension/              sub-package is the receiver middleware sharing them
@@ -54,14 +58,14 @@ cd collector && builder --config builder.yaml          # -> collector/dist/ouo-c
 docker build -t ouo/collector:dev collector
 
 # Component tests
-for m in receiver/ouosentryreceiver processor/ouoratelimitprocessor extension/ouoauthextension tools/sentrytap; do
+for m in receiver/ouosentryreceiver receiver/ouoposthogreceiver processor/ouoratelimitprocessor extension/ouoauthextension tools/sentrytap; do
   (cd collector/$m && go vet ./... && go test -race ./...)
 done
 ```
 
 The image is distroless (`gcr.io/distroless/static-debian12:nonroot`), entrypoint
 `/ouo-collector`, default command `--config=/etc/otelcol/config.yaml`, ports 4317 4318
-4320 13133. Mount the config and the htpasswd file into `/etc/otelcol/`.
+4320 4321 13133. Mount the config and the htpasswd file into `/etc/otelcol/`.
 
 ## Adding the components to another distribution
 
@@ -131,7 +135,7 @@ calling the pipeline, so the processor never sees empty requests. The `ouorateli
 processor's buckets before the receiver decodes it, answers 429 + `Retry-After` (OTLP
 `Status` body in the request's encoding; gRPC `RESOURCE_EXHAUSTED` + `RetryInfo`), and marks
 the request so the processor does not charge it again. Receivers without the middleware
-(`ouosentry`) are still charged by the processor.
+(`ouosentry`, `ouoposthog`) are still charged by the processor.
 
 ```yaml
 extensions:
@@ -228,3 +232,36 @@ go run ./tools/sentrytap -listen 127.0.0.1:4410 -dir caps/A -forward http://loca
 # point the app DSN at 127.0.0.1:4410, use the app, then:
 go run ./tools/sentrytap compare caps/A caps/B    # exit 0: every request arrived byte-identical
 ```
+
+## PostHog SDK bridge (`ouoposthog`)
+
+Apps instrumented with a PostHog SDK change only their host: `api_host` in posthog-js (keep
+`ui_host`), `host` in posthog-ios, posthog-android, React Native and Flutter. The token stays.
+
+The receiver takes every path. It finds the project token (path, query, `Authorization` on
+`/i/v1/*`, or the body), forwards the raw request to the project's PostHog, or to its assets host
+for `/static/*` and `/array/*`, and streams the answer back unchanged. When PostHog cannot be
+reached it aborts the connection, so the SDK keeps its events and retries. Capture requests
+PostHog accepted are translated off the request path into logs-pipeline records and Muninn
+replay chunks. There are no traces. Mapping, and what is not yet verified with real mobile
+captures: `docs/specs/posthog-bridge.md`.
+
+```yaml
+receivers:
+  ouoposthog:
+    endpoint: 0.0.0.0:4321
+    max_request_body_size: 26214400                   # PostHog's own replay limit
+    passthrough_upstream: https://us.i.posthog.com    # requests without a known token
+    projects:
+      - tokens: ["phc_..."]
+        upstream: https://us.i.posthog.com            # or none: answer locally
+        ouo_project_id: web-store
+        service_name: web-store
+```
+
+Set `passthrough_upstream` in front of a production project: without it an unknown token gets
+`401`. Metrics: `ouo_posthog_requests_total`, `ouo_posthog_upstream_duration_seconds`,
+`ouo_posthog_events_total`, `ouo_posthog_translate_dropped_total`, `ouo_posthog_queue_bytes`.
+**Run it as exactly one replica**, like `ouosentry`: sessions and replay sequence numbers are in
+memory. One worker translates; on an Apple M5 it does 900 replay or 2 800 event requests of the
+size in `testdata/web-kb` per second.

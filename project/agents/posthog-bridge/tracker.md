@@ -1,7 +1,7 @@
 # posthog-bridge tracker
 
 - [x] 2026-12-18 Design: ADR-0030 and the draft spec, from the Sentry bridge and the PostHog kb (`project/kb/vendor-internals/posthog/`).
-- [ ] Receiver `ouoposthog` with unit tests (session `receiver`).
+- [x] 2026-12-18 Receiver `ouoposthog` with unit tests (session `receiver`, [summary](summaries/2026-12-18-receiver.md)).
 - [ ] Real SDK captures as golden fixtures: posthog-js, posthog-ios, posthog-android where an emulator exists (session `capture`).
 - [ ] Wiring in compose, `ouo-env` and Helm; end-to-end run on an env; spec **(verify)** marks settled (session `validate`).
 - [ ] Review by a second session, pull request.
