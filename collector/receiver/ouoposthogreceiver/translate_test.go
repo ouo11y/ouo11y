@@ -305,7 +305,7 @@ func TestMobileLogs(t *testing.T) {
 func TestNavigation(t *testing.T) {
 	tr := newTestTranslator(t)
 	url := `"$current_url":"https://u:p@shop.example/a?q=secret&b#frag"`
-	recs := tr.body(classEvents, testNow, `[`+web("$pageview", url)+`,`+web("$pageview", url+`,"n":1`)+`,`+web("$pageleave", `"$prev_pageview_duration":3`)+`]`)
+	recs := tr.body(classEvents, testNow, `[`+web("$pageview", url)+`,`+web("$pageview", url+`,"$prev_pageview_pathname":"/a"`)+`,`+web("$pageleave", `"$prev_pageview_duration":3`)+`]`)
 	if len(recs) != 3 {
 		t.Fatalf("%d records", len(recs))
 	}
