@@ -69,7 +69,7 @@ type posthogReceiver struct {
 	next     consumer.Logs
 	projects map[string]*project // by token
 	// passthrough takes what the table does not match (nil: 401/404); tokenless
-	// takes assets and preflights, which carry no token.
+	// takes assets and preflights, which carry no token, and unreadable bodies.
 	passthrough, tokenless *project
 	client                 *http.Client
 
@@ -225,12 +225,14 @@ func (r *posthogReceiver) handle(w http.ResponseWriter, req *http.Request) {
 		r.count("", c, "rejected", 0)
 		return
 	}
-	token := requestToken(req, body, r.cfg.MaxTranslateBytes)
+	token, readable := requestToken(req, body, r.cfg.MaxTranslateBytes)
 	p := r.projects[token]
+	translate := p != nil && c.capture() && req.Method == http.MethodPost
 	if p == nil {
 		p = r.passthrough
 	}
-	if p == nil && token == "" && (c == classAssets || req.Method == http.MethodOptions) {
+	if p == nil && (!readable || token == "" && (c == classAssets || req.Method == http.MethodOptions)) {
+		// PostHog reads the token of a body the bridge cannot read.
 		p = r.tokenless
 	}
 	if p == nil {
@@ -244,7 +246,9 @@ func (r *posthogReceiver) handle(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	translate := p != r.passthrough && c.capture() && req.Method == http.MethodPost
+	if !readable && !translate && c.capture() {
+		r.drop(p, "encoding")
+	}
 	upstream := p.upstream
 	if c == classAssets && (p.upstream != nil || strings.HasPrefix(req.URL.Path, "/static/")) {
 		upstream = p.assets
@@ -283,9 +287,11 @@ func (r *posthogReceiver) handle(w http.ResponseWriter, req *http.Request) {
 
 // forwardHeader is the request's header for the upstream: every end-to-end
 // header as sent, with the client address appended to X-Forwarded-For
-// (PostHog takes the user's IP and GeoIP from it).
+// (PostHog takes the user's IP and GeoIP from it). Cookies stay here: on a
+// bridge under the app's own domain they are the app's, and no SDK needs them.
 func forwardHeader(req *http.Request) http.Header {
 	h := endToEnd(req.Header)
+	h.Del("Cookie")
 	if ip := clientIP(req.RemoteAddr); ip != "" {
 		h.Set("X-Forwarded-For", strings.Join(append(req.Header.Values("X-Forwarded-For"), ip), ", "))
 	}
@@ -312,7 +318,7 @@ func endToEnd(in http.Header) http.Header {
 }
 
 // proxy sends the request to base unchanged (method, path, query, body, end-to-end
-// headers) and streams the answer back unchanged. status is 0 when nothing was
+// headers but cookies) and streams the answer back unchanged. status is 0 when nothing was
 // written to w. An error means the SDK must not see a complete answer. With
 // keep, the start of the answer's body is returned as well.
 func (r *posthogReceiver) proxy(w http.ResponseWriter, req *http.Request, base *url.URL, body []byte, keep bool, onHeaders func()) (status int, answer []byte, err error) {

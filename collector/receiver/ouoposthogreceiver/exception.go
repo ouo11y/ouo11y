@@ -24,8 +24,9 @@ type phException struct {
 		Handled json.RawMessage `json:"handled"`
 	} `json:"mechanism"`
 	Stacktrace struct {
-		Frames []phFrame `json:"frames"`
+		Frames json.RawMessage `json:"frames"`
 	} `json:"stacktrace"`
+	frames []phFrame
 }
 
 type phFrame struct {
@@ -41,8 +42,8 @@ type phFrame struct {
 }
 
 func (r *record) exception(p props) {
-	var list []phException
-	if json.Unmarshal(p["$exception_list"], &list) != nil || len(list) == 0 {
+	list := readExceptions(p["$exception_list"])
+	if len(list) == 0 {
 		// Before the list, SDKs sent the error in two properties.
 		list = []phException{{Type: flexString(p.str("$exception_type")), Value: flexString(p.str("$exception_message"))}}
 	}
@@ -89,6 +90,29 @@ func (r *record) exception(p props) {
 	if fatal {
 		r.crash()
 	}
+}
+
+// readExceptions reads $exception_list; nil when an entry is not an exception.
+func readExceptions(raw json.RawMessage) (list []phException) {
+	for _, raw := range items(raw, maxExceptions) {
+		var e phException
+		if json.Unmarshal(raw, &e) != nil {
+			return nil
+		}
+		// The crash site is last: of too many frames those at the end count.
+		frames := items(e.Stacktrace.Frames, maxFields)
+		frames = frames[max(0, len(frames)-maxFrames):]
+		e.Stacktrace.Frames = nil
+		for _, raw := range frames {
+			var f phFrame
+			if json.Unmarshal(raw, &f) != nil {
+				return nil
+			}
+			e.frames = append(e.frames, f)
+		}
+		list = append(list, e)
+	}
+	return list
 }
 
 // crash ends the session at its fatal exception, the one end PostHog's data
@@ -156,8 +180,8 @@ func renderStack(list []phException) string {
 			b.WriteString(": " + string(e.Value))
 		}
 		b.WriteByte('\n')
-		for j := len(e.Stacktrace.Frames) - 1; j >= 0 && b.Len() <= maxStackBytes; j-- {
-			f := e.Stacktrace.Frames[j]
+		for j := len(e.frames) - 1; j >= 0 && b.Len() <= maxStackBytes; j-- {
+			f := e.frames[j]
 			b.WriteString("  at " + firstString(string(f.Function), "?") + " (" + f.location() + ")")
 			if string(f.InApp) == "true" {
 				b.WriteString(" [in app]")
@@ -211,20 +235,17 @@ type debugImage struct {
 
 // usedDebugImages keeps the images the stack points into, by name, not path.
 func usedDebugImages(raw json.RawMessage, list []phException) (out []debugImage) {
-	var images []debugImage
-	if json.Unmarshal(raw, &images) != nil {
-		return nil
-	}
 	used := map[string]bool{}
 	for _, e := range list {
-		for _, f := range e.Stacktrace.Frames {
+		for _, f := range e.frames {
 			if f.ImageAddr != "" {
 				used[strings.ToLower(string(f.ImageAddr))] = true
 			}
 		}
 	}
-	for _, img := range images {
-		if used[strings.ToLower(string(img.ImageAddr))] && len(out) < maxDebugImages {
+	for _, raw := range items(raw, maxFields) {
+		var img debugImage
+		if json.Unmarshal(raw, &img) == nil && used[strings.ToLower(string(img.ImageAddr))] && len(out) < maxDebugImages {
 			img.CodeFile = flexString(path.Base(string(img.CodeFile)))
 			out = append(out, img)
 		}

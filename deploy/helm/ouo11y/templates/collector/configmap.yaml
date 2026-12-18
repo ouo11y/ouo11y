@@ -90,12 +90,14 @@ data:
       # PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md).
       ouoposthog:
         endpoint: 0.0.0.0:4321
+        passthrough_upstream: {{ .passthroughUpstream | quote }}
         projects:
           - tokens: [{{ .token | quote }}]
             upstream: {{ .upstream | quote }}
             assets_upstream: {{ .assetsUpstream | quote }}
             ouo_project_id: {{ .ouoProjectId | quote }}
             service_name: {{ .serviceName | quote }}
+            copy_properties: {{ .copyProperties }}
       {{- end }}
       {{- end }}
 
@@ -249,9 +251,15 @@ data:
           processors: [transform/replay-ref, transform/events, batch]
           exporters: [otlp_http/loki]
         # Bridge output; the project is in the client context (auth.username).
-        logs/bridges:
-          receivers: [ouosentry{{ if .Values.collector.posthog.enabled }}, ouoposthog{{ end }}]
+        logs/sentry:
+          receivers: [ouosentry]
           processors: [memory_limiter, ouoratelimit, resource/project]
           exporters: [routing/replay]
+        {{- if .Values.collector.posthog.enabled }}
+        logs/posthog:
+          receivers: [ouoposthog]
+          processors: [memory_limiter, ouoratelimit, resource/project]
+          exporters: [routing/replay]
+        {{- end }}
     {{- end }}
 {{- end }}

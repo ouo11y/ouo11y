@@ -243,8 +243,9 @@ The receiver takes every path. It finds the project token (path, query, `Authori
 for `/static/*` and `/array/*`, and streams the answer back unchanged. When PostHog cannot be
 reached it aborts the connection, so the SDK keeps its events and retries. Capture requests
 PostHog accepted are translated off the request path into logs-pipeline records and Muninn
-replay chunks. There are no traces. Mapping, and what is not yet verified with real mobile
-captures: `docs/specs/posthog-bridge.md`.
+replay chunks. There are no traces. The mapping, and what it was verified with (posthog-js,
+posthog-ios and posthog-android; not React Native, Flutter or a real PostHog):
+`docs/specs/posthog-bridge.md`.
 
 ```yaml
 receivers:
@@ -260,7 +261,8 @@ receivers:
 ```
 
 Set `passthrough_upstream` in front of a production project: without it an unknown token gets
-`401`. Metrics: `ouo_posthog_requests_total`, `ouo_posthog_upstream_duration_seconds`,
+`401`. A body whose project the bridge cannot read is always forwarded, and not translated; the
+app's cookies are never forwarded. Metrics: `ouo_posthog_requests_total`, `ouo_posthog_upstream_duration_seconds`,
 `ouo_posthog_events_total`, `ouo_posthog_translate_dropped_total`, `ouo_posthog_queue_bytes`.
 **Run it as exactly one replica**, like `ouosentry`: sessions and replay sequence numbers are in
 memory. One worker translates; on an Apple M5 it does 900 replay or 2 800 event requests of the

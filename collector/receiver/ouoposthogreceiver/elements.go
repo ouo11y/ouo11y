@@ -1,7 +1,6 @@
 package ouoposthogreceiver // import "github.com/ouo11y/ouo11y/collector/receiver/ouoposthogreceiver"
 
 import (
-	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,63 +22,104 @@ func (p props) elements() []element {
 	if chain := p.str("$elements_chain"); chain != "" {
 		return parseChain(chain)
 	}
-	var list []map[string]json.RawMessage
-	_ = json.Unmarshal(p["$elements"], &list)
 	var out []element
-	for _, m := range list {
-		e := element{tag: cleanTag(rawString(m["tag_name"])), role: rawString(m["attr__role"])}
-		e.nth, _ = strconv.Atoi(rawString(m["nth_of_type"]))
+	for _, raw := range items(p["$elements"], maxElements) {
+		m, _ := fields(raw)
+		e := element{tag: cleanTag(m.str("tag_name")), role: m.str("attr__role")}
+		e.nth, _ = strconv.Atoi(m.str("nth_of_type"))
 		for _, k := range []string{"attr__ph-label", "attr__testID", "attr_id", "attr__id"} {
-			e.id = firstString(e.id, rawString(m[k]))
+			e.id = firstString(e.id, m.str(k))
 		}
 		out = append(out, e)
 	}
 	return out
 }
 
-// chainAttrRe finds where the attributes of a chain element start: the first
-// ":" followed by `name="`. A class can hold a ":" of its own (`hover:flex`), and
-// so can the name of an HTML attribute (`attr__@click.prevent`, `attr__x-on:click`).
-var chainAttrRe = regexp.MustCompile(`^:?(attr_[^"=\s]*|[A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"`)
+// chainScanner finds the attributes of an $elements_chain: `name="value"`, the
+// first one after a ":". A class can hold a ":" of its own (`hover:flex`), and so
+// can the name of an HTML attribute (`attr__@click.prevent`, `attr__x-on:click`),
+// so every ":" may start one. It remembers where the last look ended, or a
+// chain of nothing but ":attr_" would be read again from each of them.
+type chainScanner struct {
+	s        string
+	stop     int  // the first `"`, "=" or space at or after the last look
+	unclosed bool // the value at stop has no end, and so has no later one
+}
+
+// attr reads the attribute at i; end is 0 when there is none.
+func (c *chainScanner) attr(i int) (name, value string, end int) {
+	if c.stop < i {
+		c.stop = len(c.s)
+		if n := strings.IndexAny(c.s[i:], "\"= \t\n\f\r"); n >= 0 {
+			c.stop = i + n
+		}
+	}
+	if c.unclosed || !strings.HasPrefix(c.s[c.stop:], `="`) {
+		return "", "", 0
+	}
+	const plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+	name = c.s[i:c.stop]
+	if name == "" || !strings.HasPrefix(name, "attr_") && strings.TrimLeft(name, plain) != "" {
+		return "", "", 0
+	}
+	start := c.stop + 2
+	for j := start; j < len(c.s); j++ {
+		switch c.s[j] {
+		case '\\':
+			j++
+		case '"':
+			return name, c.s[start:j], j + 1
+		}
+	}
+	c.unclosed = true
+	return "", "", 0
+}
 
 // parseChain reads PostHog's $elements_chain: `tag.class.class:name="value"name="value"`
 // for each element, joined with ";", with `\"` for a quote in a value. The SDKs do
 // not escape a backslash, so a value that ends in one cannot be told from what
-// follows: the rest of such a chain is left out, or typed text could pass for a tag.
-func parseChain(s string) []element {
-	var out []element
-	for s != "" {
+// follows: the rest of such a chain is left out, or typed text could pass for a
+// tag. It takes time in proportion to the chain, whatever is in it.
+func parseChain(s string) (out []element) {
+	c := &chainScanner{s: s, stop: -1}
+	for i := 0; i < len(s) && len(out) < maxElements; i++ {
 		// The tag and the classes end at ";" or at the first attribute.
-		end := 0
-		for end < len(s) && s[end] != ';' && (s[end] != ':' || !chainAttrRe.MatchString(s[end:])) {
-			end++
+		start := i
+		for ; i < len(s) && s[i] != ';'; i++ {
+			if s[i] == ':' {
+				if _, _, end := c.attr(i + 1); end > 0 {
+					break
+				}
+			}
 		}
-		tag := s[:end]
+		tag := s[start:i]
 		if i := strings.IndexAny(tag, `.:"`); i >= 0 {
 			tag = tag[:i]
 		}
 		e := element{tag: cleanTag(tag)}
-		for s = s[end:]; ; {
-			m := chainAttrRe.FindStringSubmatch(s)
-			if m == nil {
+		for i < len(s) {
+			at := i
+			if s[i] == ':' {
+				at++
+			}
+			name, value, end := c.attr(at)
+			if end == 0 {
 				break
 			}
-			s = s[len(m[0]):]
-			v := strings.ReplaceAll(m[2], `\"`, `"`)
-			switch m[1] {
+			i = end
+			switch name {
 			case "attr_id", "attr__id", "attr__testID", "attr__ph-label":
-				e.id = firstString(e.id, v)
+				e.id = firstString(e.id, strings.ReplaceAll(value, `\"`, `"`))
 			case "attr__role":
-				e.role = v
+				e.role = value
 			case "nth-of-type":
-				e.nth, _ = strconv.Atoi(v)
+				e.nth, _ = strconv.Atoi(value)
 			}
 		}
 		out = append(out, e)
-		if !strings.HasPrefix(s, ";") {
+		if i < len(s) && s[i] != ';' {
 			break
 		}
-		s = s[1:]
 	}
 	return out
 }
@@ -132,7 +172,7 @@ func cssSelector(els []element) string {
 // cleanSelector takes the class names and unusable ids out of a selector
 // web-vitals made (`html>body>div.card`).
 func cleanSelector(s string) string {
-	parts := strings.Split(s, ">")
+	parts := strings.Split(truncate(s, 4<<10), ">")
 	for i, p := range parts {
 		tag, id, _ := strings.Cut(strings.TrimSpace(p), "#")
 		tag, _, _ = strings.Cut(tag, ".")
@@ -151,10 +191,13 @@ var (
 	lineColRe   = regexp.MustCompile(`(?::\d+){1,2}$`)
 )
 
+// maxURLBytes is more than browsers and servers take in practice.
+const maxURLBytes = 16 << 10
+
 // sanitizeURL applies the browser SDK's default rules (core/url.ts):
 // credentials and query values become REDACTED, the fragment is dropped.
 func sanitizeURL(s string) string {
-	s, _, _ = strings.Cut(s, "#")
+	s, _, _ = strings.Cut(truncate(s, maxURLBytes), "#")
 	s, query, hasQuery := strings.Cut(s, "?")
 	s = urlUserRe.ReplaceAllString(s, "${1}//REDACTED:REDACTED@")
 	if hasQuery {

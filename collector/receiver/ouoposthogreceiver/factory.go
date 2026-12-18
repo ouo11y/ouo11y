@@ -25,6 +25,10 @@ func createDefaultConfig() component.Config {
 	sc := confighttp.NewDefaultServerConfig()
 	sc.NetAddr.Endpoint = "0.0.0.0:4321"
 	sc.MaxRequestBodySize = 25 << 20 // PostHog's own replay limit
+	// It would count from the request's headers and so cover the upload and the
+	// upstream as well: a phone on a slow network got no answer to what PostHog
+	// had taken, and sent it again.
+	sc.WriteTimeout = 0
 	return &Config{
 		ServerConfig:        sc,
 		UpstreamTimeout:     10 * time.Second,

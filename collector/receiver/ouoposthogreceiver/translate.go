@@ -49,18 +49,23 @@ func newTranslator(cfg *Config, count func(*project, string, bool), drop func(*p
 // phEvent is a PostHog event of any generation of the API: V1 moved the
 // session and window ids from the properties to the event.
 type phEvent struct {
-	UUID       flexString      `json:"uuid"`
-	Event      flexString      `json:"event"`
-	Timestamp  flexString      `json:"timestamp"`
-	Offset     flexString      `json:"offset"`
-	SentAt     flexString      `json:"sent_at"`
-	APIKey     flexString      `json:"api_key"`
-	Token      flexString      `json:"token"`
-	DistinctID flexString      `json:"distinct_id"`
-	SessionID  flexString      `json:"session_id"`
-	WindowID   flexString      `json:"window_id"`
-	Options    json.RawMessage `json:"options"`
-	Properties props           `json:"properties"`
+	props      // the event's own fields
+	properties props
+}
+
+func parseEvent(raw json.RawMessage) (ev phEvent, ok bool) {
+	if ev.props, ok = fields(raw); !ok {
+		return ev, false
+	}
+	if p := ev.props["properties"]; len(p) > 0 && string(p) != "null" {
+		ev.properties, ok = fields(p)
+	}
+	return ev, ok
+}
+
+// token is the project token the event itself names.
+func (ev phEvent) token() string {
+	return firstString(ev.str("api_key"), ev.str("token"), ev.properties.str("token"))
 }
 
 type props map[string]json.RawMessage
@@ -72,29 +77,31 @@ func (p props) num(k string) (float64, bool) {
 	return f, err == nil && !math.IsInf(f, 0) && !math.IsNaN(f)
 }
 
-// parseEvents returns the events of a body, the request's sent_at when the
-// body has it, and whether an envelope or the V1 request named the project, so
-// that the events do not have to.
+var errMalformed = errors.New("malformed body")
+
+// parseEvents returns the events of a body (of too many, maxEvents+1), the
+// request's sent_at when the body has it, and whether an envelope or the V1
+// request named the project, so that the events do not have to.
 func parseEvents(text []byte) (events []json.RawMessage, sent time.Time, envelope bool, err error) {
-	text = bytes.TrimSpace(text)
-	if len(text) > 0 && text[0] == '[' {
-		err = json.Unmarshal(text, &events)
-		return events, sent, false, err
+	if !json.Valid(text) {
+		return nil, sent, false, errMalformed
 	}
-	var env struct {
-		APIKey flexString        `json:"api_key"`
-		Token  flexString        `json:"token"`
-		SentAt flexString        `json:"sent_at"`
-		V1     flexString        `json:"created_at"`
-		Batch  []json.RawMessage `json:"batch"`
+	if text = bytes.TrimSpace(text); text[0] == '[' {
+		return items(text, maxEvents+1), sent, false, nil
 	}
-	if err = json.Unmarshal(text, &env); err != nil {
-		return nil, sent, false, err
+	env, ok := fields(text)
+	if !ok {
+		return nil, sent, false, errMalformed
 	}
-	if env.Batch == nil {
-		env.Batch = []json.RawMessage{text}
+	switch batch := env["batch"]; {
+	case len(batch) == 0 || string(batch) == "null":
+		events = []json.RawMessage{text}
+	case batch[0] == '[':
+		events = items(batch, maxEvents+1)
+	default:
+		return nil, sent, false, errMalformed
 	}
-	return env.Batch, parseTime(string(env.SentAt)), env.APIKey != "" || env.Token != "" || env.V1 != "", nil
+	return events, parseTime(env.str("sent_at")), firstString(env.str("api_key"), env.str("token"), env.str("created_at")) != "", nil
 }
 
 func (t *translator) translate(j job) []plog.Logs {
@@ -121,27 +128,28 @@ func (t *translator) translate(j job) []plog.Logs {
 		t.drop(j.project, "malformed")
 		return nil
 	}
-	events := make([]phEvent, 0, len(raws))
-	for _, raw := range raws {
-		var ev phEvent
-		if json.Unmarshal(raw, &ev) != nil {
-			t.drop(j.project, "malformed")
-			continue
+	if len(raws) > maxEvents {
+		t.drop(j.project, "too_many_events")
+		raws = raws[:maxEvents]
+	}
+	if !envelope {
+		// Every event names the project; PostHog rejects a mix.
+		for _, raw := range raws {
+			if ev, _ := parseEvent(raw); ev.token() != "" && ev.token() != j.token {
+				t.drop(j.project, "malformed")
+				return nil
+			}
 		}
-		// In a body without an envelope every event names the project; PostHog
-		// rejects a mix.
-		own := firstString(string(ev.APIKey), string(ev.Token), ev.Properties.str("token"))
-		if !envelope && own != "" && own != j.token {
-			t.drop(j.project, "malformed")
-			return nil
-		}
-		events = append(events, ev)
 	}
 	if sent.IsZero() {
 		sent = j.sentAt
 	}
-	for i := range events {
-		t.event(j, &events[i], sent, out)
+	for _, raw := range raws { // one at a time: parsed, an event is many times its size
+		if ev, ok := parseEvent(raw); ok {
+			t.event(j, ev, sent, out)
+		} else {
+			t.drop(j.project, "malformed")
+		}
 	}
 	return out.batches
 }
@@ -166,13 +174,13 @@ type record struct {
 
 func (r *record) web() bool { return r.res.platform == platformWeb }
 
-func (t *translator) event(j job, ev *phEvent, sent time.Time, out *output) {
-	p, name := ev.Properties, string(ev.Event)
+func (t *translator) event(j job, ev phEvent, sent time.Time, out *output) {
+	p, name := ev.properties, ev.str("event")
 	r := &record{t: t, out: out}
 	defer func() { t.count(j.project, eventLabel(name), r.translated) }()
 
 	// PostHog did not take this one; a resend, if any, comes with its own answer.
-	if res := j.answer.Results[string(ev.UUID)].Result; res == "drop" || res == "retry" {
+	if res := j.answer.Results[ev.str("uuid")].Result; res == "drop" || res == "retry" {
 		t.drop(j.project, "not_accepted")
 		return
 	}
@@ -181,33 +189,33 @@ func (t *translator) event(j job, ev *phEvent, sent time.Time, out *output) {
 		t.drop(j.project, "lib")
 		return
 	}
-	r.uuid = string(ev.UUID)
-	r.distinct = firstString(string(ev.DistinctID), p.str("distinct_id"))
+	r.uuid = ev.str("uuid")
+	r.distinct = firstString(ev.str("distinct_id"), p.str("distinct_id"))
 	r.identified = string(p["$is_identified"]) == "true"
-	r.windowID = firstString(string(ev.WindowID), p.str("$window_id"))
+	r.windowID = firstString(ev.str("window_id"), p.str("$window_id"))
 	if r.web() {
 		r.viewID = hexID(p.str("$pageview_id"))
 		r.url = sanitizeURL(p.str("$current_url"))
 	}
 
-	if s := parseTime(string(ev.SentAt)); !s.IsZero() {
+	if s := parseTime(ev.str("sent_at")); !s.IsZero() {
 		sent = s
 	}
 	var options struct {
 		NoSkew bool `json:"disable_skew_correction"`
 	}
-	_ = json.Unmarshal(ev.Options, &options)
+	_ = json.Unmarshal(ev.props["options"], &options)
 	if !sent.IsZero() && !options.NoSkew {
 		r.skew = j.receivedAt.Sub(sent)
 	}
 	r.at = j.receivedAt
-	if ts := parseTime(string(ev.Timestamp)); !ts.IsZero() {
+	if ts := parseTime(ev.str("timestamp")); !ts.IsZero() {
 		r.at = r.clock(ts)
-	} else if ms, err := strconv.ParseFloat(string(ev.Offset), 64); err == nil && ms > 0 && ms < 1e12 {
+	} else if ms, err := strconv.ParseFloat(ev.str("offset"), 64); err == nil && ms > 0 && ms < 1e12 {
 		r.at = j.receivedAt.Add(-time.Duration(ms) * time.Millisecond)
 	}
 
-	rawSession := firstString(string(ev.SessionID), p.str("$session_id"))
+	rawSession := firstString(ev.str("session_id"), p.str("$session_id"))
 	skew := r.skew
 	if ahead := r.at.Sub(j.receivedAt); ahead > 0 {
 		skew -= ahead // a device clock ahead of ours that no sent_at corrected
@@ -329,8 +337,9 @@ func (r *record) screen(p props) {
 	if name == "" {
 		return
 	}
+	name = truncate(name, maxNameBytes)
 	from := r.sess.screen
-	r.sess.screen = name
+	r.sess.screen = strings.Clone(name) // without the rest of a long one
 	a := r.emit("navigation", r.at, plog.SeverityNumberInfo).Attributes()
 	a.PutStr("url.path", screenPath(name))
 	a.PutStr("ouo.navigation.kind", "screen")
@@ -437,11 +446,11 @@ func (r *record) webVitals(p props) {
 	for _, vital := range []string{"FCP", "LCP", "CLS", "INP"} {
 		value, ok := p.num("$web_vitals_" + vital + "_value")
 		var ev struct {
-			ID             flexString `json:"id"`
-			Rating         flexString `json:"rating"`
-			NavigationType flexString `json:"navigationType"`
-			Timestamp      flexString `json:"timestamp"`
-			Attribution    props      `json:"attribution"`
+			ID             flexString      `json:"id"`
+			Rating         flexString      `json:"rating"`
+			NavigationType flexString      `json:"navigationType"`
+			Timestamp      flexString      `json:"timestamp"`
+			Attribution    json.RawMessage `json:"attribution"`
 		}
 		_ = json.Unmarshal(p["$web_vitals_"+vital+"_event"], &ev)
 		if !ok {
@@ -463,10 +472,11 @@ func (r *record) webVitals(p props) {
 		if vital != "INP" {
 			continue
 		}
-		putStr(a, prefix+"attribution.interaction_target", cleanSelector(ev.Attribution.str("interactionTarget")))
-		putStr(a, prefix+"attribution.interaction_type", ev.Attribution.str("interactionType"))
+		attribution, _ := fields(ev.Attribution)
+		putStr(a, prefix+"attribution.interaction_target", cleanSelector(attribution.str("interactionTarget")))
+		putStr(a, prefix+"attribution.interaction_type", attribution.str("interactionType"))
 		for from, to := range map[string]string{"inputDelay": "input_delay", "processingDuration": "processing_duration", "presentationDelay": "presentation_delay"} {
-			if n, ok := ev.Attribution.num(from); ok {
+			if n, ok := attribution.num(from); ok {
 				a.PutDouble(prefix+"attribution."+to, n)
 			}
 		}
@@ -620,6 +630,7 @@ type output struct {
 	batches  []plog.Logs
 	groups   map[group]plog.LogRecordSlice
 	bytes    int
+	inflated int64 // recording, against gzip bombs
 }
 
 type group struct {

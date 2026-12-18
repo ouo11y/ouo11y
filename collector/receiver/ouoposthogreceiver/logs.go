@@ -1,6 +1,7 @@
 package ouoposthogreceiver // import "github.com/ouo11y/ouo11y/collector/receiver/ouoposthogreceiver"
 
 import (
+	"bytes"
 	"strings"
 	"time"
 
@@ -21,6 +22,10 @@ var sdkLogAttributes = map[string]bool{
 // logs translates an OTLP/JSON export (spec section 7.8). Log records have no
 // uuid, so a resent batch is not recognised.
 func (t *translator) logs(j job, text []byte, out *output) {
+	if bytes.Count(text, []byte("{")) > maxLogObjects {
+		t.drop(j.project, "too_many_events")
+		return
+	}
 	ld, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(text)
 	if err != nil {
 		t.drop(j.project, "malformed")

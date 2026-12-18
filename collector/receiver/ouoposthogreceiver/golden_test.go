@@ -237,7 +237,7 @@ func goldenJob(t *testing.T, file string) (job, bool) {
 		return job{}, false
 	}
 	req := &http.Request{Method: rq.Method, URL: &url.URL{Path: rq.Path, RawQuery: rq.RawQuery}, Header: rq.Header}
-	token := requestToken(req, body, 20<<20)
+	token, _ := requestToken(req, body, 20<<20)
 	if token == "" {
 		t.Errorf("%s: no token found", dir)
 	}

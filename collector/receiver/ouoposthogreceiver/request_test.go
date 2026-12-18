@@ -83,7 +83,7 @@ func TestRequestToken(t *testing.T) {
 			if tc.encoding != "" {
 				req.Header.Set("Content-Encoding", tc.encoding)
 			}
-			if got := requestToken(req, tc.body, limit); got != tc.want {
+			if got, _ := requestToken(req, tc.body, limit); got != tc.want {
 				t.Errorf("token = %q, want %q", got, tc.want)
 			}
 		})
@@ -149,7 +149,7 @@ func FuzzBody(f *testing.F) {
 		req := httptest.NewRequest(http.MethodPost, "/e/", nil)
 		req.Header.Set("Content-Encoding", encoding)
 		req.URL.RawQuery = q.Encode()
-		_ = requestToken(req, body, limit)
+		_, _ = requestToken(req, body, limit)
 		for _, c := range []class{classEvents, classReplay, classLogs} {
 			tr := newTestTranslator(t)
 			tr.translate(job{project: testProject(), class: c, body: body, query: q, encoding: encoding, receivedAt: testNow})

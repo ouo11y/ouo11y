@@ -16,7 +16,7 @@ import (
 const (
 	scopeReplay     = "ouo.replay"
 	maxReplayChunk  = 1 << 20  // Muninn's limit per chunk body
-	maxInflated     = 64 << 20 // per $snapshot event, against gzip bombs
+	maxInflated     = 64 << 20 // per request, against gzip bombs
 	rrwebCompressed = "2024-10"
 )
 
@@ -41,7 +41,7 @@ func (r *record) snapshot(p props, rawSession string) {
 		return
 	}
 	mobile := p.str("$snapshot_source") == platformMobile
-	events, masked, err := readSnapshot(p["$snapshot_data"], mobile)
+	events, masked, err := readSnapshot(p["$snapshot_data"], mobile, &r.out.inflated)
 	if err != nil {
 		r.t.drop(project, err.Error())
 		return
@@ -109,15 +109,14 @@ var (
 // readSnapshot reads $snapshot_data (an array, or one event). Web events are
 // made plain rrweb again; mobile events stay as sent. masked is set when the
 // data holds the recorder's options.
-func readSnapshot(data json.RawMessage, mobile bool) (events []snapshotEvent, masked *bool, err error) {
-	var raws []json.RawMessage
-	if json.Unmarshal(data, &raws) != nil {
-		if len(data) == 0 || data[0] != '{' {
-			return nil, nil, errReplayMalformed
-		}
+func readSnapshot(data json.RawMessage, mobile bool, inflated *int64) (events []snapshotEvent, masked *bool, err error) {
+	raws := items(data, maxSnapshotEvents+1)
+	if len(data) > 0 && data[0] == '{' {
 		raws = []json.RawMessage{data}
 	}
-	budget := int64(maxInflated)
+	if len(raws) > maxSnapshotEvents {
+		return nil, nil, errReplayTooLarge
+	}
 	for _, raw := range raws {
 		var head struct {
 			Type      int        `json:"type"`
@@ -128,7 +127,7 @@ func readSnapshot(data json.RawMessage, mobile bool) (events []snapshotEvent, ma
 			return nil, nil, errReplayMalformed
 		}
 		if !mobile && head.CV != "" {
-			if raw, err = inflateEvent(raw, string(head.CV), &budget); err != nil {
+			if raw, err = inflateEvent(raw, string(head.CV), inflated); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -155,7 +154,7 @@ func readSnapshot(data json.RawMessage, mobile bool) (events []snapshotEvent, ma
 
 // inflateEvent undoes posthog-js's partial compression (cv 2024-10): a gzip
 // stream as a latin1 string in `data`, or in fields of `data`.
-func inflateEvent(raw json.RawMessage, cv string, budget *int64) (json.RawMessage, error) {
+func inflateEvent(raw json.RawMessage, cv string, inflated *int64) (json.RawMessage, error) {
 	var ev map[string]json.RawMessage
 	if cv != rrwebCompressed || json.Unmarshal(raw, &ev) != nil {
 		return nil, errReplayMalformed
@@ -163,7 +162,7 @@ func inflateEvent(raw json.RawMessage, cv string, budget *int64) (json.RawMessag
 	delete(ev, "cv")
 	data := ev["data"]
 	if len(data) > 0 && data[0] == '"' {
-		plain, err := inflateString(data, budget)
+		plain, err := inflateString(data, inflated)
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +175,7 @@ func inflateEvent(raw json.RawMessage, cv string, budget *int64) (json.RawMessag
 	}
 	for _, k := range []string{"texts", "attributes", "removes", "adds"} {
 		if v := fields[k]; len(v) > 0 && v[0] == '"' {
-			plain, err := inflateString(v, budget)
+			plain, err := inflateString(v, inflated)
 			if err != nil {
 				return nil, err
 			}
@@ -191,7 +190,7 @@ func inflateEvent(raw json.RawMessage, cv string, budget *int64) (json.RawMessag
 	return marshalPlain(ev)
 }
 
-func inflateString(v json.RawMessage, budget *int64) (json.RawMessage, error) {
+func inflateString(v json.RawMessage, inflated *int64) (json.RawMessage, error) {
 	var s string
 	if json.Unmarshal(v, &s) != nil {
 		return nil, errReplayMalformed
@@ -207,13 +206,14 @@ func inflateString(v json.RawMessage, budget *int64) (json.RawMessage, error) {
 	if err != nil {
 		return nil, errReplayMalformed
 	}
-	out, err := io.ReadAll(io.LimitReader(zr, *budget+1))
+	out, err := io.ReadAll(io.LimitReader(zr, maxInflated-*inflated+1))
 	if err != nil {
 		return nil, errReplayMalformed
 	}
-	if *budget -= int64(len(out)); *budget < 0 {
+	if *inflated+int64(len(out)) > maxInflated {
 		return nil, errReplayTooLarge
 	}
+	*inflated += int64(len(out))
 	if !json.Valid(out) {
 		return nil, errReplayMalformed
 	}

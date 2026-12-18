@@ -260,7 +260,8 @@ The collector is the only service SDKs reach. Three ways:
    The SDK `endpoint` is then `https://otel.example.com`; replay chunks use the same OTLP path.
    The PostHog bridge (`collector.posthog.enabled`, ADR-0030) gets a second host,
    `collector.ingress.posthogHost`, because PostHog's paths overlap `/api` and `/`; the TLS
-   Secret must cover both names.
+   Secret must cover both names, and the body limit has to be `25m` or more: PostHog takes
+   recordings up to 25 MiB, and what the controller refuses reaches neither PostHog nor ouo.
 2. **LoadBalancer** (`collector.service.type=LoadBalancer`): the Service exposes 4318,
    4320 and, when the PostHog bridge is on, 4321 on the address the cloud hands out. No TLS unless the load balancer terminates it.
 3. **Port-forward** for a laptop or CI (`values-kind.yaml`).
@@ -392,7 +393,7 @@ to render without a project source), so always render with them.
 | `collector.replayQueue.sizeBytes` | `2147483648` | Muninn exporter disk queue bound |
 | `collector.replayQueue.persistence.{enabled,size,storageClass,accessModes,existingClaim}` | `false`, `4Gi` | PVC for the queue (emptyDir when disabled) |
 | `collector.sentry.{projectId,publicKey,upstream,ouoProjectId,serviceName}` | `1`, dev key, `none`, `demo`, `sentry-demo` | the bridged Sentry DSN (ADR-0008) |
-| `collector.posthog.{enabled,token,upstream,assetsUpstream,ouoProjectId,serviceName}` | `false`, dev token, `none`, `""`, `demo`, `posthog-demo` | the PostHog SDK bridge (ADR-0030); needs a collector image newer than 0.7, and `collector.replicas` 1 |
+| `collector.posthog.{enabled,token,upstream,assetsUpstream,passthroughUpstream,ouoProjectId,serviceName,copyProperties}` | `false`, dev token, `none`, `""`, `""`, `demo`, `posthog-demo`, `true` | the PostHog SDK bridge (ADR-0030); needs a collector image newer than 0.7, and `collector.replicas` 1 (checked). Set `passthroughUpstream` in front of a production PostHog: without it other tokens get 401 |
 | `collector.rateLimit.project.{requestsPerSecond,burst}` | `1000`, `5000` | `ouoratelimit` per authenticated project |
 | `collector.rateLimit.client.{requestsPerSecond,burst,keyFrom}` | `100`, `300`, auto | `ouoratelimit` per client; `keyFrom` `address` or `x_forwarded_for` (auto: XFF with the Ingress) |
 | `collector.memoryLimiter.{limitMib,spikeLimitMib}`, `collector.batch.*` | `512`/`128`, `1s`/`512`/`1024` | processors |

@@ -61,7 +61,9 @@ Apps that keep the PostHog SDK change only `api_host` (web) or `host` (mobile) t
 (`phc_...`), `OUO_POSTHOG_UPSTREAM` where its requests go on to (`https://us.i.posthog.com`, `https://eu.i.posthog.com`
 or your own PostHog). The default `none` answers the SDKs locally, for an app without PostHog; posthog-js
 then records no replay unless `OUO_POSTHOG_ASSETS_UPSTREAM=https://us-assets.i.posthog.com` serves its recorder
-script. Sessions show under project `demo`, service `OUO_POSTHOG_SERVICE_NAME`. Like the Sentry bridge it
+script. In front of a production PostHog also set `OUO_POSTHOG_PASSTHROUGH_UPSTREAM` (usually the same URL), where
+requests with any other token go. Every variable is explained in [collector/posthog.yaml](compose/collector/posthog.yaml).
+Sessions show under project `demo`, service `OUO_POSTHOG_SERVICE_NAME`. Like the Sentry bridge it
 runs as [one replica](../docs/sentry-bridge-deployment.md). Try it with the real SDKs: [tests/posthog-bridge](../tests/posthog-bridge/README.md).
 
 ## Self-hosted Sentry as the bridge's upstream (testing)

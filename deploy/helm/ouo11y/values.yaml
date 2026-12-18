@@ -201,7 +201,7 @@ collector:
     serviceName: sentry-demo
   # PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md) on 4321: apps change only
   # api_host (web) or host (mobile). Off by default: it needs an ouo-collector newer than
-  # 0.7, and an older one does not start with it. Run it with collector.replicas 1.
+  # 0.7, and an older one does not start with it. It needs collector.replicas 1.
   posthog:
     enabled: false
     # PostHog project token (phc_...) of the bridged project.
@@ -210,6 +210,11 @@ collector:
     upstream: none
     # Where /static and /array come from. Empty: derived from upstream.
     assetsUpstream: ""
+    # Where requests with any other token go, untranslated. Empty: they are answered 401 or
+    # 404. Set it in front of a production PostHog, usually to the same URL as upstream.
+    passthroughUpstream: ""
+    # Copy the app's own event properties (ouo.posthog.prop.*).
+    copyProperties: true
     ouoProjectId: demo
     serviceName: posthog-demo
   rateLimit:
@@ -246,7 +251,7 @@ collector:
     annotations: {}
     # annotations:
     #   cert-manager.io/cluster-issuer: letsencrypt
-    #   nginx.ingress.kubernetes.io/proxy-body-size: 16m
+    #   nginx.ingress.kubernetes.io/proxy-body-size: 16m   # 25m or more with posthogHost
     host: otel.example.com
     # Second host for the PostHog bridge, whose paths (/api/*, /i/v1/logs, ...) overlap the
     # ones above. Needs collector.posthog.enabled; empty: not routed.

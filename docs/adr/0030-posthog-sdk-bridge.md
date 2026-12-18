@@ -39,7 +39,7 @@ PostHog differs from Sentry in ways that shape the design:
 ## 4. Consequences
 
 - The bridge adds one upstream round trip to every PostHog request, including flags and remote config, which the SDK waits on at start.
-- The bridge must decode a body to find its project. A body it cannot decode is forwarded and not translated.
+- The bridge must decode a body to find its project. A body it cannot decode is forwarded and not translated, to `passthrough_upstream` or else to the first project's upstream.
 - A bridged app has no traces. Network calls stay inside the recording (`rrweb/network@1`).
 - Bridged mobile replays are stored and listed but do not play until `@ouo11y/kit` has a `posthog-mobile/1` decoder.
 - The receiver holds state in memory: one replica, as for the Sentry bridge. After a restart a session can get a second `session.start` and its replay continues on new sequence numbers.

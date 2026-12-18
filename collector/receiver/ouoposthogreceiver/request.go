@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,108 +51,97 @@ func classify(path string) class {
 }
 
 // requestToken finds the project token (spec section 2.1), the first hit of:
-// the path, the query, the Authorization header of a V1 path, the body.
-func requestToken(req *http.Request, body []byte, limit int64) string {
+// the path, the query, the Authorization header of a V1 path, the body. readable
+// is false when the body could not be read to where its token would be.
+func requestToken(req *http.Request, body []byte, limit int64) (token string, readable bool) {
 	if rest, ok := strings.CutPrefix(req.URL.Path, "/array/"); ok {
 		token, _, _ := strings.Cut(rest, "/")
-		return token
+		return token, true
 	}
 	q := req.URL.Query()
 	for _, k := range []string{"token", "api_key"} {
 		if t := q.Get(k); t != "" {
-			return t
+			return t, true
 		}
 	}
 	if strings.HasPrefix(req.URL.Path, "/i/v1/") {
 		if scheme, t, ok := strings.Cut(req.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
-			return strings.TrimSpace(t)
+			return strings.TrimSpace(t), true
 		}
 	}
 	if len(body) == 0 {
-		return ""
+		return "", true
 	}
 	rd, err := decodeBody(body, q, req.Header.Get("Content-Encoding"))
 	if err != nil {
-		return ""
+		return "", false
 	}
-	// Read as a stream: a body over the limit, or cut short, still names its
+	// Read as a stream: a body over a limit, or cut short, still names its
 	// project when the token comes before the cut.
-	return bodyToken(json.NewDecoder(io.LimitReader(rd, limit)))
+	return bodyToken(newStream(io.LimitReader(rd, min(limit, maxInflation*int64(len(body))))))
 }
 
-// bodyToken applies rule 3 of spec section 2.1: the top level's api_key, then
+// bodyToken applies rule 4 of spec section 2.1: the top level's api_key, then
 // its token; else the first event's api_key, token, properties.token.
-func bodyToken(dec *json.Decoder) string {
-	switch t, _ := dec.Token(); t {
-	case json.Delim('{'):
-		return objectToken(dec, true)
-	case json.Delim('['):
-		return firstElementToken(dec)
-	}
-	return ""
-}
-
-func firstElementToken(dec *json.Decoder) string {
-	if dec.More() {
-		if t, _ := dec.Token(); t == json.Delim('{') {
-			return objectToken(dec, false)
+func bodyToken(s *scanner) (token string, readable bool) {
+	switch s.space() {
+	case '{':
+		return objectToken(s, true)
+	case '[':
+		s.pos++
+		if s.space() == '{' {
+			return objectToken(s, false)
 		}
+		return "", s.space() == ']'
 	}
-	return ""
+	return "", false
 }
 
-// objectToken reads the rest of an object whose '{' was consumed. Only the top
-// level stops at its api_key: inside an event the decoder must reach the end
-// of the object, because the batch goes on after it.
-func objectToken(dec *json.Decoder, top bool) string {
+// objectToken reads the object that starts here, to its end unless the top
+// level's api_key decides before that.
+func objectToken(s *scanner, top bool) (string, bool) {
 	var apiKey, token, inner string
-	for dec.More() {
-		k, err := dec.Token()
-		if err != nil {
-			break
+	str := func(to *string) (ok bool) {
+		if s.space() != '"' {
+			return s.skip()
 		}
+		*to, ok = s.text()
+		return ok
+	}
+	complete := s.each(func(k string) bool {
 		switch k {
-		case "api_key", "token":
-			var s flexString
-			if dec.Decode(&s) != nil {
+		case "api_key":
+			return str(&apiKey) && (!top || apiKey == "")
+		case "token":
+			return str(&token)
+		case "properties":
+			if s.space() != '{' {
 				break
 			}
-			if k == "token" {
-				token = string(s)
-			} else if apiKey = string(s); top && apiKey != "" {
-				return apiKey
-			}
-			continue
-		case "properties":
-			var p struct {
-				Token flexString `json:"token"`
-			}
-			if dec.Decode(&p) == nil {
-				inner = string(p.Token)
-				continue
-			}
-		case "batch":
-			if t, _ := dec.Token(); t == json.Delim('[') {
-				inner = firstElementToken(dec)
-				for dec.More() { // the other events, one at a time
-					var skip json.RawMessage
-					if dec.Decode(&skip) != nil {
-						return firstString(apiKey, token, inner)
-					}
+			return s.each(func(k string) bool {
+				if k == "token" {
+					return str(&inner)
 				}
-				_, _ = dec.Token() // ']'
-				continue
+				return s.skip()
+			})
+		case "batch":
+			if !top || s.space() != '[' {
+				break
 			}
-		default:
-			var skip json.RawMessage
-			if dec.Decode(&skip) == nil {
-				continue
-			}
+			first := true
+			return s.each(func(string) (ok bool) {
+				if !first || s.space() != '{' {
+					first = false
+					return s.skip()
+				}
+				first = false
+				inner, ok = objectToken(s, false)
+				return ok
+			})
 		}
-		break
-	}
-	_, _ = dec.Token() // '}'
-	return firstString(apiKey, token, inner)
+		return s.skip()
+	})
+	return firstString(apiKey, token, inner), complete || top && apiKey != ""
 }
 
 // maxInflation is PostHog's own gzip-bomb rule: a body may not decode to more
@@ -183,24 +173,61 @@ func decodeBody(body []byte, query url.Values, contentEncoding string) (*bufio.R
 		rd = bufio.NewReader(bytes.NewReader(body))
 	}
 	if head, _ := rd.Peek(5); string(head) == "data=" {
-		form, err := io.ReadAll(io.LimitReader(rd, maxInflation*int64(len(body))))
-		if err != nil {
-			return nil, errEncoding
-		}
-		q, _ := url.ParseQuery(string(form))
-		rd = bufio.NewReader(strings.NewReader(q.Get("data")))
+		_, _ = rd.Discard(5)
+		rd = bufio.NewReader(formValue{rd})
 	}
 	if head, _ := rd.Peek(1); len(head) == 1 && isBase64(head[0]) {
-		// JSON starts with '{', '[' or a space: anything else is base64. A '+'
-		// that was not escaped in the form arrives as a space.
-		text, err := io.ReadAll(io.LimitReader(rd, maxInflation*int64(len(body))))
-		if err != nil {
-			return nil, errEncoding
-		}
-		s := strings.TrimRight(strings.NewReplacer(" ", "+", "-", "+", "_", "/").Replace(strings.TrimSpace(string(text))), "=")
-		return bufio.NewReader(base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(s))), nil
+		// JSON starts with '{', '[' or a space: anything else is base64.
+		rd = bufio.NewReader(base64.NewDecoder(base64.RawStdEncoding, base64Text{rd}))
 	}
 	return rd, nil
+}
+
+// formValue reads the value of a form field, undoing its escapes.
+type formValue struct{ rd *bufio.Reader }
+
+func (f formValue) Read(p []byte) (n int, err error) {
+	for ; n < len(p); n++ {
+		if p[n], err = f.rd.ReadByte(); err != nil {
+			return n, err
+		}
+		switch p[n] {
+		case '&':
+			_ = f.rd.UnreadByte() // the next Read ends here too
+			return n, io.EOF
+		case '+':
+			p[n] = ' '
+		case '%':
+			digits, _ := f.rd.Peek(2)
+			if c, err := hex.DecodeString(string(digits)); err == nil && len(c) == 1 {
+				p[n] = c[0]
+				_, _ = f.rd.Discard(2)
+			}
+		}
+	}
+	return n, nil
+}
+
+// base64Text reads either base64 alphabet as the standard one, up to the
+// padding. A '+' that was not escaped in the form arrives as a space.
+type base64Text struct{ rd *bufio.Reader }
+
+func (b base64Text) Read(p []byte) (n int, err error) {
+	for ; n < len(p); n++ {
+		if p[n], err = b.rd.ReadByte(); err != nil {
+			return n, err
+		}
+		switch p[n] {
+		case '=':
+			_ = b.rd.UnreadByte() // the next Read ends here too
+			return n, io.EOF
+		case ' ', '-':
+			p[n] = '+'
+		case '_':
+			p[n] = '/'
+		}
+	}
+	return n, nil
 }
 
 func isBase64(c byte) bool {

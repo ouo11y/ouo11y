@@ -15,12 +15,12 @@ services:
     ports:
       - "${OUO_POSTHOG_PORT:-4321}:4321"  # public, the project token is the credential
     environment:
-      # Upstream "none" answers locally, without the scripts posthog-js loads (session replay
-      # needs one) unless an assets upstream serves them; set it to https://us.i.posthog.com or
-      # your own PostHog to run next to PostHog.
-      OUO_POSTHOG_UPSTREAM: ${OUO_POSTHOG_UPSTREAM:-none}
-      OUO_POSTHOG_ASSETS_UPSTREAM: ${OUO_POSTHOG_ASSETS_UPSTREAM:-}
-      OUO_POSTHOG_TOKEN: ${OUO_POSTHOG_TOKEN:-phc_dev000000000000000000000000000000000000000}
-      OUO_POSTHOG_SERVICE_NAME: ${OUO_POSTHOG_SERVICE_NAME:-posthog-demo}
+      # Passed on when set in .env; their meaning and defaults are in collector/posthog.yaml.
+      OUO_POSTHOG_TOKEN:
+      OUO_POSTHOG_UPSTREAM:
+      OUO_POSTHOG_ASSETS_UPSTREAM:
+      OUO_POSTHOG_PASSTHROUGH_UPSTREAM:
+      OUO_POSTHOG_SERVICE_NAME:
+      OUO_POSTHOG_COPY_PROPERTIES:
     volumes:
       - ./collector/posthog.yaml:/etc/otelcol/posthog.yaml:ro

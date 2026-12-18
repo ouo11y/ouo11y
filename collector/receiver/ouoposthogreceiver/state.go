@@ -68,9 +68,11 @@ func (s *sessions) get(project, rawID, distinct string, now time.Time, skew time
 	for e := s.lru.Back(); e != nil && now.Sub(e.Value.(*session).lastSeen) > s.ttl; e = s.lru.Back() {
 		s.evict(e)
 	}
-	key := project + "/" + rawID
-	if rawID == "" {
-		key = project + "//" + distinct
+	// Ids are remembered as hexID writes them: an app's own may be of any length.
+	id, distinct := hexID(rawID), project+"/"+hexID(distinct)
+	key := project + "//" + id
+	if id == "" {
+		key = distinct
 	}
 	if e := s.byKey[key]; e != nil {
 		x := e.Value.(*session)
@@ -81,8 +83,10 @@ func (s *sessions) get(project, rawID, distinct string, now time.Time, skew time
 	if s.lru.Len() >= s.max {
 		s.evict(s.lru.Back())
 	}
-	x := &session{key: key, distinct: project + "/" + distinct, id: hexID(rawID), lastSeen: now, windows: map[string]*window{}}
-	if t := uuidTime(rawID); !t.IsZero() {
+	x := &session{key: key, distinct: distinct, id: id, lastSeen: now, windows: map[string]*window{}}
+	// A time after the receipt is none: believed, it would make every session
+	// up to then look forgotten once this one is evicted.
+	if t := uuidTime(rawID); !t.IsZero() && t.Add(skew).Sub(now) < ignoredSkew {
 		x.rawIDTime, x.idTime = t, t.Add(skew)
 	}
 	s.byKey[key] = s.lru.PushFront(x)
@@ -135,6 +139,7 @@ func (s *sessions) duplicate(x *session, uuid string) bool {
 
 // window returns the session's window, nil when it already has too many.
 func (x *session) window(id string) *window {
+	id = hexID(id)
 	w := x.windows[id]
 	if w == nil && len(x.windows) < maxWindows {
 		w = &window{masked: true}
