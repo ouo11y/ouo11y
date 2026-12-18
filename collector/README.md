@@ -9,8 +9,8 @@ internal.
 
 ## What is in the distribution
 
-`builder.yaml` pins every upstream module to **0.160.0** (stable modules 1.66.0), the same
-versions as `otel/opentelemetry-collector-contrib:0.160.0`.
+`builder.yaml` pins every upstream module to **0.165.0** (stable modules 1.71.0), the same
+versions as `otel/opentelemetry-collector-contrib:0.165.0`.
 
 | Kind | Components |
 |---|---|
@@ -45,7 +45,7 @@ Muninn's own telemetry; local use only).
 
 ```bash
 # Binary (Go 1.26). The builder version must match the pinned components.
-go install go.opentelemetry.io/collector/cmd/builder@v0.160.0
+go install go.opentelemetry.io/collector/cmd/builder@v0.165.0
 cd collector && builder --config builder.yaml          # -> collector/dist/ouo-collector (about 1 minute)
 ./dist/ouo-collector components                        # lists the components above
 ./dist/ouo-collector validate --config=../deploy/compose/collector/config.yaml
@@ -78,7 +78,7 @@ replaces:
   - github.com/ouo11y/ouo11y/collector/processor/ouoratelimitprocessor => /path/to/ouo/collector/processor/ouoratelimitprocessor
 ```
 
-They are built against collector 0.160.0 / 1.66.0; a distribution on another collector
+They are built against collector 0.165.0 / 1.71.0; a distribution on another collector
 version needs the modules' `go.mod` bumped to the same versions.
 
 ### Why `v0.0.0` and `replaces`, not module tags
