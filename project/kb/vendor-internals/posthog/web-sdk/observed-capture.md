@@ -72,3 +72,22 @@ Measured with `gzip -9` on the npm tarball `posthog-js-1.447.6.tgz`, `dist/` fil
 | `surveys.js` | Surveys (loaded by default) | 143,949 | 47,679 |
 
 **Total loaded in our demo:** 120.5 + 68.8 + 47.7 + 8.5 + 7.0 + 6.5 + 2.8 ≈ **262 KB gzip** across 7 script requests. Without surveys (`disable_surveys: true`) it is ≈ 214 KB.
+
+## 5. posthog-js 1.467.0, 2026-12-18
+
+Captured again with [tests/posthog-bridge](../../../../../tests/posthog-bridge/README.md): Playwright's Chromium, Firefox and WebKit, the npm package with its extensions from the tap, `defaults: "2026-08-30"`. The three browsers send the same shapes. Fixtures: [testdata/golden](../../../../../collector/receiver/ouoposthogreceiver/testdata/golden/README.md), folder `web-posthog-js-1.467.0`. What this settles in the bridge spec is in [../mobile-sdks/observed-capture.md](../mobile-sdks/observed-capture.md#8-answers-to-the-specs-verify-marks).
+
+| Topic | Observed |
+|---|---|
+| Endpoints | first `$pageview` to `/e/`, everything after remote config to `/i/v0/e/`; `/s/`; `/i/v1/logs?token=`; `/flags/?v=4`, whose body names the token `token`; `GET /array/{token}/config` |
+| Encoding | gzip with `text/plain` and no hint, `/flags/` included. With `disable_compression`: bare base64, `text/plain`, `?compression=base64`. When the SDK's own gzip fails: plain JSON, `application/json`, with a preflight (seen once, WebKit on a busy machine: `journey-webkit-json-fallback`) |
+| Unload | `$pageleave`, vitals and the last `$snapshot` as plain POSTs with `Sec-Fetch-Mode: no-cors`; no `beacon=1` |
+| `$pageleave` | sent in all three browsers on a real navigation (section 2 left this open) |
+| `$dead_click` | sent alone, seconds later, with the click's own `timestamp` (section 2 left this open) |
+| `$pageview` after `pushState` | `navigation_type: "pushState"` and the `$prev_pageview_*` properties |
+| `$exception_list` | thrown exception first (`exception_id: 0`), causes after it (`mechanism.type: "chained"`, `source: "cause"`, `parent_id`); frames innermost last. `mechanism.type` is `generic` for a thrown error, a rejection and a manual capture; only `handled` differs |
+| `$web_vitals` | several events per page: FCP and LCP first, INP and CLS at unload. Each `_event` object has `name`, `value`, `rating`, `delta`, `id`, `navigationType`, `timestamp`, `attribution` and `$current_url` **with** its query string |
+| Logs | scope `console` and `log.source` for console capture; `captureLog` records carry `traceId` and `spanId`. Attributes `sessionId`, `window.id`, `posthogDistinctId`, `url.full` |
+| Retries | the same event uuids, `retry_count=N` in the query, a new `sent_at` |
+| Bots | events are also suppressed when `navigator.webdriver` is true or a client-hint brand says HeadlessChrome, not only by user agent. The harness hides both |
+| Preflight on `us.i.posthog.com` | `200`, origin echoed, `GET,POST,OPTIONS`, requested headers echoed |

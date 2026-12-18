@@ -3,3 +3,4 @@
 | File | Content |
 |---|---|
 | [2026-12-18-design.md](2026-12-18-design.md) | Design session: ADR-0030, draft spec, how the work is split |
+| [2026-12-18-capture.md](2026-12-18-capture.md) | Capture session: tap tool, harness, golden fixtures from the web, iOS and Android SDKs, answers to the spec's (verify) marks |
