@@ -1,0 +1,26 @@
+{
+  "seq": 1,
+  "time": "2026-12-18T15:27:53.910645Z",
+  "method": "GET",
+  "path": "/array/phc_goldenfixturetoken000000000000000000000000000/config",
+  "raw_query": "",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "User-Agent": [
+      "posthog-ios/3.98.2"
+    ]
+  },
+  "body_len": 0,
+  "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

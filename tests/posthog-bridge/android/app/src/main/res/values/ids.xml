@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <item name="open_product" type="id" />
+  <item name="open_checkout" type="id" />
+  <item name="crash" type="id" />
+  <item name="add_to_cart" type="id" />
+  <item name="zoom" type="id" />
+  <item name="refresh_stock" type="id" />
+  <item name="check_stock" type="id" />
+  <item name="name" type="id" />
+  <item name="gift" type="id" />
+  <item name="log_in" type="id" />
+  <item name="restore_cart" type="id" />
+  <item name="place_order" type="id" />
+</resources>

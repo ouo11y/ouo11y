@@ -1,0 +1,26 @@
+{
+  "seq": 2,
+  "time": "2026-12-18T15:45:35.357195Z",
+  "method": "POST",
+  "path": "/flags/",
+  "raw_query": "v=2",
+  "header": {
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Length": [
+      "288"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "User-Agent": [
+      "posthog-android/3.77.1"
+    ]
+  },
+  "body_len": 288,
+  "body_sha256": "01421bcc45f7f121cb8f0df6ae2e8c30079e514d121f8a557db7f1228045ad43"
+}

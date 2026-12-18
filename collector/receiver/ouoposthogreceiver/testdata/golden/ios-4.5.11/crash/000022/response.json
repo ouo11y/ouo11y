@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "header": {
+    "Content-Type": [
+      "application/json"
+    ]
+  },
+  "body": "{\"results\":{\"01a289c3-2c1e-7601-9871-1af5f263638a\":{\"result\":\"ok\"}}}",
+  "body_len": 68,
+  "body_sha256": "138c0cd8a906c7c419de08ced3224c672d70d90a293b9903d54631b490ec7c49",
+  "duration_ms": 0.97
+}

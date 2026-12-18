@@ -1,0 +1,47 @@
+{
+  "seq": 12,
+  "time": "2026-12-18T15:52:24.475977Z",
+  "method": "POST",
+  "path": "/i/v1/logs",
+  "raw_query": "token=phc_goldenfixturetoken000000000000000000000000000",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate, br, zstd"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Content-Length": [
+      "502"
+    ],
+    "Content-Type": [
+      "text/plain"
+    ],
+    "Origin": [
+      "http://shop.localhost:4510"
+    ],
+    "Priority": [
+      "u=4"
+    ],
+    "Referer": [
+      "http://shop.localhost:4510/"
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:157.0) Gecko/20100101 Firefox/157.0"
+    ]
+  },
+  "body_len": 502,
+  "body_sha256": "5bba86f6186783871a20623b68a4c0489032f233e1c03adb5fd8ff9be0f57298"
+}

@@ -1,0 +1,26 @@
+{
+  "seq": 14,
+  "time": "2026-12-18T15:44:01.442Z",
+  "method": "POST",
+  "path": "/batch",
+  "raw_query": "",
+  "header": {
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Length": [
+      "712"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "User-Agent": [
+      "posthog-android/3.77.1"
+    ]
+  },
+  "body_len": 712,
+  "body_sha256": "cb337fe95d3942e2c2630929394d42424236637524ff5e13f7b3bd563ed7bf9f"
+}
