@@ -13,7 +13,8 @@
 #   OUO_POSTHOG_ASSETS_UPSTREAM       where /static and /array come from; empty derives it from
 #                                     the upstream
 #   OUO_POSTHOG_PASSTHROUGH_UPSTREAM  where requests with another token go, untranslated; empty
-#                                     answers them 401 or 404. Set it in front of a production PostHog
+#                                     answers them 401 or 404. Set it in front of a production PostHog.
+#                                     Required once `projects` has rows with different upstreams
 #   OUO_POSTHOG_SERVICE_NAME          service.name of the bridged records
 #   OUO_POSTHOG_COPY_PROPERTIES       false keeps the app's own event properties out of ouo
 receivers:

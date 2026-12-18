@@ -260,7 +260,8 @@ receivers:
         service_name: web-store
 ```
 
-Set `passthrough_upstream` in front of a production project: without it an unknown token gets
+Set `passthrough_upstream` in front of a production project (with projects on different upstreams
+it is required, as the destination of bodies whose token cannot be read): without it an unknown token gets
 `401`. A body whose project the bridge cannot read is always forwarded, and not translated; the
 app's cookies are never forwarded. Metrics: `ouo_posthog_requests_total`, `ouo_posthog_upstream_duration_seconds`,
 `ouo_posthog_events_total`, `ouo_posthog_translate_dropped_total`, `ouo_posthog_queue_bytes`.

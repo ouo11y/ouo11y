@@ -69,7 +69,8 @@ type posthogReceiver struct {
 	next     consumer.Logs
 	projects map[string]*project // by token
 	// passthrough takes what the table does not match (nil: 401/404); tokenless
-	// takes assets and preflights, which carry no token, and unreadable bodies.
+	// takes assets and preflights, which carry no token, and unreadable bodies:
+	// the passthrough, else the first row, whose upstream is then every row's.
 	passthrough, tokenless *project
 	client                 *http.Client
 

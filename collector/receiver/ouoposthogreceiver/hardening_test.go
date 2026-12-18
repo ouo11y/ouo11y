@@ -59,18 +59,25 @@ func TestSlowUploadGetsItsAnswer(t *testing.T) {
 	}
 }
 
-func TestUnreadableProjectIsForwarded(t *testing.T) {
+type unreadableBody struct {
+	target, encoding string
+	body             []byte
+}
+
+// unreadable are bodies whose project the bridge cannot read; PostHog can.
+func unreadable(t *testing.T) map[string]unreadableBody {
 	big := `[{"event":"$snapshot","properties":{"$snapshot_data":[` + strings.Repeat(`{"a":"`+strings.Repeat("0123456789", 100)+`"},`, 22<<10) + `{}]},"api_key":"phc_test"}]`
-	for name, tc := range map[string]struct {
-		target, encoding string
-		body             []byte
-	}{
+	return map[string]unreadableBody{
 		"lz64":                   {target: "/e/?compression=lz64", body: []byte("data=N4Ig")},
 		"zstd":                   {target: "/batch/", encoding: "zstd", body: []byte{0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x00}},
 		"token behind the limit": {target: "/s/", body: gz(t, randomish(big))},
 		"cut gzip":               {target: "/e/", body: gz(t, sampleBatch)[:20]},
 		"not JSON":               {target: "/e/", body: []byte("<html>")},
-	} {
+	}
+}
+
+func TestUnreadableProjectIsForwarded(t *testing.T) {
+	for name, tc := range unreadable(t) {
 		for _, passthrough := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, passthrough %v", name, passthrough), func(t *testing.T) {
 				up, pass := newUpstream(t, nil), newUpstream(t, nil)
@@ -96,6 +103,63 @@ func TestUnreadableProjectIsForwarded(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Without a token the bridge cannot tell whose upstream a body is for: with
+// several, only the operator can, by naming a passthrough upstream.
+func TestUnreadableProjectOfSeveral(t *testing.T) {
+	bodies := unreadable(t)
+	for name, tc := range map[string]struct {
+		a, b string // upstream of the first and the second row; "" is a PostHog of its own
+		ok   bool   // valid without passthrough_upstream
+	}{
+		"first answers locally": {a: upstreamNone},
+		"other answers locally": {b: upstreamNone},
+		"two PostHogs":          {},
+		"one PostHog":           {a: "shared", b: "shared/", ok: true},
+		"all answer locally":    {a: upstreamNone, b: upstreamNone, ok: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ups := []*fakeUpstream{newUpstream(t, nil), newUpstream(t, nil)}
+			rows := func(c *Config) {
+				for i, u := range []string{tc.a, tc.b} {
+					if rest, shared := strings.CutPrefix(u, "shared"); shared {
+						u = ups[0].URL + rest
+					} else if u == "" {
+						u = ups[i].URL
+					}
+					row := ProjectConfig{Tokens: []string{fmt.Sprint("phc_", i)}, Upstream: u, OuoProjectID: fmt.Sprint("p", i), ServiceName: "s"}
+					c.Projects = append(c.Projects[:i], row)
+				}
+			}
+			cfg := createDefaultConfig().(*Config)
+			rows(cfg)
+			if err := cfg.Validate(); (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), "passthrough_upstream is required") {
+				t.Fatalf("without passthrough_upstream: %v", err)
+			}
+			pass := newUpstream(t, nil)
+			h := start(t, "", rows, func(c *Config) {
+				if !tc.ok {
+					c.PassthroughUpstream = pass.URL
+				}
+			})
+			for name, b := range bodies {
+				if resp, _ := h.do(http.MethodPost, b.target, map[string]string{"Content-Encoding": b.encoding}, b.body); resp.StatusCode != http.StatusOK {
+					t.Errorf("%s: status %d", name, resp.StatusCode)
+				}
+			}
+			want := [3]int{0, 0, len(bodies)}
+			if tc.ok {
+				want = [3]int{len(bodies), 0, 0}
+				if tc.a == upstreamNone {
+					want[0] = 0
+				}
+			}
+			if got := [3]int{len(ups[0].requests()), len(ups[1].requests()), len(pass.requests())}; got != want {
+				t.Errorf("requests at the first, second and passthrough upstream %v, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -257,6 +321,42 @@ func TestReplayInflationIsPerRequest(t *testing.T) {
 	tt.body(classReplay, testNow, `{"api_key":"phc_test","batch":[`+event("1")+`,`+event("2")+`,`+event("3")+`]}`)
 	if tt.drops["replay_too_large"] != 1 {
 		t.Errorf("drops %v", tt.drops)
+	}
+}
+
+// What fails to inflate costs the worker as much as what does not.
+func TestFailedInflationCounts(t *testing.T) {
+	for name, tc := range map[string]struct{ size, cut int }{
+		"cut gzip": {20 << 20, 8}, "over the limit": {maxInflated + 1, 0},
+	} {
+		tt := newTestTranslator(t)
+		packed := []rune(latin1(t, strings.Repeat("a", tc.size)))
+		quoted, _ := json.Marshal(string(packed[:len(packed)-tc.cut]))
+		events := make([]string, 20)
+		for i := range events {
+			events[i] = fmt.Sprintf(`{"uuid":"%d","event":"$snapshot","properties":{"$lib":"web","$session_id":"s","$snapshot_data":[{"type":2,"cv":"2024-10","data":%s}]}}`, i, quoted)
+		}
+		n := allocated(func() {
+			tt.body(classReplay, testNow, `{"api_key":"phc_test","batch":[`+strings.Join(events, ",")+`]}`)
+		})
+		if n > 400<<20 || tt.drops["replay_too_large"]+tt.drops["replay_malformed"] != len(events) {
+			t.Errorf("%s: %d MiB allocated, drops %v", name, n>>20, tt.drops)
+		}
+	}
+}
+
+// Braces in the text of a log are not objects.
+func TestLogTextIsNotCounted(t *testing.T) {
+	text, _ := json.Marshal(strings.Repeat(`{"a":"\\"},`, 2000))
+	record := `{"timeUnixNano":"1794281369224000000","body":{"stringValue":` + string(text) + `},"attributes":[{"key":"sessionId","value":{"stringValue":"` + sid + `"}}]}`
+	body := `{"resourceLogs":[{"resource":{"attributes":[{"key":"telemetry.sdk.name","value":{"stringValue":"web"}}]},"scopeLogs":[{"logRecords":[` +
+		strings.TrimSuffix(strings.Repeat(record+",", 150), ",") + `]}]}]}`
+	if n := strings.Count(body, "{"); n <= maxLogObjects {
+		t.Fatalf("only %d braces", n)
+	}
+	tt := newTestTranslator(t)
+	if recs := tt.body(classLogs, testNow, body); len(recs) != 151 {
+		t.Errorf("%d records, drops %v", len(recs), tt.drops)
 	}
 }
 

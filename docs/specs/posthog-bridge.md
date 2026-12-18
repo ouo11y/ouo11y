@@ -45,13 +45,13 @@ Keys are compared exactly: an app's own `Token` property is not `token`.
 
 A token that is in the project table selects that row. A request without a token, or with one the table does not have, is a passthrough request (section 3.2). Scripts (`/static/*`) and preflights carry no token and their answers do not depend on the project: without a passthrough upstream they go to the first row of the table.
 
-"Could not be read" is not "unknown". A body that ends, stops decoding or meets a limit of section 2.2 before its token was found, or that is not JSON, is forwarded and not translated (reason `encoding`): to the passthrough upstream, else to the first row's upstream. PostHog reads the token itself and answers.
+"Could not be read" is not "unknown". A body that ends, stops decoding or meets a limit of section 2.2 before its token was found, or that is not JSON, is forwarded and not translated (reason `encoding`): to the passthrough upstream, else to the upstream all rows share. PostHog reads the token itself and answers. Rows with different upstreams (`none` is one) need a `passthrough_upstream`, and the config is refused without it: the bridge cannot tell whose body it is, and a guess would lose it or show it to another project's PostHog. When every row is `none`, the bridge answers such a body as any other.
 
 ### 2.2 Limits
 
 - `max_request_body_size` (default 25 MiB, PostHog's replay limit): `413` above it, not forwarded.
 - `max_translate_bytes` (default 20 MiB decoded): larger bodies are forwarded and not translated. Decoding stops at 20 times the wire size (PostHog's own gzip-bomb rule), counted `encoding`. The token search reads the body as a stream, builds nothing from it, and stops at the same two limits, so a body over either still finds its project when the token comes before the cut.
-- Events are parsed and translated one at a time. A body has at most 5,000 events, or 200,000 JSON objects in a log export (`too_many_events`: the events after those, or the whole export, are left out); an event with over 10,000 properties is `malformed`; a `$snapshot` has at most 50,000 recorded events and a request's recordings inflate to at most 64 MiB (`replay_too_large`). The SDKs stay far below these (a batch is 100 events). Of a click the first 500 elements are read, of an exception 32 causes with the 1,000 frames nearest the crash, of a URL 16 KiB.
+- Events are parsed and translated one at a time. A body has at most 5,000 events, or 200,000 JSON objects in a log export, braces in its texts not counted (`too_many_events`: the events after those, or the whole export, are left out); an event with over 10,000 properties is `malformed`; a `$snapshot` has at most 50,000 recorded events and a request's recordings inflate to at most 64 MiB, what fails to inflate included (`replay_too_large`). The SDKs stay far below these (a batch is 100 events). Of a click the first 500 elements are read, of an exception 32 causes with the 1,000 frames nearest the crash, of a URL 16 KiB.
 - There is no write timeout: `write_timeout` of the collector's HTTP server (30 s by default) also counts the upload, so a slow phone would get no answer to a batch PostHog had taken, and send it again. It is off by default here; do not set it.
 
 ## 3. Forwarding
@@ -70,7 +70,7 @@ Translation queue, byte bound, panic handling and shutdown: as the Sentry bridge
 
 ### 3.2 Passthrough
 
-`passthrough_upstream` and `passthrough_assets_upstream` (optional, same defaulting): requests without a known token go there as in 3.1 and are never translated; counted `outcome = passthrough`. Without it the bridge answers `401 {"type":"authentication_error","code":"invalid_api_key"}` to capture requests and `404` to the rest. A bridge in front of a production PostHog project should set it.
+`passthrough_upstream` and `passthrough_assets_upstream` (same defaulting; the first is required when the rows do not all have the same upstream, section 2.1): requests without a known token go there as in 3.1 and are never translated; counted `outcome = passthrough`. Without it the bridge answers `401 {"type":"authentication_error","code":"invalid_api_key"}` to capture requests and `404` to the rest. A bridge in front of a production PostHog project should set it.
 
 ### 3.3 `upstream: none`
 
@@ -218,7 +218,7 @@ One `$snapshot` event becomes one or more `ouo.replay.chunk` records on the Muni
 
 **Order and retries.** Sequence numbers follow translation order; the queue preserves the order of one stream. A resent `$snapshot` (same `uuid`) is skipped.
 
-**Sequence after a restart.** Muninn keeps the first chunk of a sequence and rejects another one with `conflict`, so a forgotten stream must never restart at 0. The bridge starts a stream it does not know at 0 only when it cannot have forgotten it: the time in the UUIDv7 `$session_id` (corrected for the device's clock) is after the bridge's start and after the id time of every session it evicted. Any other stream goes on from the time of receipt in hundredths of a second, modulo 900 000 000, and counts by one from there. That number is beyond everything the stream used before as long as it got fewer than 100 chunks per second, and stays below Muninn's highest sequence. The cost is one gap in the stream, listed as one range in `missing`; a reader resumes at the next keyframe (RDR-3). An id that is not a UUIDv7, or whose time is a minute or more after the receipt, says nothing, so its stream always starts this way and its eviction does not count. A `$snapshot` resent across the restart is stored a second time.
+**Sequence after a restart.** Muninn keeps the first chunk of a sequence and rejects another one with `conflict`, so a forgotten stream must never restart at 0. The bridge starts a stream it does not know at 0 only when it cannot have forgotten it: the time in the UUIDv7 `$session_id` (corrected for the device's clock) is after the bridge's start and after the id time of every session it evicted. Any other stream goes on from the time of receipt in hundredths of a second, modulo 900 000 000, and counts by one from there. That number is beyond everything the stream used before as long as it got fewer than 100 chunks per second, and stays below Muninn's highest sequence. The cost is one gap in the stream, listed as one range in `missing`; a reader resumes at the next keyframe (RDR-3). An id that is not a UUIDv7, or whose time is a minute or more after the receipt, says nothing, so its stream always starts this way and its eviction does not count. (Such an id that is evicted and comes back once its time has passed starts at 0: no chunk is lost, but the later part sorts first. It takes a device that is ahead, does not send its clock, and pauses for hours.) A `$snapshot` resent across the restart is stored a second time.
 
 No `ouo.replay.ended` is sent. The plugins `rrweb/network@1` and `rrweb/console@1` stay inside the recording and are not turned into records.
 
@@ -239,7 +239,7 @@ receivers:
     max_translate_bytes: 20971520
     translate_queue_size: 10000
     translate_queue_bytes: 268435456
-    passthrough_upstream: https://us.i.posthog.com   # optional (section 3.2)
+    passthrough_upstream: https://us.i.posthog.com   # section 3.2; required when upstreams differ
     passthrough_assets_upstream: https://us-assets.i.posthog.com  # optional
     state: { max_sessions: 200000, ttl: 4h }
     projects:

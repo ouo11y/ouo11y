@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type Config struct {
 	TranslateQueueSize  int   `mapstructure:"translate_queue_size"`
 	TranslateQueueBytes int64 `mapstructure:"translate_queue_bytes"`
 	// PassthroughUpstream receives requests without a known token (section 3.2).
+	// Required when the projects have different upstreams.
 	PassthroughUpstream       string          `mapstructure:"passthrough_upstream"`
 	PassthroughAssetsUpstream string          `mapstructure:"passthrough_assets_upstream"`
 	State                     StateConfig     `mapstructure:"state"`
@@ -84,6 +86,11 @@ func (c *Config) Validate() error {
 	if len(c.Projects) == 0 {
 		errs = append(errs, errors.New("projects must not be empty"))
 	}
+	if c.PassthroughUpstream == "" && slices.ContainsFunc(c.Projects, func(p ProjectConfig) bool { return !sameUpstream(p, c.Projects[0]) }) {
+		// A body without a readable token could be for any of them: the first row
+		// would lose it or show it to another project's PostHog.
+		errs = append(errs, errors.New("passthrough_upstream is required when the projects do not all have the same upstream"))
+	}
 	seen := map[string]bool{}
 	for i, p := range c.Projects {
 		where := fmt.Sprintf("projects[%d]", i)
@@ -113,6 +120,10 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func sameUpstream(a, b ProjectConfig) bool {
+	return strings.TrimRight(a.Upstream, "/") == strings.TrimRight(b.Upstream, "/")
 }
 
 func validUpstream(s string) bool {

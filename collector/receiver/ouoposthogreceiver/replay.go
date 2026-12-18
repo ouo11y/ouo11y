@@ -191,6 +191,9 @@ func inflateEvent(raw json.RawMessage, cv string, inflated *int64) (json.RawMess
 }
 
 func inflateString(v json.RawMessage, inflated *int64) (json.RawMessage, error) {
+	if *inflated > maxInflated {
+		return nil, errReplayTooLarge
+	}
 	var s string
 	if json.Unmarshal(v, &s) != nil {
 		return nil, errReplayMalformed
@@ -207,13 +210,13 @@ func inflateString(v json.RawMessage, inflated *int64) (json.RawMessage, error) 
 		return nil, errReplayMalformed
 	}
 	out, err := io.ReadAll(io.LimitReader(zr, maxInflated-*inflated+1))
+	*inflated += int64(len(out)) // also what fails: it was as much work
 	if err != nil {
 		return nil, errReplayMalformed
 	}
-	if *inflated+int64(len(out)) > maxInflated {
+	if *inflated > maxInflated {
 		return nil, errReplayTooLarge
 	}
-	*inflated += int64(len(out))
 	if !json.Valid(out) {
 		return nil, errReplayMalformed
 	}

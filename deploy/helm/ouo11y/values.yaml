@@ -211,7 +211,8 @@ collector:
     # Where /static and /array come from. Empty: derived from upstream.
     assetsUpstream: ""
     # Where requests with any other token go, untranslated. Empty: they are answered 401 or
-    # 404. Set it in front of a production PostHog, usually to the same URL as upstream.
+    # 404, and only a body whose token cannot be read goes to upstream. Set it in front of a
+    # production PostHog, usually to the same URL as upstream.
     passthroughUpstream: ""
     # Copy the app's own event properties (ouo.posthog.prop.*).
     copyProperties: true

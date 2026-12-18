@@ -1,7 +1,6 @@
 package ouoposthogreceiver // import "github.com/ouo11y/ouo11y/collector/receiver/ouoposthogreceiver"
 
 import (
-	"bytes"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ var sdkLogAttributes = map[string]bool{
 // logs translates an OTLP/JSON export (spec section 7.8). Log records have no
 // uuid, so a resent batch is not recognised.
 func (t *translator) logs(j job, text []byte, out *output) {
-	if bytes.Count(text, []byte("{")) > maxLogObjects {
+	if countObjects(text) > maxLogObjects {
 		t.drop(j.project, "too_many_events")
 		return
 	}
@@ -49,6 +48,22 @@ func (t *translator) logs(j job, text []byte, out *output) {
 			}
 		}
 	}
+}
+
+// countObjects counts the objects in JSON text, not the braces in its strings.
+func countObjects(text []byte) (n int) {
+	quoted := false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == '"':
+			quoted = !quoted
+		case c == '\\' && quoted:
+			i++
+		case c == '{' && !quoted:
+			n++
+		}
+	}
+	return n
 }
 
 func (t *translator) log(j job, in plog.LogRecord, res resource, out *output) {
