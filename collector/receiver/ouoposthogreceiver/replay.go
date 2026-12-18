@@ -63,8 +63,7 @@ func (r *record) snapshot(p props, rawSession string) {
 		}
 		seq := w.sequence
 		w.sequence++
-		if c.keyframe || w.keyframe < 0 && seq > 0 {
-			// The first chunk after a restart opens a segment of its own.
+		if c.keyframe {
 			w.keyframe = seq
 		}
 		if c.start == 0 {
@@ -84,7 +83,7 @@ func (r *record) snapshot(p props, rawSession string) {
 		a.PutStr("ouo.replay.id", r.sess.id)
 		a.PutStr("ouo.replay.stream.id", hexID(streamID))
 		a.PutInt("ouo.replay.sequence", seq)
-		a.PutInt("ouo.replay.segment.index", max(w.keyframe, 0))
+		a.PutInt("ouo.replay.segment.index", w.keyframe)
 		a.PutBool("ouo.replay.keyframe", c.keyframe)
 		a.PutInt("ouo.replay.start_time", c.start)
 		a.PutInt("ouo.replay.end_time", c.end)

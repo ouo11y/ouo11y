@@ -239,7 +239,7 @@ func TestWebFixtures(t *testing.T) {
 	for i, want := range []struct {
 		source, mechanism any
 		handled           bool
-	}{{nil, "onconsole", true}, {"error", "generic", false}, {"error", "generic", false}, {"manual", "generic", true}} {
+	}{{nil, "onconsole", true}, {nil, "generic", false}, {nil, "generic", false}, {"manual", "generic", true}} {
 		wantAttrs(t, all[7+i], map[string]any{
 			"ouo.exception.source": want.source, "ouo.posthog.mechanism": want.mechanism, "ouo.exception.handled": want.handled,
 			"ouo.exception.fatal": nil, "ouo.posthog.exception_level": "error",
@@ -689,5 +689,29 @@ func BenchmarkTranslate(b *testing.B) {
 				newTestTranslator(b).translate(j)
 			}
 		})
+	}
+}
+
+// posthog-ios stamps a crash in whole seconds: one in the session's first
+// second lies before its start and must still end the session.
+func TestCrashInTheFirstSecond(t *testing.T) {
+	ev := strings.Replace(ios("$exception", `"$exception_level":"fatal","$exception_list":[{"type":"SIGTRAP"}]`),
+		`"timestamp":"`, `"timestamp":"`+sidTime.Truncate(time.Second).Format(time.RFC3339)+`","was":"`, 1)
+	recs := newTestTranslator(t).body(classEvents, testNow, `{"api_key":"phc_test","batch":[`+
+		ios("$screen", `"$screen_name":"Home"`)+`,`+ev+`]}`)
+	wantAttrs(t, recs[len(recs)-1], map[string]any{"event.name": "session.end", "ouo.session.end_reason": "crash", "ouo.session.duration_ms": 0, "ouo.session.ended_at": sidTime.UnixMilli()})
+}
+
+// Attribute names of Alpine.js and Vue, and values the SDKs escape badly, must
+// not bring attribute values or typed text into a tag.
+func TestElementsChainKeepsTextOut(t *testing.T) {
+	for chain, want := range map[string][]element{
+		`button:attr__@click.prevent="pay('John')"attr__x-on:click="y"nth-of-type="2"text="John";div.hover:flex:attr__:class="{a:1}"attr_id="main"`: {{tag: "button", nth: 2}, {tag: "div", id: "main"}},
+		`UITextField:text="C:\"attr__label="a;secret";UIView`: {{tag: "UITextField"}},
+		`a:href="/x;y"text="b;c";body`:                        {{tag: "a"}, {tag: "body"}},
+	} {
+		if got := parseChain(chain); !slices.Equal(got, want) {
+			t.Errorf("%s\n got %+v\nwant %+v", chain, got, want)
+		}
 	}
 }

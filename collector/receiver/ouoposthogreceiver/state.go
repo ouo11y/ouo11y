@@ -49,10 +49,9 @@ type session struct {
 
 // window is one browser tab (the whole app on mobile): its replay stream.
 type window struct {
-	navigated bool // had a $pageview
 	streaming bool // sequence and keyframe are valid
 	sequence  int64
-	keyframe  int64 // sequence of the latest keyframe chunk, -1 before the first
+	keyframe  int64 // sequence of the latest keyframe chunk, the stream's first before that
 	masked    bool
 }
 
@@ -138,7 +137,7 @@ func (s *sessions) duplicate(x *session, uuid string) bool {
 func (x *session) window(id string) *window {
 	w := x.windows[id]
 	if w == nil && len(x.windows) < maxWindows {
-		w = &window{keyframe: -1, masked: true}
+		w = &window{masked: true}
 		x.windows[id] = w
 	}
 	return w
@@ -155,6 +154,7 @@ func (x *session) stream(id string, received, knownSince time.Time) *window {
 		w.streaming = true
 		if !x.idTime.After(knownSince) {
 			w.sequence = received.UnixMilli() / 10 % restartSequences
+			w.keyframe = w.sequence
 		}
 	}
 	return w

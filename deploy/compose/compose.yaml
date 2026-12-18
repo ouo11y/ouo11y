@@ -89,13 +89,13 @@ services:
       - mimir-data:/data
 
   # ouo-collector (ADR-0007): the edge. Custom distribution built with ocb from
-  # ../../collector (upstream otlp receiver + basicauth + our ouosentry receiver and
+  # ../../collector (upstream otlp receiver + basicauth + our ouosentry and ouoposthog receivers and
   # ouoratelimit processor). Config and the htpasswd project registry
   # are bind-mounted from ./collector (owned by the collector agent):
   #   projects.htpasswd  one line per project: `<project id>:{SHA}<base64 sha1(token)>`
   #                      (htpasswd -nbs <id> <token>; cheap hash on purpose, the token
   #                      is public). Add a line per project, two lines to rotate.
-  # Ports: 4318 (OTLP/HTTP) and 4320 (Sentry bridge) are published on all interfaces:
+  # Ports: 4318 (OTLP/HTTP), 4320 (Sentry bridge) and 4321 (PostHog bridge) are published on all interfaces:
   # they ARE the public ingest. 4317 gRPC and the
   # health port stay on loopback for backend development on this host.
   otel-collector:
@@ -107,6 +107,7 @@ services:
       - "127.0.0.1:${OUO_OTLP_GRPC_PORT:-4317}:4317"           # OTLP gRPC (loopback only)
       - "${OUO_OTLP_HTTP_PORT:-4318}:4318"                     # OTLP/HTTP, Basic auth, CORS (public)
       - "${OUO_SENTRY_PORT:-4320}:4320"                        # Sentry SDK bridge, DSN key auth (public, ADR-0008)
+      - "${OUO_POSTHOG_PORT:-4321}:4321"                       # PostHog SDK bridge, project token (public, ADR-0030)
       - "127.0.0.1:${OUO_COLLECTOR_HEALTH_PORT:-13133}:13133"  # health_check extension (loopback only)
     environment:
       # Muninn's ingest bearer (must equal Muninn's) and tenant (COL-9).
@@ -128,6 +129,13 @@ services:
       OUO_SENTRY_PROJECT_ID: ${OUO_SENTRY_PROJECT_ID:-1}
       OUO_SENTRY_PUBLIC_KEY: ${OUO_SENTRY_PUBLIC_KEY:-publickey0000000000000000000000}
       OUO_SENTRY_SERVICE_NAME: ${OUO_SENTRY_SERVICE_NAME:-sentry-demo}
+      # PostHog SDK bridge (ADR-0030). Upstream "none" answers locally, without the scripts
+      # posthog-js loads (session replay needs one) unless an assets upstream serves them;
+      # set it to https://us.i.posthog.com or your own PostHog to run next to PostHog.
+      OUO_POSTHOG_UPSTREAM: ${OUO_POSTHOG_UPSTREAM:-none}
+      OUO_POSTHOG_ASSETS_UPSTREAM: ${OUO_POSTHOG_ASSETS_UPSTREAM:-}
+      OUO_POSTHOG_TOKEN: ${OUO_POSTHOG_TOKEN:-phc_dev000000000000000000000000000000000000000}
+      OUO_POSTHOG_SERVICE_NAME: ${OUO_POSTHOG_SERVICE_NAME:-posthog-demo}
     volumes:
       - ./collector/config.yaml:/etc/otelcol/config.yaml:ro
       - ./collector/projects.htpasswd:/etc/otelcol/projects.htpasswd:ro

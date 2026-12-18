@@ -10,6 +10,9 @@ Wait for everything to be Ready (the bundled Loki takes ~20 s, Mimir ~30 s):
 
 Collector (the only public ingest, ADR-0007): {{ include "ouo.collectorPublicUrl" . }}
   /v1/traces, /v1/logs, /v1/metrics (replay chunks included) -> OTLP/HTTP 4318;  /api/* -> Sentry bridge 4320
+{{- if and .Values.collector.posthog.enabled .Values.collector.ingress.posthogHost }}
+  PostHog SDK host: {{ .Values.collector.ingress.posthogHost }} -> PostHog bridge 4321
+{{- end }}
 {{- else }}
 
 The collector Service {{ include "ouo.collector.fullname" . }} is {{ .Values.collector.service.type }}; without an Ingress reach both
@@ -17,6 +20,9 @@ public ports with port-forwards (set collector.ingress.enabled=true or collector
 
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ouo.collector.fullname" . }} 4318:4318 &
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ouo.collector.fullname" . }} 4320:4320 &   # Sentry bridge
+{{- if .Values.collector.posthog.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ouo.collector.fullname" . }} 4321:4321 &   # PostHog bridge
+{{- end }}
 {{- end }}
 {{- end }}
 

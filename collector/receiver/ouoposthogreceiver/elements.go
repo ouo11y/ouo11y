@@ -38,11 +38,14 @@ func (p props) elements() []element {
 }
 
 // chainAttrRe finds where the attributes of a chain element start: the first
-// ":" followed by `name="`. A class can hold a ":" of its own (`hover:flex`).
-var chainAttrRe = regexp.MustCompile(`^:?([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"`)
+// ":" followed by `name="`. A class can hold a ":" of its own (`hover:flex`), and
+// so can the name of an HTML attribute (`attr__@click.prevent`, `attr__x-on:click`).
+var chainAttrRe = regexp.MustCompile(`^:?(attr_[^"=\s]*|[A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"`)
 
 // parseChain reads PostHog's $elements_chain: `tag.class.class:name="value"name="value"`
-// for each element, joined with ";", with `\"` for a quote in a value.
+// for each element, joined with ";", with `\"` for a quote in a value. The SDKs do
+// not escape a backslash, so a value that ends in one cannot be told from what
+// follows: the rest of such a chain is left out, or typed text could pass for a tag.
 func parseChain(s string) []element {
 	var out []element
 	for s != "" {
@@ -51,7 +54,10 @@ func parseChain(s string) []element {
 		for end < len(s) && s[end] != ';' && (s[end] != ':' || !chainAttrRe.MatchString(s[end:])) {
 			end++
 		}
-		tag, _, _ := strings.Cut(s[:end], ".")
+		tag := s[:end]
+		if i := strings.IndexAny(tag, `.:"`); i >= 0 {
+			tag = tag[:i]
+		}
 		e := element{tag: cleanTag(tag)}
 		for s = s[end:]; ; {
 			m := chainAttrRe.FindStringSubmatch(s)
@@ -70,11 +76,10 @@ func parseChain(s string) []element {
 			}
 		}
 		out = append(out, e)
-		if i := strings.IndexByte(s, ';'); i >= 0 {
-			s = s[i+1:]
-		} else {
+		if !strings.HasPrefix(s, ";") {
 			break
 		}
+		s = s[1:]
 	}
 	return out
 }

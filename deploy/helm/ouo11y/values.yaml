@@ -151,10 +151,11 @@ retention:
 # image ouo/collector) and the only public ingest (ADR-0007 sections 1, 4, 7).
 #   4318  OTLP/HTTP   public, Basic auth (project id : project token), CORS
 #   4320  Sentry      public, Sentry DSN key auth (ouosentry receiver, ADR-0008)
+#   4321  PostHog     public, PostHog project token (ouoposthog receiver, ADR-0030); off by default
 #   4317  OTLP gRPC   cluster-internal only, same Basic auth (backend services)
 #   13133 health, 8888 self-metrics: cluster-internal only
 # Replay chunks arrive on 4318 as OTLP logs (scope ouo.replay) and go to Muninn.
-# Service <release>-collector carries 4318 and 4320 (type below, Ingress optional);
+# Service <release>-collector carries 4318, 4320 and, when on, 4321 (type below, Ingress optional);
 # Service <release>-collector-internal (always ClusterIP) carries 4317, 13133 and 8888.
 # -----------------------------------------------------------------------------
 collector:
@@ -198,6 +199,19 @@ collector:
     # ouo project the bridged events are written to.
     ouoProjectId: demo
     serviceName: sentry-demo
+  # PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md) on 4321: apps change only
+  # api_host (web) or host (mobile). Off by default: it needs an ouo-collector newer than
+  # 0.7, and an older one does not start with it. Run it with collector.replicas 1.
+  posthog:
+    enabled: false
+    # PostHog project token (phc_...) of the bridged project.
+    token: phc_dev000000000000000000000000000000000000000
+    # PostHog ingestion URL the bridge forwards to (https://us.i.posthog.com), or "none".
+    upstream: none
+    # Where /static and /array come from. Empty: derived from upstream.
+    assetsUpstream: ""
+    ouoProjectId: demo
+    serviceName: posthog-demo
   rateLimit:
     # ouoratelimit processor: token buckets per authenticated project and per client address.
     project:
@@ -220,7 +234,8 @@ collector:
   # Full collector config as a string; replaces the generated one when set.
   configOverride: ""
   service:
-    # Public Service with ports 4318 (otlp-http) and 4320 (sentry). ClusterIP with an
+    # Public Service with ports 4318 (otlp-http), 4320 (sentry) and, when the bridge is on,
+    # 4321 (posthog). ClusterIP with an
     # Ingress, or LoadBalancer when the cluster hands out addresses.
     type: ClusterIP
     annotations: {}
@@ -233,6 +248,9 @@ collector:
     #   cert-manager.io/cluster-issuer: letsencrypt
     #   nginx.ingress.kubernetes.io/proxy-body-size: 16m
     host: otel.example.com
+    # Second host for the PostHog bridge, whose paths (/api/*, /i/v1/logs, ...) overlap the
+    # ones above. Needs collector.posthog.enabled; empty: not routed.
+    posthogHost: ""
     pathType: Prefix
     tls:
       enabled: false

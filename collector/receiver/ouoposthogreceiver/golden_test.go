@@ -2,22 +2,27 @@ package ouoposthogreceiver
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/plog"
 )
 
+var update = flag.Bool("update", false, "write the translated.txt of every golden scenario; review the diff")
+
 // TestGolden replays the real SDK captures of testdata/golden/<sdk>/<scenario>,
-// one folder per request in the order they were sent, and checks what must hold
-// for any of them.
+// one folder per request in the order they were sent, checks what must hold for
+// any of them, and compares the records with the scenario's translated.txt.
 func TestGolden(t *testing.T) {
 	scenarios, _ := filepath.Glob(filepath.Join("testdata", "golden", "*", "*"))
 	ran := false
@@ -28,14 +33,14 @@ func TestGolden(t *testing.T) {
 		}
 		ran = true
 		slices.Sort(requests)
-		t.Run(filepath.ToSlash(dir[len("testdata/golden/"):]), func(t *testing.T) { golden(t, requests) })
+		t.Run(filepath.ToSlash(dir[len("testdata/golden/"):]), func(t *testing.T) { golden(t, dir, requests) })
 	}
 	if !ran {
 		t.Skip("no captures in testdata/golden")
 	}
 }
 
-func golden(t *testing.T, requests []string) {
+func golden(t *testing.T, dir string, requests []string) {
 	tr := newTestTranslator(t)
 	var (
 		records                                     []plog.LogRecord
@@ -107,8 +112,96 @@ func golden(t *testing.T, requests []string) {
 	if gotEvents != wantEvents {
 		t.Errorf("%d events counted, %d sent", gotEvents, wantEvents)
 	}
+	checkTranslated(t, filepath.Join(dir, "translated.txt"), describe(t, records))
 	t.Logf("%d requests, %d records, %d sessions, %d replay streams, events %v, drops %v",
 		len(requests), len(records), len(wantSessions), len(streams), tr.events, tr.drops)
+}
+
+// typedInHarness is what the harness apps type or show as labels: the captures
+// hold it (iOS puts it in $elements_chain), the records must not.
+var typedInHarness = []string{"Ada Example", "Place order", "Add to cart"}
+
+// describe writes records as text: a line per record with its attributes, and a
+// line per replay stream. Chunk sizes and hashes are left out: they change with
+// Go's gzip.
+func describe(t *testing.T, records []plog.LogRecord) string {
+	var b strings.Builder
+	type stream struct {
+		format, masked                   string
+		first, next, events, start, last int64
+		keyframes, segments              []int64
+	}
+	streams := map[string]*stream{}
+	for _, lr := range records {
+		a := lr.Attributes().AsRaw()
+		if lr.EventName() == "ouo.replay.chunk" {
+			k := fmt.Sprint("replay session=", a["session.id"], " stream=", a["ouo.replay.stream.id"])
+			seq, start, end := a["ouo.replay.sequence"].(int64), a["ouo.replay.start_time"].(int64), a["ouo.replay.end_time"].(int64)
+			s := streams[k]
+			if s == nil {
+				s = &stream{format: fmt.Sprint(a["ouo.replay.format"]), first: seq, next: seq, start: start}
+				streams[k] = s
+			}
+			if seq != s.next || a["ouo.replay.format"] != s.format {
+				t.Errorf("%s: sequence %d (%v) after %d (%s)", k, seq, a["ouo.replay.format"], s.next-1, s.format)
+			}
+			s.next, s.masked = seq+1, fmt.Sprint(a["ouo.replay.masked"])
+			s.events += int64(len(chunkLines(t, lr)))
+			s.start, s.last = min(s.start, start), max(s.last, end)
+			if a["ouo.replay.keyframe"] == true {
+				s.keyframes = append(s.keyframes, seq)
+			}
+			if seg := a["ouo.replay.segment.index"].(int64); !slices.Contains(s.segments, seg) {
+				s.segments = append(s.segments, seg)
+			}
+			continue
+		}
+		fmt.Fprintf(&b, "%s %s %s", lr.Timestamp().AsTime().Format("15:04:05.000"), lr.EventName(), lr.SeverityText())
+		if body := lr.Body().AsString(); body != "" {
+			fmt.Fprintf(&b, " body=%q", truncate(body, 160))
+		}
+		for _, k := range slices.Sorted(maps.Keys(a)) {
+			v := fmt.Sprint(a[k])
+			for _, typed := range typedInHarness {
+				if strings.Contains(v, typed) {
+					t.Errorf("%s %s holds text of the screen: %q", lr.EventName(), k, v)
+				}
+			}
+			if k != "event.name" && k != "ouo.posthog.event_uuid" {
+				fmt.Fprintf(&b, " %s=%q", k, truncate(v, 160))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	for _, k := range slices.Sorted(maps.Keys(streams)) {
+		s := streams[k]
+		fmt.Fprintf(&b, "%s format=%s masked=%s sequences=%d..%d keyframes=%v segments=%v events=%d time=%d..%d\n",
+			k, s.format, s.masked, s.first, s.next-1, s.keyframes, s.segments, s.events, s.start, s.last)
+	}
+	return b.String()
+}
+
+// checkTranslated compares the records of a capture with the reviewed ones.
+func checkTranslated(t *testing.T, file, got string) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("%v (go test -run TestGolden -update writes it)", err)
+	}
+	g, w := strings.Split(got, "\n"), strings.Split(string(b), "\n")
+	for i := range max(len(g), len(w)) {
+		if i >= len(g) || i >= len(w) || g[i] != w[i] {
+			line := func(s []string) string { return strings.Join(s[min(i, len(s)):min(i+1, len(s))], "") }
+			t.Errorf("%s:%d\n got %s\nwant %s", file, i+1, line(g), line(w))
+			return
+		}
+	}
 }
 
 // goldenJob builds the job the receiver would have queued, and whether it would.

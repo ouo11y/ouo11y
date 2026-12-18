@@ -95,10 +95,14 @@ func (r *record) exception(p props) {
 // shows (spec section 6).
 func (r *record) crash() {
 	x := r.sess
-	if x.id == "" || x.ended || r.at.Before(x.started) {
+	if x.id == "" || x.ended {
 		return
 	}
 	x.ended = true
+	if r.at.Before(x.started) {
+		// iOS stamps a crash in whole seconds, which can be just before the start.
+		r.at = x.started
+	}
 	a := r.emit("session.end", r.at, plog.SeverityNumberInfo).Attributes()
 	a.PutStr("ouo.session.end_reason", "crash")
 	a.PutInt("ouo.session.started_at", x.started.UnixMilli())
@@ -107,15 +111,16 @@ func (r *record) crash() {
 }
 
 // webSource maps a mechanism to the browser SDK's ouo.exception.source. The
-// current posthog-js calls every mechanism "generic" and tells an uncaught
-// error only by handled = false. Console capture has no counterpart.
+// current posthog-js calls every mechanism "generic": with handled = true it is
+// captureException, without it a thrown error or a rejection, which nothing
+// tells apart, so that one has no source. Console capture has no counterpart.
 func webSource(mechanism string, handled bool) string {
 	switch {
 	case mechanism == "onunhandledrejection":
 		return "unhandledrejection"
-	case mechanism == "onerror", mechanism == "generic" && !handled:
+	case mechanism == "onerror":
 		return "error"
-	case mechanism == "generic":
+	case mechanism == "generic" && handled:
 		return "manual"
 	}
 	return ""

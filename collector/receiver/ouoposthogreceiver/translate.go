@@ -224,7 +224,7 @@ func (t *translator) event(j job, ev *phEvent, sent time.Time, out *output) {
 	case name == "$exception":
 		r.exception(p)
 	case name == "$pageview" && r.web():
-		r.pageview()
+		r.pageview(p)
 	case name == "$screen" && !r.web():
 		r.screen(p)
 	case name == "$autocapture":
@@ -242,10 +242,15 @@ func (t *translator) event(j job, ev *phEvent, sent time.Time, out *output) {
 	}
 }
 
-// clock corrects a time of the device's clock by PostHog's own rule. A time far
-// ahead of the receipt is the receipt.
+// clock corrects a time of the device's clock by PostHog's own rule when the
+// clock is wrong by more than ignoredSkew. Less is mostly network time, and it
+// differs per request: applied, it would reorder a session's events and move
+// them against its recording, whose times are the device's. A time far ahead of
+// the receipt is the receipt.
 func (r *record) clock(ts time.Time) time.Time {
-	ts = ts.Add(r.skew)
+	if r.skew.Abs() >= ignoredSkew {
+		ts = ts.Add(r.skew)
+	}
 	if ts.Sub(r.out.observed) > maxFuture {
 		return r.out.observed
 	}
@@ -299,8 +304,8 @@ func (r *record) startSession() {
 	}
 	start := x.idTime
 	if !start.IsZero() && r.skew.Abs() < ignoredSkew {
-		// Small corrections are mostly network time. Left out, a second
-		// session.start after a restart has the same timestamp.
+		// As clock does: a second session.start after a restart then has the same
+		// timestamp.
 		start = x.rawIDTime
 	}
 	if start.IsZero() || start.After(r.at) || r.at.Sub(start) > maxStartAge {
@@ -312,14 +317,11 @@ func (r *record) startSession() {
 	putStr(a, "session.previous_id", previous)
 }
 
-func (r *record) pageview() {
-	w := r.sess.window(r.windowID)
+func (r *record) pageview(p props) {
 	a := r.emit("browser.navigation", r.at, plog.SeverityNumberInfo).Attributes()
 	putStr(a, "url.full", r.url)
-	a.PutBool("browser.navigation.same_document", w != nil && w.navigated)
-	if w != nil {
-		w.navigated = true
-	}
+	// posthog-js names the previous pageview of the same page load only.
+	a.PutBool("browser.navigation.same_document", p.str("$prev_pageview_pathname") != "")
 }
 
 func (r *record) screen(p props) {
