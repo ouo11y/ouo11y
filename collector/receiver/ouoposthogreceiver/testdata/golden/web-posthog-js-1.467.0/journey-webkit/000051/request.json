@@ -1,0 +1,50 @@
+{
+  "seq": 51,
+  "time": "2026-12-18T15:52:54.937498Z",
+  "method": "POST",
+  "path": "/s/",
+  "raw_query": "",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Cache-Control": [
+      "max-age=0"
+    ],
+    "Content-Length": [
+      "4958"
+    ],
+    "Content-Type": [
+      "text/plain"
+    ],
+    "Origin": [
+      "http://shop.localhost:4510"
+    ],
+    "Priority": [
+      "u=7, i"
+    ],
+    "Referer": [
+      "http://shop.localhost:4510/"
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "no-cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+    ]
+  },
+  "body_len": 4958,
+  "body_sha256": "8997462b9ae78f415754f907f650ce6ec5dd2afbb4e2ea1a99a62580a75503e6"
+}

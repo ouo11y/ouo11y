@@ -160,9 +160,9 @@ jobs:
         with:
           go-version-file: collector/receiver/ouosentryreceiver/go.mod
           cache-dependency-path: collector/**/go.sum
-      - name: go vet + go test (ouosentry receiver, ouoratelimit processor, ouoauth extension)
+      - name: go vet + go test (bridge receivers, ouoratelimit processor, ouoauth extension, posthogtap)
         run: |
-          for m in receiver/ouosentryreceiver processor/ouoratelimitprocessor extension/ouoauthextension; do
+          for m in receiver/ouosentryreceiver receiver/ouoposthogreceiver processor/ouoratelimitprocessor extension/ouoauthextension tools/posthogtap; do
             echo "::group::$m"
             (cd "collector/$m" && go mod verify && go vet ./... && go test -race ./...)
             echo "::endgroup::"
@@ -177,7 +177,7 @@ jobs:
         working-directory: collector
         env:
           MUNINN_INGEST_TOKEN: mit_ci
-        run: ./dist/ouo-collector validate --config=../deploy/compose/collector/config.yaml
+        run: ./dist/ouo-collector validate --config=../deploy/compose/collector/config.yaml --config=../deploy/compose/collector/posthog.yaml
 
   # Builds each image release-images.yml publishes, from the same Dockerfile and context,
   # for linux/amd64 only (the arm64 leg runs in the release and in its dry run), loads it,
@@ -234,6 +234,7 @@ jobs:
               docker run --rm ouo-ci/muninn -version | grep -q "^muninn " ;;
             collector)
               docker run --rm ouo-ci/collector components | grep -q ouosentry
+              docker run --rm ouo-ci/collector components | grep -q ouoposthog
               docker run --rm ouo-ci/collector components | grep -q file_storage
               docker run --rm ouo-ci/collector --version ;;
           esac

@@ -1,0 +1,26 @@
+# The PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md) on the collector, port 4321:
+#
+#   docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.posthog.yaml up -d
+#
+# `deploy/envs/ouo-env up` adds this file when it builds from source. It is not for the released
+# images yet (compose.images.yaml, the quickstart, a server install): collector 0.7 does not have
+# the receiver. Once a release has it, fold this file into compose.yaml and collector/posthog.yaml
+# into collector/config.yaml, and regenerate the quickstart.
+#
+# compose.external.yaml also replaces `command`: to use both, set it to all three `--config` files.
+
+services:
+  otel-collector:
+    command: ["--config=/etc/otelcol/config.yaml", "--config=/etc/otelcol/posthog.yaml"]
+    ports:
+      - "${OUO_POSTHOG_PORT:-4321}:4321"  # public, the project token is the credential
+    environment:
+      # Passed on when set in .env; their meaning and defaults are in collector/posthog.yaml.
+      OUO_POSTHOG_TOKEN:
+      OUO_POSTHOG_UPSTREAM:
+      OUO_POSTHOG_ASSETS_UPSTREAM:
+      OUO_POSTHOG_PASSTHROUGH_UPSTREAM:
+      OUO_POSTHOG_SERVICE_NAME:
+      OUO_POSTHOG_COPY_PROPERTIES:
+    volumes:
+      - ./collector/posthog.yaml:/etc/otelcol/posthog.yaml:ro

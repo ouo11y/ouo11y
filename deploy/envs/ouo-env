@@ -214,11 +214,11 @@ function printUrls(s, lan) {
   const p = lib.portsOf(s.block);
   console.log(`env ${s.env} (${s.kind}, branch ${s.branch || "-"})`);
   console.log(`  grafana   ${lib.urlOf(s.env, "grafana")}  (admin / ${lib.GRAFANA_PASSWORD})`);
-  for (const n of ["otlp", "sentry-bridge", "loki", "tempo", "mimir"]) console.log(`  ${n.padEnd(13)} ${lib.urlOf(s.env, n)}`);
-  console.log(`  ${"muninn".padEnd(13)} ${lib.urlOf(s.env, "muninn")}  (replay store, ADR-0019; replay chunks go to OTLP /v1/logs)`);
+  for (const n of ["otlp", "sentry-bridge", "posthog-bridge", "loki", "tempo", "mimir"]) console.log(`  ${n.padEnd(14)} ${lib.urlOf(s.env, n)}`);
+  console.log(`  ${"muninn".padEnd(14)} ${lib.urlOf(s.env, "muninn")}  (replay store, ADR-0019; replay chunks go to OTLP /v1/logs)`);
   const ip = lan ? lanIP() : "localhost";
   console.log(`  devices (${lan ? "phone on the same Wi-Fi" : "simulator; --lan for a phone"}):`);
-  console.log(`    OTLP     http://${ip}:${p.otlp}   Sentry DSN host ${ip}:${p.sentry}`);
+  console.log(`    OTLP     http://${ip}:${p.otlp}   Sentry DSN host ${ip}:${p.sentry}   PostHog host http://${ip}:${p.posthog}`);
 }
 
 // --- commands -------------------------------------------------------------------------
@@ -244,7 +244,8 @@ async function up(env, flags) {
   fs.writeFileSync(path.join(STATE, env, "compose.env.yaml"), lib.renderOverlay(s));
   writeState(s);
   ensureProxy();
-  const extra = flags.images ? [path.join(src, "deploy/compose/compose.images.yaml")] : [];
+  // The PostHog bridge needs a collector built from source; an older --ref has no such file.
+  const extra = [path.join(src, "deploy/compose", flags.images ? "compose.images.yaml" : "compose.posthog.yaml")].filter((f) => flags.images || fs.existsSync(f));
   if (flags["copy-from"]) copyVolumes(flags["copy-from"], s);
   retry(() => compose(s, ["up", "-d", ...(flags.images || flags["no-build"] ? [] : ["--build"]), "--remove-orphans"], extra));
   connectProxy(env);

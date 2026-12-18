@@ -1,0 +1,42 @@
+# Component metadata in the mdatagen shape (documentation only; internal/metadata is hand-written).
+type: ouoposthog
+
+status:
+  class: receiver
+  stability:
+    alpha: [logs]
+  distributions: [ouo-collector]
+  codeowners:
+    active: [ZiadMansourM]
+
+telemetry:
+  metrics:
+    ouo_posthog_requests_total:
+      enabled: true
+      description: Requests by ouo project, path class and outcome (forwarded, passthrough, accepted_local, rejected, upstream_error).
+      unit: "{request}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, class, outcome, status_code]
+    ouo_posthog_upstream_duration_seconds:
+      enabled: true
+      description: Time from receiving the request to the upstream PostHog response headers.
+      unit: s
+      histogram: { value_type: double }
+      attributes: [class]
+    ouo_posthog_events_total:
+      enabled: true
+      description: PostHog events seen by the translator, by name ($-prefixed names only, else custom) and whether they were translated.
+      unit: "{event}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, event, translated]
+    ouo_posthog_translate_dropped_total:
+      enabled: true
+      description: Requests, events or chunks the translator dropped, by reason.
+      unit: "{drop}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, reason]
+    ouo_posthog_queue_bytes:
+      enabled: true
+      description: Request bytes waiting for translation.
+      unit: By
+      gauge: { value_type: int }

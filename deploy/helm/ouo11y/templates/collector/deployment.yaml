@@ -63,6 +63,11 @@ spec:
             - name: sentry
               containerPort: 4320
               protocol: TCP
+            {{- if .Values.collector.posthog.enabled }}
+            - name: posthog
+              containerPort: 4321
+              protocol: TCP
+            {{- end }}
             - name: otlp-grpc
               containerPort: 4317
               protocol: TCP

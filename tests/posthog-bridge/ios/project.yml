@@ -1,0 +1,58 @@
+# xcodegen spec of the capture app. run.sh generates one project per SDK version (POSTHOG_IOS_VERSION,
+# POSTHOG_MAJOR) under .build/; nothing generated is committed.
+name: PostHogCapture
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  PostHog:
+    url: https://github.com/PostHog/posthog-ios.git
+    exactVersion: ${POSTHOG_IOS_VERSION}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: POSTHOG_${POSTHOG_MAJOR}
+targets:
+  PostHogCapture:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: PostHog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.teashop
+        PRODUCT_NAME: TeaShop
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "42"
+    info:
+      path: .build-info/App.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: PostHogCapture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.teashop.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  PostHogCapture:
+    build:
+      targets: { PostHogCapture: all, UITests: [test] }
+    test:
+      targets: [UITests]

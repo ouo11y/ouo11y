@@ -129,6 +129,9 @@ the bridge stamps `ouo.project.id=demo` on what it translates (`ouo_project_id` 
 `deploy/compose/collector/config.yaml`), so bridged sessions show under project `demo`, not
 the install's project.
 
+The PostHog bridge (ADR-0030, port 4321) is not part of this install yet: it needs a collector newer than
+the released 0.7, and a hostname of its own, because PostHog's paths overlap `/api/*` and `/v1/*` above.
+
 ## Files
 
 | File | Purpose |

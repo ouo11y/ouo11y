@@ -18,6 +18,8 @@
 
 ### Ingestion (rust/capture)
 
+posthog-ios and posthog-android from 4.0 send analytics elsewhere: [capture-v1.md](capture-v1.md).
+
 | Path | Handler | Used by | Source |
 |---|---|---|---|
 | `/e`, `/e/`, `/i/v0/e`, `/i/v0/e/`, `/capture`, `/track`, `/engage` (± slash) | `v0_endpoint::event` (GET, POST) | posthog-js: `/e/` until remote config sets `analytics.endpoint` = `/i/v0/e/` (observed) | ph:rust/capture/src/router.rs L291-353 |

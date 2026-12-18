@@ -33,7 +33,7 @@ Policy for bumps is in [`releasing.md`](releasing.md); the upgrade order in
 | react-native | 0.2 | >= 0.2.0 | - | frames, schema 1 | vendors the `sdk/ios` Swift sources through CocoaPods; its replay endpoint has no receiver on the current stack |
 | ios | 0.3 | >= 0.5.0 | - | frames, schema 2 | first mirrored release; `OuoSDK` for native apps (sessions, screens, taps, OTLP logs and traces, network, crashes, hangs, vitals, feedback); its replay endpoint has no receiver on the current stack |
 | ios | 0.2 | >= 0.2.0 | - | frames, schema 1 | its replay endpoint has no receiver on the current stack |
-| collector | 0.8 | - | - | accepts schema <= 2 | not released yet. Sentry bridge: replays are always Muninn chunks; `replay_wire` accepts only `muninn` or nothing, and a config with `replay_wire: legacy` (the old default, read only by the removed rum-api) fails validation. Configs that set nothing now get Muninn chunks instead of `kind: "video"` JSON, so route scope `ouo.replay` to Muninn as `deploy/compose/collector/config.yaml` does |
+| collector | 0.8 | - | - | accepts schema <= 2 | not released yet. Sentry bridge: replays are always Muninn chunks; `replay_wire` accepts only `muninn` or nothing, and a config with `replay_wire: legacy` (the old default, read only by the removed rum-api) fails validation. Configs that set nothing now get Muninn chunks instead of `kind: "video"` JSON, so route scope `ouo.replay` to Muninn as `deploy/compose/collector/config.yaml` does. PostHog bridge (`ouoposthog`, [ADR-0030](adr/0030-posthog-sdk-bridge.md)), configured in `deploy/compose/collector/posthog.yaml`: an older collector does not start with that file |
 | collector | 0.7 | - | - | accepts schema <= 2 | Sentry bridge `replay_wire: muninn`: Sentry replays as Muninn chunks (`rrweb/2` for browser recordings, `ouo-video/1` for mobile video) for a Collector that routes scope `ouo.replay` to Muninn >= 0.1.0 ([spec 9d](specs/sentry-bridge.md)); the current `deploy/compose/collector/config.yaml` sets it |
 | collector | 0.6 | - | - | accepts schema <= 2 | first release with `file_storage` (runs the current `deploy/compose/collector/config.yaml`); Sentry bridge `mirrors` and `passthrough_upstream` for production DSNs ([ADR-0028](adr/0028-sentry-bridge-mirrors-and-passthrough.md)), the request's `X-Forwarded-For` reaches `ouoratelimit`; React Native replay over OTLP (`pixel/frames`, `pixel/video`, ADR-0021). 0.6.1: a numeric Sentry `user.id` no longer drops the event |
 | collector | 0.5 | - | - | accepts schema <= 2 | frames schema 2 checked at the edge, Sentry `feedback` / `user_report` as `feedback` records; has no `file_storage`, so it cannot run the current `deploy/compose/collector/config.yaml` (needs >= 0.6.0) |
@@ -81,6 +81,20 @@ are out of scope: the bridge has no CORS and does not translate rrweb replays.
 A new SDK version is supported once its journey is captured (a React Native app on that SDK, with
 `collector/tools/sentrytap` between the app and the bridge), committed under
 `testdata/golden/ios-rn-<version>/journey`, and given a row in `versions_test.go`.
+
+## PostHog SDKs through the bridge
+
+Which PostHog SDK versions the `ouoposthog` bridge (collector) is tested against
+([`specs/posthog-bridge.md`](specs/posthog-bridge.md)). Every version below has golden fixtures in
+`collector/receiver/ouoposthogreceiver/testdata/golden/` and was run end to end against a stack with
+[`tests/posthog-bridge`](../tests/posthog-bridge/README.md).
+
+| SDK | Version | Status | Notes |
+|---|---|---|---|
+| posthog-js | 1.467.0 (Chromium, Firefox, WebKit) | **supported** | sessions, navigation, clicks, rage and dead clicks, errors, web vitals, custom events, logs; replay plays in `@ouo11y/kit` |
+| posthog-ios | 4.5.11, 3.98.2 (iOS Simulator) | **supported** | sessions, screens, taps, errors and crashes, lifecycle, custom events, logs. Replay is stored as `posthog-mobile/1`; no player reads it yet. Native stacks are not symbolicated |
+| posthog-android | 4.3.13, 3.77.1 (emulator) | **supported** | as posthog-ios |
+| posthog-react-native, posthog_flutter | | untested | built on the two above; capture them before relying on it |
 
 ## Rules of thumb
 

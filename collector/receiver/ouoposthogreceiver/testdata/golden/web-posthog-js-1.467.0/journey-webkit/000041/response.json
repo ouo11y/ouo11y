@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "header": {
+    "Access-Control-Allow-Credentials": [
+      "true"
+    ],
+    "Access-Control-Allow-Origin": [
+      "http://shop.localhost:4510"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "Vary": [
+      "origin, access-control-request-method, access-control-request-headers"
+    ]
+  },
+  "body": "{\"status\":\"Ok\"}",
+  "body_len": 15,
+  "body_sha256": "0c40bafcfdc8adc6db63a6a5bfdb3dd5201798e6163fc674dc2fcbdb2a4134f1",
+  "duration_ms": 2.409
+}

@@ -141,6 +141,9 @@ Validation: a project must be configured (ADR-0007: there is no auth-off mode).
 {{- if and .Values.collector.enabled (not .Values.projects) (not .Values.collector.existingProjectsSecret) -}}
 {{- fail "ouo: set projects (list of {id, token}) or collector.existingProjectsSecret; the collector refuses every ingest request without a project (ADR-0007)" -}}
 {{- end -}}
+{{- if and .Values.collector.enabled .Values.collector.posthog.enabled (gt (int .Values.collector.replicas) 1) -}}
+{{- fail "ouo: collector.posthog.enabled needs collector.replicas 1 (the PostHog bridge keeps sessions and replay sequence numbers in memory; two pods would number one recording twice and Muninn would refuse chunks)" -}}
+{{- end -}}
 {{- $seen := dict -}}
 {{- range .Values.projects -}}
 {{- if hasKey $seen (toString .id) -}}

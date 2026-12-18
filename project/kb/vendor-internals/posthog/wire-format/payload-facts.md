@@ -1,0 +1,12 @@
+# Payload facts that are easy to get wrong
+
+Found while building the bridge receiver ([spec](../../../../../docs/specs/posthog-bridge.md)), 2026-12-18. "Captured" means seen in [fixtures/](fixtures/index.md) (posthog-js 1.447.6); the rest is read from source: posthog-js 1.447.6, posthog-ios 3.94.3 and 4.5.11, posthog-android 3.76.1.
+
+- **Exception list order.** All SDKs put the thrown error first (`exception_id` 0) and its causes after it. Sentry is the other way round. Frames are like Sentry's: the crash site is the last one.
+- **Uncaught or not.** posthog-js reports thrown errors and unhandled rejections both as `mechanism.type = generic`, `handled = false` (captured). Only `handled` separates them from a manual capture; nothing separates them from each other.
+- **The session id can be younger than the first event.** The first `$pageview` of the capture is stamped 43 ms before the time in its own `$session_id`.
+- **Autocapture.** posthog-js sends `$elements_chain` (text, classes, every attribute) and no click position. posthog-ios sends the same syntax with UIKit class names, the accessibility identifier as `attr_id`, the visible text as `text` and `attr__aria-label`, and `$event_type` values beyond `touch` (`swipe`, `toggle`, `value_change` ...). React Native sends an `$elements` array. posthog-android (3.76.1 and 4.3.13, `PostHogElementInteractionIntegration.kt`) sends only `$event_type = touch`, with both `$elements` and `$elements_chain`: lowercased view class names, resource id names as `attr_id`, positions, and never any text. It also sends `$rageclick` and `$dead_click` with the same properties.
+- **A class can hold a colon.** In `$elements_chain` the attributes start at the first `:name="`, not at the first `:` (`span.hover:flex:nth-child="1"`).
+- **Logs** carry `sessionId`, `posthogDistinctId`, `window.id`, `log.source` (`console.log` ...), not the `$` names. They have no uuid, so a resent batch cannot be told from a new one. Mobile adds `screen.name` and `app.state`.
+- **Flags without flags.** posthog-ios needs `featureFlags` **and** `featureFlagPayloads` unless `flags` is there; posthog-js v2 reads `flags`. `{"flags":{},"featureFlags":{},"featureFlagPayloads":{},"errorsWhileComputingFlags":false}` satisfies the source of all of them.
+- **Remote config script.** posthog-js reads `window._POSTHOG_REMOTE_CONFIG[token].config` after loading `/array/{token}/config.js`, then falls back to the JSON.

@@ -34,7 +34,7 @@ COPY --from=build /ouo-collector /ouo-collector
 # Owned by nonroot: Docker copies it into a new named volume mounted there, so the
 # file_storage extension (replay disk queue, config.yaml) can write without a chown.
 COPY --from=build --chown=nonroot:nonroot /out/replay-queue /var/lib/otelcol/replay-queue
-EXPOSE 4317 4318 4320 13133
+EXPOSE 4317 4318 4320 4321 13133
 USER nonroot:nonroot
 ENTRYPOINT ["/ouo-collector"]
 CMD ["--config=/etc/otelcol/config.yaml"]

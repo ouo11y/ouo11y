@@ -22,6 +22,9 @@ data:
     # Ports:
     #   4318 OTLP/HTTP  public  Basic auth (project id : project token), CORS
     #   4320 Sentry     public  Sentry DSN key auth (ADR-0008)
+    {{- if .Values.collector.posthog.enabled }}
+    #   4321 PostHog    public  PostHog project token (ADR-0030)
+    {{- end }}
     #   4317 OTLP/gRPC  cluster-internal Service only, same Basic auth
     #   13133 health, 8888 self-metrics: cluster-internal Service only
     # Environment (set by the Deployment):
@@ -82,6 +85,21 @@ data:
             ouo_project_id: {{ $sentry.ouoProjectId | quote }}
             service_name: {{ $sentry.serviceName | quote }}
         replay_wire: muninn
+      {{- with .Values.collector.posthog }}
+      {{- if .enabled }}
+      # PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md).
+      ouoposthog:
+        endpoint: 0.0.0.0:4321
+        passthrough_upstream: {{ .passthroughUpstream | quote }}
+        projects:
+          - tokens: [{{ .token | quote }}]
+            upstream: {{ .upstream | quote }}
+            assets_upstream: {{ .assetsUpstream | quote }}
+            ouo_project_id: {{ .ouoProjectId | quote }}
+            service_name: {{ .serviceName | quote }}
+            copy_properties: {{ .copyProperties }}
+      {{- end }}
+      {{- end }}
 
     connectors:
       # COL-2: route by instrumentation scope, after the project is stamped, before any batch.
@@ -232,10 +250,16 @@ data:
           receivers: [routing/replay]
           processors: [transform/replay-ref, transform/events, batch]
           exporters: [otlp_http/loki]
-        # Sentry bridge output; the project is in the client context (auth.username).
+        # Bridge output; the project is in the client context (auth.username).
         logs/sentry:
           receivers: [ouosentry]
           processors: [memory_limiter, ouoratelimit, resource/project]
           exporters: [routing/replay]
+        {{- if .Values.collector.posthog.enabled }}
+        logs/posthog:
+          receivers: [ouoposthog]
+          processors: [memory_limiter, ouoratelimit, resource/project]
+          exporters: [routing/replay]
+        {{- end }}
     {{- end }}
 {{- end }}
