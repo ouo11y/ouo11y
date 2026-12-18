@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +101,8 @@ func (s *sink) answer(r *http.Request, body []byte) answer {
 		}
 		return js(`{"status":"Ok"}`)
 	case path == "/flags" || path == "/decide":
-		if r.URL.Query().Get("v") == "2" {
+		// v=2 and later (posthog-js 1.467 asks for v=4) answer "flags"; older ones the two maps.
+		if v, _ := strconv.Atoi(r.URL.Query().Get("v")); path == "/flags" && v >= 2 {
 			return js(`{"errorsWhileComputingFlags":false,"flags":{}}`)
 		}
 		return js(`{"errorsWhileComputingFlags":false,"featureFlags":{},"featureFlagPayloads":{}}`)

@@ -73,6 +73,7 @@ func TestSinkAnswers(t *testing.T) {
 		{"POST", "/s/?beacon=1", []byte(`[]`), 204, ``},
 		{"POST", "/i/v1/analytics/events", gz(`{"batch":[{"uuid":"u1"},{"uuid":"u2"}]}`), 200, `{"results":{"u1":{"result":"ok"},"u2":{"result":"ok"}}}`},
 		{"POST", "/flags/?v=2", []byte(`{}`), 200, `{"errorsWhileComputingFlags":false,"flags":{}}`},
+		{"POST", "/flags/?v=4", []byte(`{}`), 200, `{"errorsWhileComputingFlags":false,"flags":{}}`},
 		{"POST", "/decide/?v=3", []byte(`{}`), 200, `{"errorsWhileComputingFlags":false,"featureFlags":{},"featureFlagPayloads":{}}`},
 		{"GET", "/static/1.0.0/recorder.js", nil, 200, `/* script */`},
 		{"GET", "/static/1.0.0/none.js", nil, 404, "404 page not found\n"},
