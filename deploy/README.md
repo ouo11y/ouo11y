@@ -49,6 +49,13 @@ lag, or a digest no longer matches ghcr.io.
 
 ## PostHog SDKs through the bridge
 
+```bash
+docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.posthog.yaml up -d
+```
+
+The receiver is in the collector built from source, not yet in a released image, so the quickstart, the
+released-images override and the VM install run without it. `ouo-env up` includes it (not with `--images`).
+
 Apps that keep the PostHog SDK change only `api_host` (web) or `host` (mobile) to port 4321
 ([spec](../docs/specs/posthog-bridge.md)). In `.env`: `OUO_POSTHOG_TOKEN` is the app's project token
 (`phc_...`), `OUO_POSTHOG_UPSTREAM` where its requests go on to (`https://us.i.posthog.com`, `https://eu.i.posthog.com`
@@ -96,7 +103,7 @@ plain `compose.yaml` above builds the same two from source.
 |---|---|---|---|
 | otel-collector | `0.0.0.0:4318` | 4318 | **OTLP/HTTP for every SDK**: `/v1/traces`, `/v1/logs`, `/v1/metrics`; Basic credential required; CORS for browsers |
 | otel-collector | `0.0.0.0:4320` | 4320 | Sentry SDK bridge (ADR-0008), DSN key auth |
-| otel-collector | `0.0.0.0:4321` | 4321 | PostHog SDK bridge (ADR-0030), PostHog project token |
+| otel-collector | `0.0.0.0:4321` | 4321 | PostHog SDK bridge (ADR-0030), PostHog project token; only with `compose.posthog.yaml` |
 | otel-collector | `127.0.0.1:4317` | 4317 | OTLP/gRPC for backend development on this host |
 | otel-collector | `127.0.0.1:13133` | 13133 | collector health (`GET /`) |
 | grafana | `0.0.0.0:3000` | 3000 | UI, `admin` / `testing567` |
@@ -211,6 +218,7 @@ deploy/compose/quickstart.yaml                   generated no-clone stack on the
 deploy/compose/.env.example                      ports, Muninn tokens, script project, VM variables (dev values, loud warning)
 deploy/compose/collector/config.yaml             ouo-collector config: basicauth, CORS, ouoratelimit, project stamp, replay routed to Muninn -> tempo / loki / mimir / muninn
 deploy/compose/collector/projects.htpasswd       development project registry (demo); one `{SHA}` line per project token
+deploy/compose/compose.posthog.yaml              opt-in override: the PostHog SDK bridge on 4321 (collector from source), config in collector/posthog.yaml
 deploy/compose/compose.external.yaml             opt-in override: your existing Loki / Tempo / Mimir (or your OTel collector) instead of the bundled ones
 deploy/compose/external/                         collector exporters merged over collector/config.yaml, Grafana datasources for compose.external.yaml
 deploy/compose/muninn/config.yaml                Muninn config file (-config.file, ${VAR} expansion for the tokens / S3 keys)

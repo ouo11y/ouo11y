@@ -247,15 +247,15 @@ receivers:
 
 service:
   pipelines:
-    logs/bridges:
-      receivers: [ouosentry, ouoposthog]
+    logs/posthog:
+      receivers: [ouoposthog]
       processors: [memory_limiter, ouoratelimit, resource/project]
       exporters: [routing/replay]
 ```
 
 Metrics: `ouo_posthog_requests_total{ouo.project.id, class, outcome, status_code}` (class `events`, `replay`, `logs`, `assets`, `other`; outcome `forwarded`, `passthrough`, `accepted_local`, `rejected`, `upstream_error`), `ouo_posthog_upstream_duration_seconds{class}`, `ouo_posthog_events_total{ouo.project.id, event, translated}`, `ouo_posthog_translate_dropped_total{ouo.project.id, reason}`, `ouo_posthog_queue_bytes`.
 
-Deployment: one replica (in-memory state), as the Sentry bridge.
+Deployment: one replica (in-memory state), as the Sentry bridge. In compose the receiver is a file merged over the collector's config (`deploy/compose/compose.posthog.yaml`) until a released collector has it; in the Helm chart it is `collector.posthog.enabled`.
 
 ## 11. Expected differences between PostHog and ouo
 
@@ -271,9 +271,11 @@ Deployment: one replica (in-memory state), as the Sentry bridge.
 
 ## 12. Verification
 
-Planned, and recorded here with dates and SDK versions when done:
+Done on 2026-12-18 with posthog-js 1.467.0 (Chromium, Firefox, WebKit), posthog-ios 4.5.11 and 3.98.2 (iOS 27.0 Simulator), posthog-android 4.3.13 and 3.77.1 (Android 15 emulator). Numbers per scenario: [report](../../project/agents/posthog-bridge/reports/2026-12-18-validation.html).
 
-1. **Capture.** Real SDKs (posthog-js in Chromium, Firefox and WebKit; posthog-ios on the iOS Simulator in wireframe and screenshot mode; posthog-android on an emulator when one is available) drive a scripted journey through a recording tap in front of the bridge (A) and a fake PostHog behind it (B). The captures are committed as golden fixtures under `collector/receiver/ouoposthogreceiver/testdata/golden/`.
-2. **Unit tests**: token lookup in every position, each compression, forwarding against a fake upstream (bytes and headers identical, status and CORS headers echoed, unknown token to passthrough or `401`, unreachable upstream aborts), `upstream: none` answers, translation of every table above, retries skipped, restart behaviour, replay chunking and `cv` inflation, body-decoder fuzzing, and golden tests on the real captures.
-3. **End to end** on an `ouo-env` stack: A and B byte-identical with identical answers; every session, error, navigation and custom event of the raw capture found in Loki; every web replay read back from Muninn and played by `@ouo11y/kit`; a run with the fake PostHog stopped shows the SDK retrying and ouo recording each event once.
-4. **Real upstream**: the same journey against a real PostHog (self-hosted or a PostHog Cloud project), counts compared with PostHog's own.
+1. **Capture.** The SDKs drove a scripted journey against a recording fake PostHog ([`tests/posthog-bridge`](../../tests/posthog-bridge/README.md)). The captures are the golden fixtures under `collector/receiver/ouoposthogreceiver/testdata/golden/`.
+2. **Unit tests** (in CI): token lookup in every position, each compression, forwarding against a fake upstream, `upstream: none` answers, translation of every table above, retries, restart behaviour, replay chunking and `cv` inflation, body-decoder fuzzing, and golden tests on the captures.
+3. **End to end** on an `ouo-env` stack, with a tap before the bridge and the fake PostHog behind it: 26 scenarios, 209 of 209 checks. Every request PostHog got is byte-identical to the one sent, with the same answer back; all 1,939 events are matched by uuid with no record missing or doubled; every replay event is in Muninn, equal and in order; `libs/ouo-go` reads every session with the expected health; the web replays play in `@ouo11y/kit`. With PostHog answering `500` or gone, the SDKs retry and ouo holds each event once.
+4. **Failure cases** (`npm run failures`): 14 of 14.
+
+Not done: a real PostHog upstream (counts compared with PostHog's own), React Native and Flutter, physical devices, a player for `posthog-mobile/1`.

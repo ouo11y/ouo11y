@@ -13,9 +13,7 @@
 # (spec sentry-bridge.md 9d) its logs take the same routing/replay as OTLP logs, so Sentry
 # replays land in Muninn and everything else in Loki.
 #
-# The PostHog SDK bridge (ADR-0030) on :4321 sends logs only, through the same routing/replay.
-#
-# Ports: 4318 OTLP/HTTP public (Basic auth, CORS), 4320 Sentry public (DSN key auth), 4321 PostHog public (project token), 4317 gRPC, 13133 health, 8888 metrics.
+# Ports: 4318 OTLP/HTTP public (Basic auth, CORS), 4320 Sentry public (DSN key auth), 4317 gRPC, 13133 health, 8888 metrics.
 #
 # Environment:
 #   OUO_ALLOWED_ORIGINS  optional comma-separated CORS origin list, no spaces
@@ -23,9 +21,6 @@
 #   OUO_RATELIMIT_{PROJECT,CLIENT}_{RATE,BURST}  bucket sizes (defaults 1000/5000 and 100/300)
 #   OUO_SENTRY_UPSTREAM  Sentry ingest base URL the bridge forwards to, or "none" (default)
 #   OUO_SENTRY_PROJECT_ID, OUO_SENTRY_PUBLIC_KEY, OUO_SENTRY_SERVICE_NAME  the bridged DSN
-#   OUO_POSTHOG_UPSTREAM  PostHog ingestion URL the bridge forwards to, or "none" (default)
-#   OUO_POSTHOG_ASSETS_UPSTREAM  where /static and /array come from; empty derives it from the upstream
-#   OUO_POSTHOG_TOKEN, OUO_POSTHOG_SERVICE_NAME  the bridged project token
 #   MUNINN_ENDPOINT      Muninn base URL (default http://muninn:3400)
 #   MUNINN_INGEST_TOKEN  bearer for POST /otlp/v1/logs; must equal Muninn's auth.ingest_token
 #   MUNINN_TENANT        X-Scope-OrgID sent to Muninn: one tenant per Collector (COL-9)
@@ -84,15 +79,6 @@ receivers:
         ouo_project_id: demo
         service_name: ${env:OUO_SENTRY_SERVICE_NAME:-sentry-demo}
     replay_wire: muninn
-  # PostHog SDK bridge (ADR-0030, docs/specs/posthog-bridge.md): apps change only api_host / host.
-  ouoposthog:
-    endpoint: 0.0.0.0:4321
-    projects:
-      - tokens: ["${env:OUO_POSTHOG_TOKEN:-phc_dev000000000000000000000000000000000000000}"]
-        upstream: ${env:OUO_POSTHOG_UPSTREAM:-none}
-        assets_upstream: ${env:OUO_POSTHOG_ASSETS_UPSTREAM:-}
-        ouo_project_id: demo
-        service_name: ${env:OUO_POSTHOG_SERVICE_NAME:-posthog-demo}
 
 connectors:
   # COL-2: route by instrumentation scope, after the project is stamped, before any batch.
@@ -236,8 +222,9 @@ service:
       receivers: [routing/replay]
       processors: [transform/replay-ref, transform/events, batch]
       exporters: [otlp_http/loki]
-    # Bridge output; the project is in the client context (auth.username).
-    logs/bridges:
-      receivers: [ouosentry, ouoposthog]
+    # Sentry bridge output; the project is in the client context (auth.username).
+    # Sentry bridge output; the project is in the client context (auth.username).
+    logs/sentry:
+      receivers: [ouosentry]
       processors: [memory_limiter, ouoratelimit, resource/project]
       exporters: [routing/replay]

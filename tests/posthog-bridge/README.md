@@ -98,10 +98,12 @@ npm run play -- web-posthog-js-1.467.0/journey-chromium    # the replay in the @
 | Check | Passes when |
 |---|---|
 | bytes | every request reached PostHog with the same body and headers, and the SDK got PostHog's answer; requests the bridge dropped because PostHog was down are counted apart |
+| flags and config | every `/flags`, `/array` and `/static` request got PostHog's answer |
 | records | every event PostHog took has exactly the records the spec gives it, found by its uuid, with its session; no record belongs to no event. The expectation is worked out from the capture, not by the receiver |
 | logs, session.start, privacy | the log records are all there; one start per session; no typed text in any record |
 | replay | Muninn holds every recorded event, equal and in order, in sequences without a gap |
-| readers | `libs/ouo-go` lists the sessions with the right health, pages and replay, and a funnel over them counts the orders |
+| readers | `libs/ouo-go` lists the sessions with the right health, pages and replay, and a funnel over them counts the sessions that added a product and ordered |
+| metrics | `ouo_posthog_*` is in Mimir and counts at least the captured events (only when everything is checked) |
 
 The harness apps name the bridge by `127.0.0.1`, so a tap runs on this machine, not in the env.
 

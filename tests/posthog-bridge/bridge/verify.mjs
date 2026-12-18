@@ -23,7 +23,7 @@ const PROJECT = process.env.OUO_PROJECT_ID ?? "demo";
 const READ_TOKEN = process.env.OUO_MUNINN_READ_TOKEN ?? "mrt_dev_0000000000000000";
 const [dir = join(root, "captures"), ...only] = process.argv.slice(2);
 /** What the apps type into fields: it must be in no record. */
-const TYPED = ["Ada Example", "not-a-secret"];
+const TYPED = ["Ada Example", "not-a-secret", "Sample"];
 
 const hex = (id) => id.toLowerCase().replaceAll("-", "");
 const add = (map, k, v) => map.set(k, [...(map.get(k) ?? []), v]);
@@ -126,7 +126,12 @@ async function verify(platform, scenario) {
   const upstream = join(dir, platform, scenario);
   const cmp = spawnSync(join(root, ".build/posthogtap"), ["compare", sdkSide, upstream], { encoding: "utf8" });
   const lines = cmp.stdout.trim().split("\n");
-  check("bytes", cmp.status === 0, cmp.status === 0 ? lines.at(-1) : lines.slice(-8).join("\n      "));
+  // The mobile apps also call GET /stock on that host, for network replay: no SDK request and no token, so the
+  // bridge has to answer 404 itself (spec 3.2).
+  const own = load(sdkSide).filter((r) => r.request.path === "/stock");
+  const differences = lines.slice(0, -1).filter((l) => !/^MISSING .* GET \/stock /.test(l));
+  const ownOK = own.every((r) => r.response.status === 404) && lines.length - 1 - differences.length === own.length;
+  check("bytes", cmp.status !== 2 && !differences.length && / extra at upstream: 0,/.test(lines.at(-1)) && ownOK, `${lines.at(-1)}${own.length ? ` (the app's own ${own.length} without a token: 404)` : ""}${differences.length ? `\n      ${differences.slice(0, 8).join("\n      ")}` : ""}`);
 
   const requests = load(upstream);
   const asked = (re) => requests.filter((r) => re.test(r.request.path));
@@ -198,16 +203,16 @@ async function verify(platform, scenario) {
   const errored = [...having((e) => e.event === "$exception")].filter((id) => !crashed.has(id)).length;
   const wantHealth = `${x.sessions.size - errored - crashed.size} healthy, ${errored} errored, ${crashed.size} crashed`;
   // A shop funnel: who opened the shop, put something in the cart, ordered.
-  const first = platform.startsWith("web") ? "page:/*" : "page:/Home";
+  const first = platform.startsWith("web") ? "page:/*" : "page:/Home*"; // Android: HomeActivity
   const read = JSON.parse(execFileSync("go", ["run", ".", "-project", PROJECT, "-from", String(from), "-funnel", `${first},event:product_added,event:order_placed`, ...x.sessions], { cwd: join(root, "bridge/readers"), encoding: "utf8", env: { ...process.env, MUNINN_READ_TOKEN: READ_TOKEN } }));
   const bad = [...x.sessions].filter((id) => {
     const s = read.sessions[id];
     return !s.listed || s.replay !== [...x.streams.keys()].some((k) => k.startsWith(id)) || s.events !== got.filter((l) => l.session_id === id).length || s.start_offset_ms !== 0;
   });
   const health = `${read.health.healthy} healthy, ${read.health.errored} errored, ${read.health.crashed} crashed`;
-  const orders = having((e) => e.event === "order_placed").size;
-  const ok = !bad.length && health === wantHealth && read.funnel[2] === orders;
-  check("readers", ok, `${x.sessions.size - bad.length}/${x.sessions.size} sessions as captured; ${health}${health === wantHealth ? "" : ` (want ${wantHealth})`}; funnel ${read.funnel.join(" > ")}; pages ${Object.values(read.sessions).map((s) => s.pages.join(" ")).join(" | ")}${bad.length ? `\n      ${JSON.stringify(bad.map((id) => [id, read.sessions[id]]))}` : ""}`);
+  const wantFunnel = [x.sessions.size, ...["product_added", "order_placed"].map((name) => having((e) => e.event === name).size)];
+  const ok = !bad.length && health === wantHealth && same(read.funnel, wantFunnel);
+  check("readers", ok, `${x.sessions.size - bad.length}/${x.sessions.size} sessions as captured; ${health}${health === wantHealth ? "" : ` (want ${wantHealth})`}; funnel ${read.funnel.join(" > ")}${same(read.funnel, wantFunnel) ? "" : ` (want ${wantFunnel})`}; pages ${Object.values(read.sessions).map((s) => s.pages.join(" ")).join(" | ")}${bad.length ? `\n      ${JSON.stringify(bad.map((id) => [id, read.sessions[id]]))}` : ""}`);
   return { platform, scenario, sessions: [...x.sessions], requests: requests.length, events: x.events.size, counts, results };
 }
 
@@ -222,7 +227,7 @@ async function streamEvents(entry) {
 
 /** The bridge's own metrics. They add up over runs, so there are at least as many events as in the captures. */
 async function metrics(report) {
-  const query = 'sum by (__name__) ({__name__=~"ouo_posthog_.+"})';
+  const query = 'sum by (__name__) ({__name__=~"ouo_posthog_.+", event!="logs"})';
   const want = report.reduce((n, r) => n + r.events, 0);
   let have = {};
   for (let i = 0; i < 45; i++) { // scraped every few seconds
@@ -254,5 +259,5 @@ if (!only.length) {
 }
 writeFileSync(join(dir, only.length ? "verify-part.json" : "verify.json"), JSON.stringify(report, null, 2));
 const all = report.flatMap((r) => r.results);
-console.log(`${all.filter((c) => c.ok).length}/${all.length} checks passed in ${report.length} scenarios`);
+console.log(`${all.filter((c) => c.ok).length}/${all.length} checks passed in ${report.filter((r) => r.platform !== "bridge").length} scenarios`);
 process.exit(all.length && all.every((c) => c.ok) ? 0 : 1);

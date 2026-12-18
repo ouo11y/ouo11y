@@ -177,7 +177,7 @@ jobs:
         working-directory: collector
         env:
           MUNINN_INGEST_TOKEN: mit_ci
-        run: ./dist/ouo-collector validate --config=../deploy/compose/collector/config.yaml
+        run: ./dist/ouo-collector validate --config=../deploy/compose/collector/config.yaml --config=../deploy/compose/collector/posthog.yaml
 
   # Builds each image release-images.yml publishes, from the same Dockerfile and context,
   # for linux/amd64 only (the arm64 leg runs in the release and in its dry run), loads it,

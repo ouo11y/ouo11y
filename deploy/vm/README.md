@@ -11,7 +11,7 @@ internet ──443──> caddy ──> grafana:3000              https://OUO_DO
                                   │ ouo.project.id stamped, rate limited
                                   ├──OTLP──> tempo / loki / mimir
                                   └──replay chunks (scope ouo.replay) + Bearer <Muninn ingest token>──> muninn:3400 (internal) ──> minio
-loopback only: 3000 3100 3200 9009 3400 9000 9001 4317 4318 4320 4321 13133 (operator, scripts)
+loopback only: 3000 3100 3200 9009 3400 9000 9001 4317 4318 4320 13133 (operator, scripts)
 ```
 
 The collector is the only thing an SDK talks to. Muninn and MinIO have no hostname and no
@@ -129,29 +129,15 @@ the bridge stamps `ouo.project.id=demo` on what it translates (`ouo_project_id` 
 `deploy/compose/collector/config.yaml`), so bridged sessions show under project `demo`, not
 the install's project.
 
-### PostHog SDK bridge
-
-The PostHog bridge (ADR-0030, port 4321) needs a hostname of its own, because PostHog's paths overlap
-`/api/*` and `/v1/*` above, so the installer does not publish it. To use it, point a DNS name at the VM, add
-a site to `deploy/vm/Caddyfile` and restart:
-
-```
-posthog.example.com {
-	tls {$OUO_TLS:internal}
-	reverse_proxy otel-collector:4321
-}
-```
-
-Then set the app's `api_host` (web) or `host` (mobile) to that name, and `OUO_POSTHOG_TOKEN` and
-`OUO_POSTHOG_UPSTREAM` in `.env` ([deploy/README.md](../README.md#posthog-sdks-through-the-bridge)). The gap
-above holds here too: bridged sessions show under project `demo`.
+The PostHog bridge (ADR-0030, port 4321) is not part of this install yet: it needs a collector newer than
+the released 0.7, and a hostname of its own, because PostHog's paths overlap `/api/*` and `/v1/*` above.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `install.sh` | idempotent installer and upgrader (see above) |
-| `compose.tls.yaml` | override: Caddy on 80/443, every other published port (collector 4318/4320/4321 included) re-bound to `127.0.0.1`, server-side `projects.htpasswd` mounted into the collector, `restart: unless-stopped`, Grafana public URL and admin password |
+| `compose.tls.yaml` | override: Caddy on 80/443, every other published port (collector 4318/4320 included) re-bound to `127.0.0.1`, server-side `projects.htpasswd` mounted into the collector, `restart: unless-stopped`, Grafana public URL and admin password |
 | `Caddyfile` | two sites, `tls {$OUO_TLS:internal}` (ACME email or `internal`); `OUO_DOMAIN` -> `grafana:3000`; `OUO_OTEL_DOMAIN` -> `/api/*` to `otel-collector:4320`, everything else to `otel-collector:4318` |
 | `ouo.service` | systemd oneshot that runs `compose up -d` on boot and `compose down` on stop; the installer replaces `__OUO_DIR__` and writes the ExecStart / ExecStop compose files of the install mode |
 
