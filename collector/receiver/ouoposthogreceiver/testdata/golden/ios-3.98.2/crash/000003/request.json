@@ -1,0 +1,38 @@
+{
+  "seq": 3,
+  "time": "2026-12-18T15:27:54.032869Z",
+  "method": "POST",
+  "path": "/batch",
+  "raw_query": "",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Length": [
+      "588"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "Upload-Complete": [
+      "?1"
+    ],
+    "Upload-Draft-Interop-Version": [
+      "6"
+    ],
+    "User-Agent": [
+      "posthog-ios/3.98.2"
+    ]
+  },
+  "body_len": 588,
+  "body_sha256": "37c1efd49edd4e1c8c2c23ab5f0ce090382dc166678c270d9cc1d5e7d6e96fe3"
+}

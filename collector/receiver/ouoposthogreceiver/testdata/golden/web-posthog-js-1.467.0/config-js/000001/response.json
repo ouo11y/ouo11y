@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "header": {
+    "Access-Control-Allow-Credentials": [
+      "true"
+    ],
+    "Access-Control-Allow-Origin": [
+      "http://shop.localhost:4510"
+    ],
+    "Content-Type": [
+      "application/javascript"
+    ],
+    "Vary": [
+      "origin, access-control-request-method, access-control-request-headers"
+    ]
+  },
+  "body": "(function() {\n  window._POSTHOG_REMOTE_CONFIG = window._POSTHOG_REMOTE_CONFIG || {};\n  window._POSTHOG_REMOTE_CONFIG['phc_goldenfixturetoken000000000000000000000000000'] = {\n    config: {\"token\":\"phc_goldenfixturetoken000000000000000000000000000\",\"supportedCompression\":[\"gzip\",\"gzip-js\"],\"hasFeatureFlags\":true,\"captureDeadClicks\":true,\"capturePerformance\":{\"network_timing\":true,\"web_vitals\":true,\"web_vitals_allowed_metrics\":null},\"autocapture_opt_out\":false,\"autocaptureExceptions\":true,\"analytics\":{\"endpoint\":\"/i/v0/e/\"},\"elementsChainAsString\":true,\"errorTracking\":{\"autocaptureExceptions\":true,\"suppressionRules\":[]},\"logs\":{\"captureConsoleLogs\":true},\"heatmaps\":true,\"surveys\":false,\"productTours\":false,\"defaultIdentifiedOnly\":true,\"siteApps\":[],\"sessionRecording\":{\"endpoint\":\"/s/\",\"consoleLogRecordingEnabled\":true,\"recorderVersion\":\"v2\",\"sampleRate\":null,\"minimumDurationMilliseconds\":null,\"linkedFlag\":null,\"networkPayloadCapture\":{\"recordHeaders\":true,\"recordBody\":false},\"masking\":null,\"urlTriggers\":[],\"urlBlocklist\":[],\"eventTriggers\":[],\"triggerMatchType\":null,\"scriptConfig\":null}},\n    siteApps: []\n  }\n})();",
+  "body_len": 1129,
+  "body_sha256": "df8f205809f2b90f280c91dc2a9efc7317a24f0b346ee30e946126880b609c75",
+  "duration_ms": 0.618
+}

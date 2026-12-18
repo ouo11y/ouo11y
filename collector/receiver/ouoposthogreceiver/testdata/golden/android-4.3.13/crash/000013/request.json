@@ -1,0 +1,41 @@
+{
+  "seq": 13,
+  "time": "2026-12-18T15:47:35.928487Z",
+  "method": "POST",
+  "path": "/i/v1/analytics/events",
+  "raw_query": "",
+  "header": {
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Authorization": [
+      "Bearer phc_goldenfixturetoken000000000000000000000000000"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Length": [
+      "690"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "Posthog-Attempt": [
+      "1"
+    ],
+    "Posthog-Request-Id": [
+      "01a289d6-5976-7509-9ca9-7862da3b227d"
+    ],
+    "Posthog-Request-Timestamp": [
+      "2026-12-18T15:47:35.929Z"
+    ],
+    "Posthog-Sdk-Info": [
+      "posthog-android/4.3.13"
+    ],
+    "User-Agent": [
+      "posthog-android/4.3.13"
+    ]
+  },
+  "body_len": 690,
+  "body_sha256": "48883d6fe9c474b935804bc5780301e6d22a165211d391a7a9127928fda49de2"
+}

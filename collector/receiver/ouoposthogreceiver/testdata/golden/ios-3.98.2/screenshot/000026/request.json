@@ -1,0 +1,38 @@
+{
+  "seq": 26,
+  "time": "2026-12-18T15:27:25.901443Z",
+  "method": "POST",
+  "path": "/i/v1/logs",
+  "raw_query": "token=phc_goldenfixturetoken000000000000000000000000000",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Length": [
+      "436"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "Upload-Complete": [
+      "?1"
+    ],
+    "Upload-Draft-Interop-Version": [
+      "6"
+    ],
+    "User-Agent": [
+      "posthog-ios/3.98.2"
+    ]
+  },
+  "body_len": 436,
+  "body_sha256": "eca7d8ff4721ef8c0cef0ab79047b49d408c80f203e9286fa4a784288e197a84"
+}

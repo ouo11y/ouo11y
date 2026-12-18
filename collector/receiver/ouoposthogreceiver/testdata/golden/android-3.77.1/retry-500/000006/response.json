@@ -1,0 +1,12 @@
+{
+  "status": 500,
+  "header": {
+    "Content-Type": [
+      "text/plain; charset=utf-8"
+    ]
+  },
+  "body": "posthogtap sink configured to fail",
+  "body_len": 34,
+  "body_sha256": "254bd86301e5b2b61afae60ff984a12076cf4873a01ff6a081c7ad8dfcf234dd",
+  "duration_ms": 0.591
+}

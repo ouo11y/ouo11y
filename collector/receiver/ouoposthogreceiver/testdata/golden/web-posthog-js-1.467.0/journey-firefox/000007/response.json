@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "header": {
+    "Access-Control-Allow-Origin": [
+      "*"
+    ],
+    "Cache-Control": [
+      "public, max-age=31536000, immutable"
+    ],
+    "Content-Type": [
+      "application/javascript"
+    ],
+    "Vary": [
+      "origin, access-control-request-method, access-control-request-headers"
+    ]
+  },
+  "body": "",
+  "body_len": 28135,
+  "body_sha256": "c10c36c7e7dd22b55447aca5bb7a2e712af5ac79819f389a1a1cb5a523590b74",
+  "body_omitted": true,
+  "duration_ms": 0.474
+}

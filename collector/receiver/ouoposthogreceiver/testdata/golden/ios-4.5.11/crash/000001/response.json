@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "header": {
+    "Content-Type": [
+      "application/json"
+    ]
+  },
+  "body": "{\"token\":\"phc_goldenfixturetoken000000000000000000000000000\",\"supportedCompression\":[\"gzip\",\"gzip-js\"],\"hasFeatureFlags\":true,\"captureDeadClicks\":true,\"capturePerformance\":{\"network_timing\":true,\"web_vitals\":true,\"web_vitals_allowed_metrics\":null},\"autocapture_opt_out\":false,\"autocaptureExceptions\":true,\"analytics\":{\"endpoint\":\"/i/v0/e/\"},\"elementsChainAsString\":true,\"errorTracking\":{\"autocaptureExceptions\":true,\"suppressionRules\":[]},\"logs\":{\"captureConsoleLogs\":true},\"heatmaps\":true,\"surveys\":false,\"productTours\":false,\"defaultIdentifiedOnly\":true,\"siteApps\":[],\"sessionRecording\":{\"endpoint\":\"/s/\",\"consoleLogRecordingEnabled\":true,\"recorderVersion\":\"v2\",\"sampleRate\":null,\"minimumDurationMilliseconds\":null,\"linkedFlag\":null,\"networkPayloadCapture\":{\"recordHeaders\":true,\"recordBody\":false},\"masking\":null,\"urlTriggers\":[],\"urlBlocklist\":[],\"eventTriggers\":[],\"triggerMatchType\":null,\"scriptConfig\":null}}",
+  "body_len": 915,
+  "body_sha256": "87c1620bff0de438fb3f2b89a85533fbc06d385057596cca77d3343f3392ac23",
+  "duration_ms": 0.627
+}

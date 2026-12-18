@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "header": {
+    "Content-Type": [
+      "application/json"
+    ]
+  },
+  "body": "{\"results\":{\"01a289d6-3df7-79f6-a695-9b18e26a9991\":{\"result\":\"ok\"},\"01a289d6-3df8-7e6a-a93d-bd893412675b\":{\"result\":\"ok\"},\"01a289d6-46e1-799b-a4e7-ec0057c36f31\":{\"result\":\"ok\"},\"01a289d6-4713-7463-afaf-a3dffda411d6\":{\"result\":\"ok\"}}}",
+  "body_len": 233,
+  "body_sha256": "3bad0de2f736eb802591ff8a3835b33d11ddabf0d9dc3c01e5e0069dcf8c1d26",
+  "duration_ms": 0.415
+}
