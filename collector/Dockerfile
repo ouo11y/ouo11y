@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 # ouo-collector image: the OpenTelemetry Collector Builder (ocb) compiles builder.yaml
-# (upstream components pinned to 0.160.0 plus our own modules) into a static binary.
+# (upstream components pinned to 0.165.0 plus our own modules) into a static binary.
 #
 #   docker build -t ouo/collector:dev collector
 #
 # The build stage runs on the build platform and cross-compiles for the target, so
 # multi-arch builds (release-images.yml) do not compile under QEMU.
 
-ARG OCB_VERSION=v0.160.0
+ARG OCB_VERSION=v0.165.0
 
 FROM --platform=$BUILDPLATFORM golang:1.26 AS build
 ARG OCB_VERSION

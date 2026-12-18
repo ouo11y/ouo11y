@@ -170,7 +170,7 @@ jobs:
       - name: Build ouo-collector with ocb (version must match the pinned components)
         working-directory: collector
         run: |
-          go install go.opentelemetry.io/collector/cmd/builder@v0.160.0
+          go install go.opentelemetry.io/collector/cmd/builder@v0.165.0
           "$(go env GOPATH)/bin/builder" --config builder.yaml
           ./dist/ouo-collector components > /dev/null
       - name: Validate the reference config
