@@ -52,6 +52,10 @@ final class Core: @unchecked Sendable {
         var disabled: () -> Void = {}
     }
 
+    /// Left when the SDK that ran before in this process sent its last: two on one folder would adopt
+    /// a session that is still ending and send the same files.
+    private let before: DispatchGroup
+
     private enum Gate { case waiting, open, denied, closed }
 
     /// A stamped record on its way through `deliver`.
@@ -98,7 +102,17 @@ final class Core: @unchecked Sendable {
     private var readReport: () -> NativeReport? = { nil }
     private var held: [Staged] = []
     private var staged: [Staged] = []
-    private var session: SessionManager!
+    private var started = false
+    /// Made at its first use, under the lock: a call from another thread can come before `start`.
+    private lazy var session = SessionManager(
+        now: hooks.now, timeouts: settings.timeouts, serviceVersion: settings.serviceVersion, sampleRate: settings.sampleRate,
+        emit: { [unowned self] name, attrs, at, earlier in self.emitLocked(name, attrs, at: at, earlierRun: earlier) },
+        onRotate: { [unowned self] rec in
+            self.generation += 1
+            self.pendingRotation = (self.generation, rec)
+        },
+        save: { [unowned self] state in self.save(state) }
+    )
     private var vitals: Vitals?
     private var recent = RecentEvents()
     private var frustration = Frustration()
@@ -127,8 +141,9 @@ final class Core: @unchecked Sendable {
     private let dropLock = NSLock()
     private var dropArmed = false
 
-    init(settings: Settings, directory: URL, hooks: Hooks = Hooks(), paused: Bool = false) {
+    init(settings: Settings, directory: URL, hooks: Hooks = Hooks(), after before: DispatchGroup = DispatchGroup()) {
         self.settings = settings
+        self.before = before
         self.hooks = hooks
         self.sessionURL = directory.appendingPathComponent("session.json")
         self.contextURL = directory.appendingPathComponent("context.json")
@@ -141,7 +156,7 @@ final class Core: @unchecked Sendable {
             authorization: ReplayDelivery.basicAuthorization(projectId: settings.projectId, projectToken: settings.projectToken),
             directory: directory.appendingPathComponent("otlp", isDirectory: true),
             resource: resource, transport: hooks.transport, log: log, drops: drops,
-            maxRequestBytes: settings.maxRequestBytes, paused: paused, config: Exporter.outbox(maxBytes: settings.offlineMaxBytes)
+            maxRequestBytes: settings.maxRequestBytes, config: Exporter.outbox(maxBytes: settings.offlineMaxBytes)
         )
         self.ingestPrefixes = [exporter.logsURL.absoluteString, exporter.tracesURL.absoluteString]
         if !settings.consentRequired { (telemetry, replayConsent) = (true, true) }
@@ -163,16 +178,8 @@ final class Core: @unchecked Sendable {
             // The launch's own state is no change: the first `app.lifecycle` is the first change.
             lifecycle = background ? "background" : "foreground"
             readReport = report
-            session = SessionManager(
-                now: hooks.now, timeouts: settings.timeouts, serviceVersion: settings.serviceVersion, sampleRate: settings.sampleRate,
-                emit: { [unowned self] name, attrs, at, earlier in self.emitLocked(name, attrs, at: at, earlierRun: earlier) },
-                onRotate: { [unowned self] rec in
-                    self.generation += 1
-                    self.pendingRotation = (self.generation, rec)
-                },
-                save: { [unowned self] state in self.save(state) }
-            )
-            if let user = settings.userId, !user.isEmpty { session.setUser(user, attributes: nil) }
+            started = true
+            if let user = settings.userId, !user.isEmpty, !session.userDecided { session.setUser(user, attributes: nil) }
             if settings.vitals { vitals = Vitals(deps: vitalsDeps(), appStart: appStart, launchedInForeground: !background) }
             session.begin(background: background)
             vitals?.sessionReady()
@@ -184,13 +191,14 @@ final class Core: @unchecked Sendable {
     /// `force`: the app is on screen, so the device is unlocked; a file that still cannot be read is broken.
     private func openWhenAllowed(force: Bool = false) {
         let epoch: Int? = locked(nil) {
-            guard gate == .waiting, telemetry == true, !reading, session != nil else { return nil }
+            guard gate == .waiting, telemetry == true, !reading, started else { return nil }
             reading = true
             return self.epoch
         }
         guard let epoch else { return }
-        Self.io.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
-            guardian.run("open") { self.open(epoch, force: force) }
+        before.notify(qos: .userInitiated, flags: .enforceQoS, queue: Self.io) { [self] in
+            // Failed or off: the next foreground may try again.
+            if !guardian.run("open", { self.open(epoch, force: force) }) { locked { reading = false } }
         }
     }
 
@@ -288,7 +296,7 @@ final class Core: @unchecked Sendable {
         guard let changed else { return }
         if changed.withdrawn {
             exporter.pause()
-            Self.io.async { [self] in
+            before.notify(queue: Self.io) { [self] in
                 exporter.discard()
                 for url in [sessionURL, contextURL] { try? FileManager.default.removeItem(at: url) }
             }
@@ -564,7 +572,7 @@ final class Core: @unchecked Sendable {
             persistContextLocked()
         }
         // On `io`: after the writes queued above, and after the previous run's report.
-        Self.io.async { [self] in
+        before.notify(queue: Self.io) { [self] in
             // Consent pending: nothing is written or sent.
             guard locked(false, { gate == .open || gate == .closed }) else { return completion() }
             exporter.flush()
@@ -577,7 +585,7 @@ final class Core: @unchecked Sendable {
     func shutdown(completion: @escaping () -> Void = {}) {
         guard !guardian.disabled else { return completion() }
         // The previous run is being read: behind that, so what waits for it is sent.
-        if locked(false, { reading }) { return Self.io.async { self.shutdown(completion: completion) } }
+        if locked(false, { reading }) { return before.notify(queue: Self.io) { self.shutdown(completion: completion) } }
         reportDrops()
         let wasOpen: Bool = locked(false) {
             let open = gate == .open
@@ -601,7 +609,7 @@ final class Core: @unchecked Sendable {
                 (held, staged) = ([], [])
                 cancelWake?()
             }
-            guard gate == .open, let s = session?.current ?? session?.lastEnded, session.sampled(s.id) else { return nil }
+            guard gate == .open, let s = session.current ?? session.lastEnded, session.sampled(s.id) else { return nil }
             return LogRecord(timeMs: hooks.now(), severity: .warn, body: "ouo.sdk.disabled", attributes: [
                 "event.name": "ouo.sdk.disabled", "session.id": .string(s.id), "ouo.platform": .string(Self.platform),
                 "service.version": .string(settings.serviceVersion), "ouo.sdk.error_count": .int(Int64(guardian.errorCount)),
@@ -905,7 +913,7 @@ final class Core: @unchecked Sendable {
 
     /// The delay to the session's next deadline when no timer covers it yet.
     private func wakeLocked() -> Double? {
-        guard gate != .closed, let at = session?.deadline, at < wakeAt ?? .infinity else { return nil }
+        guard gate != .closed, let at = session.deadline, at < wakeAt ?? .infinity else { return nil }
         wakeAt = at
         return max(0, at - hooks.now()) + 5
     }

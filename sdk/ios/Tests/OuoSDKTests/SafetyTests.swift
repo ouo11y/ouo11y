@@ -3,6 +3,7 @@ import Testing
 @testable import OuoReplayCore
 @testable import OuoSDK
 
+extension ProcessWide {
 /// The SDK never harms the app: self-disable, drops, the rate limit, what waits, sampling's bypass,
 /// shutdown, frustration.
 @Suite(.serialized) struct SafetyTests {
@@ -225,4 +226,5 @@ import Testing
         #expect(files.count >= 3)
         for f in files { #expect(!(String(data: try Data(contentsOf: f), encoding: .utf8) ?? "").contains("pt_test")) }
     }
+}
 }

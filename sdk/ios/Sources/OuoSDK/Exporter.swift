@@ -59,7 +59,7 @@ final class Exporter {
     private let work = DispatchQueue(label: "dev.ouo.export", qos: .utility)
 
     init(endpoint: URL, authorization: String, directory: URL, resource: Attributes, transport: ChunkTransport, log: Log, drops: Drops = Drops(),
-         maxRequestBytes: Int = 1024 * 1024, paused: Bool = false, config: DiskQueue.Config = Exporter.outbox(), now: @escaping () -> Double = SteadyClock.nowMs) {
+         maxRequestBytes: Int = 1024 * 1024, config: DiskQueue.Config = Exporter.outbox(), now: @escaping () -> Double = SteadyClock.nowMs) {
         let base = Exporter.trim(endpoint)
         let logsURL = URL(string: base + "/v1/logs") ?? endpoint
         let tracesURL = URL(string: base + "/v1/traces") ?? endpoint
@@ -70,7 +70,7 @@ final class Exporter {
         self.maxRequestBytes = maxRequestBytes
         self.drops = drops
         self.now = now
-        self.queue = DiskQueue(directory: directory, config: config, transport: transport, logger: ReplayLogger(enabled: log.enabled), paused: paused) { entry, body in
+        self.queue = DiskQueue(directory: directory, config: config, transport: transport, logger: ReplayLogger(enabled: log.enabled)) { entry, body in
             Tag(entry.tag).map { Exporter.request($0.logs ? logsURL : tracesURL, headers, body) }
         }
         queue.onOutcome = { [drops] entry, outcome in

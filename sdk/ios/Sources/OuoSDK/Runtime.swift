@@ -14,8 +14,8 @@ final class Runtime: @unchecked Sendable {
     nonisolated(unsafe) private static var running: Runtime?
     nonisolated(unsafe) private static var starting = false
     nonisolated(unsafe) private static var broken = false
-    /// A runtime that still sends what it had when it was shut down.
-    private static let closing = DispatchGroup()
+    /// Left when the runtime made last has sent what it had when it was shut down.
+    nonisolated(unsafe) private static var last = DispatchGroup()
 
     static var current: Runtime? { lock.withLock { running } }
 
@@ -27,16 +27,14 @@ final class Runtime: @unchecked Sendable {
             return true
         }
         guard free else { return false }
-        // Two exporters on one folder would send the same files.
-        let wait = closing.wait(timeout: .now()) == .timedOut
-        let r = Runtime(settings, directory: directory, hooks: hooks, paused: wait)
+        let r = Runtime(settings, directory: directory, hooks: hooks, before: lock.withLock { last })
         // Before the hooks are in: the first callback finds it.
         lock.withLock {
             running = r
+            last = r.done
             starting = false
         }
         r.core.guardian.run("start") { r.begin() }
-        if wait { closing.notify(queue: Core.io) { r.core.exporter.resume() } }
         return true
     }
 
@@ -46,11 +44,10 @@ final class Runtime: @unchecked Sendable {
             return running
         }
         guard let r else { return completion() }
-        closing.enter()
         r.unhook()
         r.replay?.end()
         r.core.shutdown {
-            closing.leave()
+            r.finish()
             completion()
         }
     }
@@ -60,13 +57,17 @@ final class Runtime: @unchecked Sendable {
     private let settings: Settings
     private let hookLock = NSLock()
     private var unhooked = false
+    /// Left when this one sent its last; the next one waits for it (`Core.before`).
+    private let done = DispatchGroup()
+    private let finished = OnceFlag()
     #if canImport(UIKit)
     private let lifecycle = Lifecycle()
     private let taps: TapTracking?
     #endif
 
-    private init(_ settings: Settings, directory: URL, hooks base: Core.Hooks, paused: Bool) {
+    private init(_ settings: Settings, directory: URL, hooks base: Core.Hooks, before: DispatchGroup) {
         self.settings = settings
+        done.enter()
         var hooks = base
         #if canImport(UIKit)
         taps = settings.taps ? TapTracking(labels: settings.tapLabels) : nil
@@ -80,7 +81,7 @@ final class Runtime: @unchecked Sendable {
             if let m = ErrorContext.memoryAvailableBytes { a["ouo.memory.available_bytes"] = .int(Int64(clamping: m)) }
             return a
         }
-        core = Core(settings: settings, directory: directory, hooks: hooks, paused: paused)
+        core = Core(settings: settings, directory: directory, hooks: hooks, after: before)
         replay = ReplayControl(settings, resource: core.resource, logsURL: core.exporter.logsURL, guardian: core.guardian, after: hooks.after) { [weak core] in core?.replayHidden($0) }
         let crashes = settings.nativeCrashes
         core.connect { [weak self, replay] h in
@@ -169,7 +170,11 @@ final class Runtime: @unchecked Sendable {
         }
         unhook()
         replay?.end()
+        finish()
     }
+
+    /// Once: the SDK may turn itself off while it shuts down.
+    private func finish() { finished.once { done.leave() } }
 
     func flush(completion: @escaping () -> Void) {
         let group = DispatchGroup()

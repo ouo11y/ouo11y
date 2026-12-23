@@ -33,6 +33,7 @@ final class StubProtocol: URLProtocol {
     }
 }
 
+extension ProcessWide {
 /// C5 through a real URLSession: the swizzled `resume`, the headers the server receives, the span
 /// and events. Serialized: the hook is process-wide.
 @Suite(.serialized) struct NetworkTests {
@@ -209,4 +210,5 @@ final class StubProtocol: URLProtocol {
         #expect(!h.sink.spans.contains { "\($0.attrs)".contains("secret") })
         #expect(h.sink.spans.first { $0.s("url.path") == "/slow" }?.s("error.type") == nil)
     }
+}
 }

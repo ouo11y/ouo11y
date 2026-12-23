@@ -176,7 +176,13 @@ final class ReplayControl: @unchecked Sendable {
     var isRecording: Bool { driver.isRecording }
 
     func flush(completion: @escaping () -> Void) {
-        onMain { self.active == nil ? completion() : self.driver.flush(completion: completion) }
+        // `completion` is the app's: it runs once, also when the SDK is off or the recorder raised.
+        let once = OnceFlag()
+        let end = { once.once(completion) }
+        DispatchQueue.main.async { [self] in
+            let ok = guardian.run("replay") { active == nil ? end() : driver.flush(completion: end) }
+            if !ok { end() }
+        }
     }
 
     /// The SDK stops: the stream ends with its session.

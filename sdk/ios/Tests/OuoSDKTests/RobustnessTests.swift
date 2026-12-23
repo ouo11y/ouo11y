@@ -134,6 +134,7 @@ import Testing
     }
 }
 
+extension ProcessWide {
 @Suite(.serialized) struct StartRefusalTests {
     /// App extensions: `start` itself refuses, whatever the config.
     @Test func StartRefusesInAnAppExtension() {
@@ -143,4 +144,5 @@ import Testing
         #expect(!Ouo.start(Harness.config()))
         #expect(Ouo.sessionId == nil)
     }
+}
 }

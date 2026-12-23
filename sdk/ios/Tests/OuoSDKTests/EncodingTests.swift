@@ -219,6 +219,7 @@ import Testing
 
 }
 
+extension ProcessWide {
 @Suite(.serialized) struct PublicAPITests {
     @Test func ConfigProblemsAndDefaults() {
         let ok = OuoConfig(endpoint: URL(string: "http://localhost:4318")!, projectId: " demo ", projectToken: "t", serviceName: "s")
@@ -289,4 +290,5 @@ import Testing
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Ouo.flush { c.resume() } }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Ouo.shutdown { c.resume() } }
     }
+}
 }
