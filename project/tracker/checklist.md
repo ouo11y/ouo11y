@@ -93,7 +93,7 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 ### Flutter
 
-- [ ] N111 Flutter SDK: none exists. Decide scope for the beta (spec subset, replay or not, which OTel Dart base) in an ADR before any code. **[founder]** in or out of the beta.
+- [x] N111 Flutter SDK (founder, 2026-12-23: in): `ouo11y_flutter` in `sdk/flutter` for iOS and Android ([ADR-0032](../../docs/adr/0032-flutter-sdk.md)). **[founder]** publish the first version by hand and set pub.dev's automated publishing ([releasing.md](../../docs/releasing.md), section 8).
 
 ### Debug files CLI (`@ouo11y/sourcemaps`)
 
@@ -144,7 +144,7 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 1. GC1 to GC6: answered yes on 2026-12-04 (no client deployment runs rum-api or the MVP plugin); the founder merged GC1 on 2026-12-04.
 2. Hosted demo location (N99), website domain and host (N112).
-3. Flutter in or out of the beta (N111); Android channel and signing (N109).
+3. Android channel and signing (N109).
 4. Benchmark gate thresholds (B3); Renovate app and disclosure address (B7); source maps in tarballs (B4).
 5. Old stopped compose projects' volumes (`ouo-8a`, `ouo-sb`, `ouo-taps`, `ouo-cmp`, `ouo-flags`): keep or delete (was B2).
 
