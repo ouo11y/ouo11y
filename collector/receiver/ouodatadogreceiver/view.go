@@ -216,7 +216,7 @@ func (r *record) endSession(at time.Time, reason string) {
 	}
 	x.ended = true
 	if at.Before(x.started) {
-		at = x.started // iOS stamps a crash in whole seconds
+		at = x.started // a clock that was set back in between
 	}
 	if reason == "" {
 		switch {

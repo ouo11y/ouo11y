@@ -29,7 +29,9 @@ for v in "${versions[@]}"; do
 done
 
 "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" -s create avd --force -n datadog-capture -k "$image" -d pixel_6 </dev/null >"$work/avd.log" 2>&1
-"$ANDROID_HOME/emulator/emulator" -avd datadog-capture -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
+# Small on purpose: the machine is shared.
+printf 'disk.dataPartition.size=2G\nhw.ramSize=1536\nhw.cpu.ncore=2\nhw.sdCard=no\n' >>"$ANDROID_AVD_HOME/datadog-capture.avd/config.ini"
+"$ANDROID_HOME/emulator/emulator" -avd datadog-capture -port "$port" -memory 1536 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot \
   -no-metrics -timezone UTC -gpu swiftshader_indirect >"$work/emulator.log" 2>&1 &
 emulator=$!
 # The shop's own API: 200, or the status asked for.

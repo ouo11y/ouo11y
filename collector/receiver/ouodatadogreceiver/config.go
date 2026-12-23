@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 )
 
-// upstreamNone answers locally instead of forwarding (spec section 3.4).
+// upstreamNone answers locally instead of forwarding (spec section 3.3).
 const upstreamNone = "none"
 
 var (

@@ -74,6 +74,12 @@ const merge = (into, from) => {
   return into;
 };
 
+/** The web vitals of a page load that have a number. */
+const vitalNames = ({ web, state: { view } }) =>
+  web && view.loading_type === "initial_load"
+    ? Object.entries({ ttfb: view.first_byte, fcp: view.first_contentful_paint, lcp: view.largest_contentful_paint, cls: view.cumulative_layout_shift, inp: view.interaction_to_next_paint }).filter(([, n]) => n !== undefined && n !== null).map(([k]) => k)
+    : [];
+
 function expected(requests) {
   const x = { events: new Map(), views: new Map(), sessions: new Set(), logs: new Map(), spans: new Set(), segments: new Map(), repeated: 0, refused: 0, untranslated: 0, last: 0 };
   const seen = new Set(), started = new Set();
@@ -126,10 +132,7 @@ function expected(requests) {
         v.at = at;
         v.state = ev.type === "view" ? ev : merge(v.state, ev);
         v.ended = v.state.view.is_active === false;
-        if (web && (beacon || v.ended) && v.state.view.loading_type === "initial_load" && !v.vitals) {
-          const view = v.state.view;
-          v.vitals = { ttfb: view.first_byte, fcp: view.first_contentful_paint, lcp: view.largest_contentful_paint, cls: view.cumulative_layout_shift, inp: view.interaction_to_next_paint };
-        }
+        if (beacon || v.ended) v.vitals ??= vitalNames(v);
         continue;
       }
       if (ev.type === "telemetry") { x.untranslated++; continue; }
@@ -233,7 +236,7 @@ async function verify(platform, scenario) {
     const versions = views.get(id) ?? [];
     if (navigations.get(id) !== 1 && !["ApplicationLaunch", "Background"].includes(v.state.view.name)) problems.push(`view ${id}: ${navigations.get(id) ?? 0} navigations`);
     if (new Set(versions).size !== versions.length) problems.push(`view ${id}: versions ${versions}`);
-    if (Math.max(0, ...versions) === v.version) reported++;
+    if (Math.max(0, ...versions) === v.version) (reported++, (v.vitals ??= vitalNames(v))); // idle: with the vitals nothing announced
     else if (!v.ended && Date.now() - v.at < IDLE_MS) waiting++;
     else problems.push(`view ${id}: datadog.view ${versions}, want version ${v.version}`);
     views.delete(id), navigations.delete(id);
@@ -241,7 +244,7 @@ async function verify(platform, scenario) {
   for (const id of new Set([...views.keys(), ...navigations.keys()])) problems.push(`view ${id}: Datadog never took it`);
   check("views", !problems.length, `${reported}/${x.views.size} views with their last state${waiting ? `, ${waiting} not idle long enough to be reported` : ""}${list(problems)}`);
 
-  const wantVitals = [...x.views].flatMap(([id, v]) => Object.entries(v.vitals ?? {}).filter(([, n]) => n !== undefined && n !== null).map(([name]) => `${id} ${name}`)).sort();
+  const wantVitals = [...x.views].flatMap(([id, v]) => (v.vitals ?? []).map((name) => `${id} ${name}`)).sort();
   if (platform.startsWith("web")) check("vitals", same([...vitals].sort(), wantVitals.map((k) => [k, 1])), `${sum(vitals)}/${wantVitals.length} web vitals, each once`);
   check("logs", same(Object.fromEntries(logs), Object.fromEntries(x.logs)), `${sum(logs)}/${sum(x.logs)} log records`);
 
