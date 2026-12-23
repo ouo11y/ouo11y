@@ -13,22 +13,15 @@ import Testing
         return (options, problems)
     }
 
-    private func isLegacy(_ raw: [String: Any]) -> Bool {
-        if case .legacy = ReplayOTLPOptions.parse(raw) { return true }
-        return false
-    }
-
     private func offProblems(_ raw: [String: Any]) -> [String]? {
         if case .off(let problems) = ReplayOTLPOptions.parse(raw) { return problems }
         return nil
     }
 
-    @Test func WithoutOtlpTheLegacyPathIsUntouched() {
-        #expect(isLegacy([:]))
-        #expect(isLegacy(["otlp": NSNull()]))
-        // Today's options, the old `mode` values included: none of them is looked at.
-        #expect(isLegacy(["sessionId": "s", "projectId": "demo", "projectToken": "t", "mode": "navigation", "frameInterval": 1.0, "holdUploads": true]))
-        #expect(isLegacy(["mode": "pixel/frames", "buffer": ["seconds": 30]]))
+    @Test func WithoutOtlpReplayIsOff() {
+        #expect(offProblems([:]) == ["otlp is missing"])
+        #expect(offProblems(["otlp": NSNull()]) == ["otlp is missing"])
+        #expect(offProblems(["sessionId": "s", "projectId": "demo", "projectToken": "t", "mode": "navigation", "frameInterval": 1.0, "holdUploads": true]) == ["otlp is missing"])
     }
 
     @Test func Defaults() throws {

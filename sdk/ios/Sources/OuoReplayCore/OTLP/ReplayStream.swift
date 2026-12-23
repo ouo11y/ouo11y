@@ -93,7 +93,7 @@ public final class FileReplayStateStore: ReplayStateStore {
 
     /// Default file: `Library/Application Support/ouo/replay/open-stream.json`.
     public static var defaultURL: URL {
-        ChunkSpool.defaultURL.deletingLastPathComponent().appendingPathComponent("open-stream.json")
+        ReplayFolder.defaultURL.appendingPathComponent("open-stream.json")
     }
 
     public init(url: URL = FileReplayStateStore.defaultURL) {

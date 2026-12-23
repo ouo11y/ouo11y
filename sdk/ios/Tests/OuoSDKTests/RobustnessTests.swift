@@ -19,15 +19,13 @@ import Testing
         #expect(LaunchRole.current() != nil, "the kernel answers")
     }
 
-    /// B4: `device.id` is a resource attribute, the session store's.
-    @Test func DeviceIdIsOnTheResource() async throws {
+    /// PRV-13: no id of the device or the installation, anywhere.
+    @Test func NoDeviceId() async {
         let h = Harness()
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         await flush(c)
-        let start = try #require(h.sink.events("session.start").first)
-        let device = try #require(start.s("device.id"))
-        #expect(h.sink.resources.allSatisfy { $0["device.id"] as? String == device })
+        #expect(h.sink.resources.allSatisfy { $0["device.id"] == nil } && h.sink.logs.allSatisfy { $0.s("device.id") == nil && $0.s("user.id") == nil })
     }
 
     /// Item 1: session changes reach OuoCrash and replay in the order they were made.
@@ -42,16 +40,18 @@ import Testing
 
     /// Item 2: the context is written off the caller's thread and out of the lock: a write that
     /// hangs neither blocks the call that asked for it nor the next record.
-    @Test func ContextWritesDoNotBlockTheCaller() async {
+    @Test func ContextWritesDoNotBlockTheCaller() {
         let gate = DispatchSemaphore(value: 0)
         let lock = NSLock()
         var saved: [String] = []
         let h = Harness()
         let c = h.core(saveContext: { ctx, _ in
+            guard !ctx.screen.isEmpty else { return }
             gate.wait()
             lock.withLock { saved.append(ctx.screen) }
         })
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
+        settle(c)
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             c.trackScreen("Home")
@@ -71,9 +71,9 @@ import Testing
         let h = Harness()
         let config = Harness.config()
         let c = h.core(config: config)
-        c.start(previousReport: nil, background: false, appStart: nil)
-        config.sessionSampleRate = 0
-        config.lifecycleEvents = false
+        c.start(background: false)
+        config.session.sampleRate = 0
+        config.timeline.appLifecycle = false
         c.willResignActive()
         await flush(c)
         #expect(!h.sink.events("app.lifecycle").isEmpty)
@@ -93,8 +93,8 @@ import Testing
         let sink = Sink()
         hooks.transport = sink
         hooks.now = { clock.nowMs() }
-        let c = Core(settings: Settings(Harness.config()), directory: tempDir(), hooks: hooks)
-        c.start(previousReport: nil, background: false, appStart: nil)
+        let c = Core(settings: Settings(Harness.config())!, directory: tempDir(), hooks: hooks)
+        c.start(background: false)
         let id = c.sessionId
         wall += 2 * 3_600_000
         mono += 2_000_000_000
@@ -109,7 +109,7 @@ import Testing
     @Test func BackgroundFlushCompletesAfterDelivery() async {
         let h = Harness()
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in c.didEnterBackground { k.resume() } }
         #expect(h.sink.events("app.lifecycle").map { $0.s("ouo.app.state") } == ["background"])
         #expect(c.exporter.queue.count == 0)
@@ -125,7 +125,7 @@ import Testing
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: otlp.path) }
         let h = Harness(dir: dir)
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         c.event("e", [:])
         await flush(c)
         for _ in 0..<50 where h.sink.events("e").isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }

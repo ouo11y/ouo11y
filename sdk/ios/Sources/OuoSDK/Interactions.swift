@@ -95,3 +95,62 @@ enum Feedback {
         return a
     }
 }
+
+/// `ouo.user_action.frustration` from taps, the rules of `@ouo11y/browser`: `rage` when four or more taps
+/// on one element start within a second (reported once the burst is over, at its first tap), `error`
+/// when an unhandled error follows a tap within two seconds (at the tap).
+struct Frustration {
+    static let name = "ouo.user_action.frustration"
+    static let rageTaps = 4
+    static let burstMs: Double = 1000
+    static let errorMs: Double = 2000
+
+    struct Report {
+        var attributes: Attributes
+        var at: Double
+    }
+
+    private struct Burst {
+        var id: Int
+        var key: String
+        var tap: Report
+        var count: Int
+    }
+
+    private var burst: Burst?
+    private var last: Report?
+    private var ids = 0
+
+    /// The burst this tap ended, and the id of the one it began (`burstOver` after `burstMs`).
+    mutating func tapped(_ key: String, _ attributes: Attributes, at: Double) -> (ended: Report?, began: Int?) {
+        let tap = Report(attributes: attributes, at: at)
+        last = tap
+        if let b = burst, b.key == key, at - b.tap.at <= Self.burstMs {
+            burst?.count += 1
+            return (nil, nil)
+        }
+        let ended = burst.flatMap { burstOver($0.id) }
+        ids += 1
+        burst = Burst(id: ids, key: key, tap: tap, count: 1)
+        return (ended, ids)
+    }
+
+    mutating func burstOver(_ id: Int) -> Report? {
+        guard let b = burst, b.id == id else { return nil }
+        burst = nil
+        guard b.count >= Self.rageTaps else { return nil }
+        return report(b.tap, "rage", ["\(Self.name).click_count": .int(Int64(b.count))])
+    }
+
+    mutating func errored(at: Double) -> Report? {
+        guard let tap = last, at - tap.at <= Self.errorMs else { return nil }
+        last = nil
+        return report(tap, "error", [:])
+    }
+
+    private func report(_ tap: Report, _ type: String, _ more: Attributes) -> Report {
+        var a = tap.attributes.merging(more) { _, b in b }
+        a["\(Self.name).type"] = .string(type)
+        return Report(attributes: a, at: tap.at)
+    }
+}

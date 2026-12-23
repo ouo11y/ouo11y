@@ -41,7 +41,7 @@ public struct ReplayOTLPOptions: Sendable {
     public var logsUrl: URL
     public var scope: ReplayScope
     public var recorder: ReplayRecorderMode
-    /// When to look: the pacing the legacy path calls `mode`.
+    /// When to look: the pacing (`ReplayMode`).
     public var cadence: ReplayMode
     /// Seconds the ring holds; nil records the whole session.
     public var bufferSeconds: Double?
@@ -69,9 +69,6 @@ public struct ReplayOTLPOptions: Sendable {
     }
 
     public enum Parsed: Sendable {
-        /// No `otlp` key: the caller wants the upload path that existed before, with its options
-        /// read as before.
-        case legacy
         case otlp(ReplayOTLPOptions, problems: [String])
         /// OTLP was asked for but replay cannot run: nothing starts, nothing throws.
         case off(problems: [String])
@@ -82,7 +79,7 @@ public struct ReplayOTLPOptions: Sendable {
     public static let defaultBufferSeconds = 60.0
 
     public static func parse(_ raw: [String: Any]) -> Parsed {
-        guard let rawOtlp = raw["otlp"], !(rawOtlp is NSNull) else { return .legacy }
+        guard let rawOtlp = raw["otlp"], !(rawOtlp is NSNull) else { return .off(problems: ["otlp is missing"]) }
         var problems: [String] = []
         guard let otlp = rawOtlp as? [String: Any] else {
             return .off(problems: ["otlp is not an object"])
@@ -175,7 +172,7 @@ public struct ReplayOTLPOptions: Sendable {
     }
 
     /// The start options that are not about OTLP (credential, session, pacing, masking), read
-    /// with the same leniency for the OTLP path. The legacy path keeps its own strict reading.
+    /// with the same leniency.
     public struct Common: Sendable, Equatable {
         public var sessionId = ""
         public var projectId = ""

@@ -5,7 +5,7 @@ import Testing
 /// Item D: the replay disk queue of the OTLP path (RPL-15 to RPL-18, TRN-6 to TRN-8, TRN-10, TRN-12).
 @Suite struct ReplayDeliveryTests {
     private let url = URL(string: "http://localhost:4318/v1/logs")!
-    private let authorization = ChunkUploader.basicAuthorization(projectId: "demo", projectToken: "pt_test_token_0000000000000000")
+    private let authorization = ReplayDelivery.basicAuthorization(projectId: "demo", projectToken: "pt_test_token_0000000000000000")
     private let stream = "202122232425262728292a2b2c2d2e2f"
 
     private func delivery(_ transport: ChunkTransport, dir: URL? = nil, maxQueueBytes: Int = 1 << 20) -> ReplayDelivery {

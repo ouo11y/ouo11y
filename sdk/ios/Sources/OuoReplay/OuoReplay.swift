@@ -1,63 +1,32 @@
 import Foundation
 import OuoReplayCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Public entry point. All calls are safe to make from any thread; the work happens on the main
 /// thread because UIKit snapshots require it.
 public enum OuoReplay {
-    private static let uploaderLock = NSLock()
-    private static var sharedUploader: ChunkUploader?
-
-    /// The process's one chunk uploader, made from the first config that asks (two uploaders on one
-    /// folder would send the same files). Its endpoint, credential and `holdUploads` stay for the process.
-    static func uploader(_ config: OuoReplayConfig) -> ChunkUploader {
-        uploaderLock.lock()
-        defer { uploaderLock.unlock() }
-        if let u = sharedUploader { return u }
-        let u = ChunkUploader(
-            endpoint: config.endpoint,
-            projectId: config.projectId,
-            projectToken: config.projectToken,
-            directory: config.outboxURL,
-            config: ChunkUploader.Config(hold: config.holdUploads),
-            logger: ReplayLogger(enabled: config.debug)
-        )
-        sharedUploader = u
-        return u
-    }
-
-    /// Finished sessions whose chunks wait on the device (`holdUploads`), for the host's
-    /// next-launch keep/drop decision, listed after the previous run's open chunk was recovered
-    /// (it may belong to one). The host leaves out its current session.
-    public static func heldSessions(_ config: OuoReplayConfig, completion: @escaping ([ChunkUploader.HeldSession]) -> Void) {
-        #if canImport(UIKit)
-        ReplayRecorder.afterRecovery(config) { completion(uploader(config).heldSessions()) }
-        #else
-        completion(uploader(config).heldSessions())
-        #endif
-    }
-
-    /// Sends (`keep`) or deletes a held session's chunks.
-    public static func releaseHeld(_ config: OuoReplayConfig, sessionId: String, keep: Bool) {
-        uploader(config).release(sessionId: sessionId, keep: keep)
-    }
-
     /// Main-thread milliseconds of each capture, by whichever recorder runs (overhead comparison).
     public static let captureStats = CaptureStats()
 
-    // MARK: OTLP replay (ADR-0021 decision 5), the parts that need no UIKit
-
     private static let otlpLock = NSLock()
     private static var sharedDelivery: ReplayDelivery?
+    private static var sharedCredential = ""
     private static var counters: [String: Int] = [:]
 
-    /// The process's one OTLP replay queue, made from the first config that asks (two on one folder
-    /// would send the same files). Its URL and credential stay for the process.
-    static func delivery(_ config: OuoReplayConfig, _ options: ReplayOTLPOptions) -> ReplayDelivery {
+    /// The process's one replay queue (two on one folder would send the same files). A start with
+    /// another URL, credential or folder closes it and makes a new one.
+    static func delivery(_ config: OuoReplayConfig) -> ReplayDelivery {
         otlpLock.lock()
         defer { otlpLock.unlock() }
-        if let d = sharedDelivery { return d }
-        let d = ReplayDelivery(logsUrl: options.logsUrl, authorization: config.authorization, directory: config.otlpOutboxURL, logger: ReplayLogger(enabled: config.debug))
+        if let d = sharedDelivery {
+            if d.url == config.otlp.logsUrl, d.directory == config.outboxURL, sharedCredential == config.authorization { return d }
+            d.close()
+        }
+        let d = ReplayDelivery(logsUrl: config.otlp.logsUrl, authorization: config.authorization, directory: config.outboxURL, logger: ReplayLogger(enabled: config.debug))
         sharedDelivery = d
+        sharedCredential = config.authorization
         return d
     }
 
@@ -75,7 +44,7 @@ public enum OuoReplay {
         problems.forEach { logger.warn("option: \($0)") }
     }
 
-    /// Masks the React Native view with this tag in every recorder (`ReplayMaskRegistry`). The
+    /// Masks the React Native view with this tag (`ReplayMaskRegistry`). The
     /// native equivalents are `.ouoMask()` and the accessibility identifier `ouo-mask`.
     public static func mask(reactTag: Int) {
         ReplayMaskRegistry.shared.mask(reactTag: reactTag)
@@ -96,14 +65,14 @@ public enum OuoReplay {
             if let existing {
                 existing.discardPending()
             } else {
-                ReplayDelivery.discardPending(in: config?.otlpOutboxURL ?? ReplayDelivery.defaultDirectory)
+                ReplayDelivery.discardPending(in: config?.outboxURL ?? ReplayDelivery.defaultDirectory)
             }
-            FileReplayStateStore(url: config?.otlpStateURL ?? FileReplayStateStore.defaultURL).clear()
+            FileReplayStateStore(url: config?.stateURL ?? FileReplayStateStore.defaultURL).clear()
             completion?()
         }
         #if canImport(UIKit)
         onMain {
-            if let r = recorder as? OTLPReplayRecorder {
+            if let r = recorder {
                 recorder = nil
                 r.discard { finish() }
             } else {
@@ -122,36 +91,39 @@ public enum OuoReplay {
         var out = otlpLock.withLock { counters }
         out["replay.mask_registry_refused"] = ReplayMaskRegistry.shared.refused
         #if canImport(UIKit)
-        let live = (recorder as? OTLPReplayRecorder)?.diagnostics() ?? [:]
+        let live = recorder?.diagnostics() ?? [:]
         out.merge(live) { $0 + $1 }
         #endif
         return out
     }
 
     #if canImport(UIKit)
+    /// Masks `view` in every frame from now on, whatever the options say.
+    public static func mask(_ view: UIView) {
+        onMain { ViewTreeBuilder.overrides.setObject(true, forKey: view) }
+    }
+
+    /// Shows `view` and what is inside it. A mask inside it still masks, and a secure field always is.
+    public static func unmask(_ view: UIView) {
+        onMain { ViewTreeBuilder.overrides.setObject(false, forKey: view) }
+    }
+
     /// Changed on the main thread, read from any: the JavaScript thread reads `isRecording`, `mode`,
     /// `recorderKind` and `diagnostics()` without a hop to the main thread (a `main.sync` from it
     /// can deadlock, and waits for whatever the main thread does).
     private static let recorderLock = NSLock()
-    private static var currentRecorder: ReplayRecording?
-    private static var recorder: ReplayRecording? {
+    private static var currentRecorder: OTLPReplayRecorder?
+    private static var recorder: OTLPReplayRecorder? {
         get { recorderLock.withLock { currentRecorder } }
         set { recorderLock.withLock { currentRecorder = newValue } }
     }
 
-    /// Starts capturing. Calling it again replaces the previous configuration. With `config.otlp`
-    /// the pixel recorder `otlp.recorder` names sends OTLP log records; without it, the frames
-    /// recorder's chunks go to `/v1/replay/chunks`.
+    /// Starts the pixel recorder `config.otlp.recorder` names; its replay goes out as OTLP log records
+    /// (ADR-0021 decision 5). Calling it again replaces the previous configuration.
     public static func start(_ config: OuoReplayConfig) {
         onMain {
             recorder?.stop()
-            if let options = config.otlp {
-                let r = OTLPReplayRecorder(config: config, options: options, delivery: delivery(config, options), store: FileReplayStateStore(url: config.otlpStateURL))
-                recorder = r
-                r.start()
-                return
-            }
-            let r = ReplayRecorder(config: config)
+            let r = OTLPReplayRecorder(config: config, delivery: delivery(config), store: FileReplayStateStore(url: config.stateURL))
             recorder = r
             r.start()
         }
@@ -163,19 +135,18 @@ public enum OuoReplay {
     public static func capture(trigger: String) {
         let known = ReplayTrigger(rawValue: trigger)
         if known == nil { count("replay.unknown_trigger") }
-        onMain { (recorder as? OTLPReplayRecorder)?.capture(trigger: known ?? .manual) }
+        onMain { recorder?.capture(trigger: known ?? .manual) }
     }
 
     /// The screen the next chunks belong to (`ouo.view.id`).
     public static func setViewId(_ id: String) {
-        onMain { (recorder as? OTLPReplayRecorder)?.setViewId(id) }
+        onMain { recorder?.setViewId(id) }
     }
 
-    /// Stops and ends the stream with `ouo.replay.ended` and this reason (the OTLP recorder; the
-    /// legacy recorder just stops).
+    /// Stops and ends the stream with `ouo.replay.ended` and this reason.
     public static func stop(reason: ReplayEndReason) {
         onMain {
-            if let r = recorder as? OTLPReplayRecorder { r.end(reason) } else { recorder?.stop() }
+            recorder?.end(reason)
             recorder = nil
         }
     }
@@ -203,19 +174,9 @@ public enum OuoReplay {
         }
     }
 
-    /// The session rotated: flushes the old session's chunk, restarts seq at 0 for `newId`.
+    /// The session rotated: flushes the old session's chunk, starts a new replay for `newId`.
     public static func sessionDidRotate(newId: String) {
         onMain { recorder?.sessionDidRotate(newId: newId) }
-    }
-
-    /// Sends the replay chunk a crash, watchdog kill or force quit left open in the previous run,
-    /// with `config`'s endpoint and credential, whether or not this run records. `start` does it
-    /// too; call this first when the host decides per session whether to record (sampling), so a
-    /// crashed session's last seconds arrive even when the next session is not recorded. Only the
-    /// first call in a process (this or `start`) recovers; later ones do nothing.
-    /// `crash`: the previous run's crash and its time (epoch ms), so its chunk ends at the crash.
-    public static func recoverPendingChunk(_ config: OuoReplayConfig, crash: (sessionId: String, at: EpochMillis)? = nil) {
-        ReplayRecorder.recoverSpool(config, crash: crash)
     }
 
     /// A new screen is showing (a navigation library's route change). In `navigation` mode this is
@@ -259,7 +220,6 @@ public enum OuoReplay {
     public static var isRecording: Bool { false }
     public static func flush(completion: (() -> Void)? = nil) { warnOnce(); completion?() }
     public static func sessionDidRotate(newId: String) { warnOnce() }
-    public static func recoverPendingChunk(_ config: OuoReplayConfig, crash: (sessionId: String, at: EpochMillis)? = nil) {}
     public static func screenDidChange() { warnOnce() }
     public static func frameForFeedback() { warnOnce() }
     public static var mode: ReplayMode? { nil }

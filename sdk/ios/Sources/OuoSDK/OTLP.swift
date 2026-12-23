@@ -9,6 +9,8 @@ struct LogRecord: Equatable {
     var attributes: Attributes
     var traceId: String?
     var spanId: String?
+    /// Sent although its session is outside the sample, and evicted last (SMP-5).
+    var bypass: Bool { attributes["event.name"] == "exception" && attributes["ouo.exception.handled"] == false }
 
     var eventName: String? {
         if case .string(let n)? = attributes["event.name"] { return n }
@@ -37,11 +39,11 @@ struct SpanRecord: Equatable {
 enum OTLP {
     static let scopeName = "ouo11y-ios"
 
-    static func logsBody(_ records: [LogRecord], resource: Attributes) -> Data {
+    static func logsBody(_ records: [LogRecord], resource: Attributes, observedMs: Double? = nil) -> Data {
         let logs: [[String: Any]] = records.map { r in
             var o: [String: Any] = [
                 "timeUnixNano": nanos(r.timeMs),
-                "observedTimeUnixNano": nanos(r.timeMs),
+                "observedTimeUnixNano": nanos(max(observedMs ?? r.timeMs, r.timeMs)),
                 "severityNumber": r.severity.number,
                 "severityText": r.severity.text,
                 "body": ["stringValue": r.body],
@@ -91,6 +93,8 @@ enum OTLP {
 
     static func nanos(_ ms: Double) -> String {
         guard ms.isFinite, ms > 0 else { return "0" }
+        // Past the year 2500 a time is nonsense, and past 2^64 ns the conversion would trap.
+        guard ms < 18e12 else { return "0" }
         return String(UInt64((ms * 1000).rounded()) * 1000)
     }
 

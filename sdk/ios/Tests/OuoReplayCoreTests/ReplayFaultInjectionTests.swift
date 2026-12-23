@@ -228,7 +228,7 @@ import Testing
             NSNumber(value: true), NSNumber(value: 3.7), Date(), Data([1, 2]),
         ]
         let keys = ["otlp", "mode", "cadence", "buffer", "replayId", "keyframeIntervalMs", "chunkMaxBytes", "sessionId", "projectId", "projectToken", "frameInterval", "maskText", "debug"]
-        var outcomes = (legacy: 0, otlp: 0, off: 0)
+        var outcomes = (otlp: 0, off: 0)
         // Every value in every key, alone and beside a usable `otlp`.
         for key in keys {
             for value in values {
@@ -236,7 +236,6 @@ import Testing
                     var raw = base
                     raw[key] = value
                     switch ReplayOTLPOptions.parse(raw) {
-                    case .legacy: outcomes.legacy += 1
                     case .off(let problems):
                         outcomes.off += 1
                         #expect(!problems.isEmpty)
@@ -257,7 +256,7 @@ import Testing
                 }
             }
         }
-        #expect(outcomes.legacy > 0 && outcomes.otlp > 0 && outcomes.off > 0)
+        #expect(outcomes.otlp > 0 && outcomes.off > 0)
     }
 
     @Test func AbsurdNumbersAreClamped() throws {

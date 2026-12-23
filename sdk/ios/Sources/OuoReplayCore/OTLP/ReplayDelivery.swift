@@ -62,9 +62,9 @@ public final class ReplayDelivery: ReplaySink {
         }
     }
 
-    /// Default folder: `Library/Application Support/ouo/replay/outbox-otlp`, beside the legacy outbox.
+    /// Default folder: `Library/Application Support/ouo/replay/outbox-otlp`.
     public static var defaultDirectory: URL {
-        ChunkSpool.defaultURL.deletingLastPathComponent().appendingPathComponent("outbox-otlp", isDirectory: true)
+        ReplayFolder.defaultURL.appendingPathComponent("outbox-otlp", isDirectory: true)
     }
 
     public let url: URL
@@ -75,8 +75,13 @@ public final class ReplayDelivery: ReplaySink {
     private var lossHandler: ((String) -> Void)?
     private let notify = DispatchQueue(label: "dev.ouo.replay.delivery.notify")
 
-    /// `authorization`: the `Authorization` header value, what the chunk uploader sends
-    /// (`ChunkUploader.basicAuthorization`); empty sends none.
+    /// `Basic base64("<projectId>:<projectToken>")`: what the collector's `basicauth` extension checks
+    /// on every ingest request (ADR-0007): user name = project id, password = token.
+    public static func basicAuthorization(projectId: String, projectToken: String) -> String {
+        "Basic " + Data("\(projectId):\(projectToken)".utf8).base64EncodedString()
+    }
+
+    /// `authorization`: the `Authorization` header value (`basicAuthorization`); empty sends none.
     public init(
         logsUrl: URL,
         authorization: String,
@@ -101,7 +106,7 @@ public final class ReplayDelivery: ReplaySink {
     public static func makeRequest(url: URL, authorization: String, body: Data) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        if !authorization.isEmpty { request.setValue(authorization, forHTTPHeaderField: ChunkUploader.authorizationHeader) }
+        if !authorization.isEmpty { request.setValue(authorization, forHTTPHeaderField: "Authorization") }
         request.setValue("application/x-protobuf", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         return request
@@ -129,6 +134,11 @@ public final class ReplayDelivery: ReplaySink {
     /// `completion` runs once the folder is empty or its oldest record failed again.
     public func drain(completion: @escaping () -> Void) {
         queue.drain(completion: completion)
+    }
+
+    /// Stops sending for good; what is queued stays for the next delivery on this folder.
+    public func close() {
+        queue.close()
     }
 
     /// Deletes every record not yet accepted (consent withdrawn, an app-initiated clear: TRN-13,

@@ -4,8 +4,8 @@ import PackageDescription
 // OuoReplay: iOS session replay capture for ouo (ADR-0006, docs/specs/mobile-replay.md).
 //
 // Targets:
-//  - OuoReplayCore is pure Swift + Foundation (+ zlib): chunk models, chunk builder, seq store,
-//    frame dedupe, redaction geometry, gzip and the uploader. It builds and tests on macOS with
+//  - OuoReplayCore is pure Swift + Foundation (+ zlib): replay streams and their delivery,
+//    frame dedupe, redaction geometry, gzip and the disk queue. It builds and tests on macOS with
 //    only the Command Line Tools installed.
 //  - OuoReplay depends on UIKit for the capture itself (window snapshot, view walk, touches).
 //    Without UIKit (macOS) it compiles to a stub so `swift build` succeeds everywhere.
@@ -69,7 +69,7 @@ let package = Package(
         ),
         .target(
             name: "OuoSDK",
-            dependencies: ["OuoReplay", "OuoCrash", "OuoVitals"],
+            dependencies: ["OuoReplay", "OuoReplayObjC", "OuoCrash", "OuoVitals"],
             // The privacy manifest of the whole package (an app links all four through OuoSDK).
             resources: [.copy("PrivacyInfo.xcprivacy")]
         ),
@@ -101,8 +101,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OuoReplayCoreTests",
-            dependencies: ["OuoReplayCore"],
-            resources: [.copy("Fixtures")]
+            dependencies: ["OuoReplayCore"]
         ),
     ]
 )

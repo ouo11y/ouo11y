@@ -86,7 +86,7 @@ public struct RedactionRules: Sendable {
     /// its own views, not UILabel: Paper `RCTTextView`, Fabric `RCTParagraphComponentView`).
     /// Governed by `maskText`.
     public static let textClasses: Set<String> = [
-        "UILabel",
+        "UILabel", "CATextLayer",
         "RCTTextView", "RCTParagraphComponentView", "RCTParagraphTextView",
         // SwiftUI draws text (and symbol images) in these. iOS 26+ also draws the navigation bar's
         // glass with them, so inside system bars (`barClasses`) they are not masked.

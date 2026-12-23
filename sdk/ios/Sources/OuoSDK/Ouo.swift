@@ -1,15 +1,9 @@
 import Foundation
 import OuoCrash
-import OuoReplay
-import OuoVitals
-import QuartzCore
-#if canImport(UIKit)
-import UIKit
-#endif
 
 /// Severity of `Ouo.log` lines.
 @objc(OuoLogLevel)
-public enum OuoLogLevel: Int {
+public enum OuoLogLevel: Int, Sendable {
     case trace, debug, info, warn, error, fatal
 
     /// OTLP `severityNumber` and `severityText`.
@@ -19,10 +13,11 @@ public enum OuoLogLevel: Int {
 
 /// The ouo SDK for native iOS apps (UIKit and SwiftUI, Swift and Objective-C): sessions, crashes,
 /// hangs, terminations, vitals, network spans, replay and the span and log API, sent as OTLP to the
-/// ouo collector (docs/specs/mobile-sdk.md, ADR-0016).
+/// ouo collector (docs/specs/mobile-sdk.md, ADR-0034).
 ///
-/// Call `Ouo.start` once, as early as possible, on the main thread (`application(_:didFinishLaunchingWithOptions:)`,
-/// or `App.init`). Every other call is safe from any thread and does nothing before `start`.
+/// Call `Ouo.start` once, as early as possible (`application(_:didFinishLaunchingWithOptions:)` or
+/// `App.init`). Every call is safe from any thread, never throws, and does nothing while the SDK is
+/// not running.
 @objc(Ouo)
 @objcMembers
 public final class Ouo: NSObject {
@@ -30,195 +25,212 @@ public final class Ouo: NSObject {
     public static let sdkName = "ouo11y-ios"
     public static let sdkVersion = "0.3.0" // x-release-please-version
 
+    /// Session replay controls.
+    public static let replay = OuoReplayControls()
+
     /// A namespace: the API is static.
     private override init() {}
 
-    private static let lock = NSLock()
-    private static var core: Core?
-    private static var replay: ReplayControl?
-    #if canImport(UIKit)
-    private static var taps: TapTracking?
-    #endif
-    private static var starting = false
-    static var current: Core? { lock.withLock { core } }
+    // MARK: - start and stop
 
-    /// Starts the SDK. Returns false, and does nothing, when it already started in this process, the
-    /// config is unusable (the reason is logged) or the process is an app extension.
+    /// Starts the SDK. Returns false, and does nothing, when it is running already, `config` is
+    /// disabled or unusable (`config.problem`), the process is an app extension, or the SDK turned
+    /// itself off earlier in this process.
     @discardableResult
     public static func start(_ config: OuoConfig) -> Bool {
+        let log = Log(enabled: config.debug)
         // Refusals first: a refused start leaves the next one free.
-        if let problem = config.problem {
-            NSLog("[ouo] Ouo.start: %@", problem)
+        guard config.enabled else { return false }
+        guard let settings = Settings(config) else {
+            log.warn("Ouo.start: \(config.problem ?? "unusable config"), nothing is recorded")
             return false
         }
-        // Extensions have no UIApplication (and their own short lifecycle): not supported.
+        // Extensions have no UIApplication and their own short lifecycle: not supported.
         guard !isAppExtension(bundleURL()) else {
-            NSLog("[ouo] Ouo.start: app extensions are not supported, nothing is recorded")
+            log.warn("Ouo.start: app extensions are not supported, nothing is recorded")
             return false
         }
-        let first = lock.withLock { () -> Bool in
-            defer { starting = true }
-            return !starting
-        }
-        guard first else {
-            NSLog("[ouo] Ouo.start called twice; the first configuration stays")
+        guard Runtime.start(settings, directory: baseDirectory) else {
+            log.warn("Ouo.start: already running, or turned off after errors in this process")
             return false
         }
-        // What the app set now; later changes to `config` are not seen.
-        let settings = Settings(config)
-        let replay = ReplayControl(settings)
-        lock.withLock { Ouo.replay = replay }
-        var hooks = Core.Hooks()
-        // Called without Core's lock, in order: OuoCrash's session for the next crash report, replay.
-        hooks.sessionChanged = { rec in
-            if settings.crashes { OuoCrash.setSession(rec.id, startedAtMs: Int64(rec.startedAt.rounded())) }
-            replay?.sessionChanged(rec.id)
-        }
-        if settings.crashes { hooks.crashContext = { OuoCrash.setContext($0) } }
-        #if canImport(UIKit)
-        hooks.frameStats = { OuoVitals.frameStats() }
-        // The frame's time on the SDK's clock, so a TTID never mixes two clocks.
-        hooks.nextFrame = { cb in OuoVitals.nextFrame { t in cb(SteadyClock.nowMs() + (t - CACurrentMediaTime()) * 1000) } }
-        #endif
-        hooks.deviceContext = {
-            var a: Attributes = ["network.connection.type": .string(ErrorContext.networkType)]
-            if let f = ErrorContext.memoryFootprintBytes { a["ouo.memory.app_bytes"] = .int(Int64(clamping: f)) }
-            if let m = ErrorContext.memoryAvailableBytes { a["ouo.memory.available_bytes"] = .int(Int64(clamping: m)) }
-            return a
-        }
-        let c = Core(settings: settings, directory: baseDirectory, hooks: hooks)
-
-        // The previous run's crash or termination, read before this run's crash state is written.
-        let report = settings.crashes ? OuoCrash.takePendingReport().flatMap(NativeReport.parse) : nil
-        if settings.crashes { OuoCrash.install() }
-        ErrorContext.start()
-        let background = LaunchRole.isBackground(LaunchRole.current())
-        let appStart = settings.vitals ? OuoVitals.beginRuntime(at: c.now()) : nil
-        replay?.recover(crash: report.flatMap { r in r.session_id.map { ($0, EpochMillis(r.timestamp_ms.rounded())) } })
-        c.start(previousReport: report, background: background, appStart: appStart)
-        lock.withLock { core = c }
-
-        if settings.crashes {
-            OuoCrash.startHangTracking { report in Ouo.current?.hang(report) }
-        }
-        if settings.vitals { OuoVitals.startFrameTracking() }
-        URLSessionHook.install { task in Ouo.current?.taskWillResume(task) }
-        #if canImport(UIKit)
-        Lifecycle.install(measureFirstFrame: settings.vitals && !background)
-        let uikit = {
-            if settings.screens { ScreenTracking.install() }
-            if settings.taps {
-                let t = TapTracking(labels: settings.tapLabels)
-                lock.withLock { taps = t }
-                t.install()
-            }
-        }
-        if Thread.isMainThread { uikit() } else { DispatchQueue.main.async(execute: uikit) }
-        #endif
-        c.log.log("started: session \(c.sessionId), endpoint \(config.endpoint.absoluteString), project \(config.projectId)")
         return true
     }
 
-    // MARK: - session (C1)
+    /// Whether the SDK is running.
+    public static var isRunning: Bool { Runtime.current != nil }
 
-    /// The current `session.id`; nil before `start`.
-    public static var sessionId: String? { current?.sessionId }
-    /// `user.id`: the app's id once `setUser` was called, else an anonymous id kept on the device.
-    public static var userId: String? { current?.userId }
+    /// Ends the session, sends what it can for `transport.shutdownDeadline` and stops: hooks pass
+    /// through, observers and handlers are removed. `completion` runs on the main thread. What was
+    /// not sent stays on the device for the next start. `Ouo.start` works again afterwards.
+    @objc(shutdownWithCompletion:)
+    public static func shutdown(completion: (() -> Void)? = nil) {
+        Runtime.shutdown { onMain(completion) }
+    }
 
-    /// Identifies the user. Anonymous to identified keeps the session; another identified user ends it
-    /// (`user_change`) and starts a new one.
-    public static func setUser(_ userId: String) { current?.setUser(userId) }
-    /// Logout: a fresh anonymous id, in a new session.
-    public static func clearUser() { current?.clearUser() }
-    /// Ends the session now (`manual`); the next record starts a new one.
-    public static func endSession() { current?.endSession() }
-    /// Counts as session activity (taps and requests already do).
-    public static func recordActivity() { current?.activity() }
+    /// Writes everything pending to disk and tries to send it; `completion` runs on the main thread
+    /// once nothing is left or the collector could not be reached.
+    @objc(flushWithCompletion:)
+    public static func flush(completion: (() -> Void)? = nil) {
+        guard let r = Runtime.current else { return onMain(completion) }
+        r.flush { onMain(completion) }
+    }
+
+    /// Whether the user allows telemetry, and session replay. With `consent.required` nothing is
+    /// written or sent until telemetry is allowed; what was recorded before waits in memory. Not
+    /// allowed: recording stops and everything not sent yet is deleted, the user and the session too.
+    /// The SDK does not remember the answer: pass it at every launch.
+    public static func setConsent(telemetry: Bool, replay: Bool) {
+        with("setConsent") { $0.core.setConsent(telemetry: telemetry, replay: replay) }
+    }
+
+    // MARK: - session and user
+
+    /// The current `session.id`; nil when there is no session.
+    public static var sessionId: String? { value("sessionId", nil) { $0.core.sessionId } }
+    /// The id of the last `setUser`.
+    public static var userId: String? { value("userId", nil) { $0.core.userId } }
+
+    /// What the SDK puts on its own records about the session and the user, for an app that sends
+    /// spans or logs with another OpenTelemetry SDK. Read it when a span starts: sessions change.
+    public static var sessionAttributes: [String: Any] {
+        value("sessionAttributes", [:]) { $0.core.spanStart().attributes.mapValues(\.any) }
+    }
+
+    /// Ends the session (`manual`) and starts a new one.
+    public static func restartSession() { with("restartSession") { $0.core.restartSession() } }
+    /// Counts as use of the app, for activity the SDK cannot see (a video, a game controller).
+    public static func recordActivity() { with("recordActivity") { $0.core.activity() } }
+
+    /// Identifies the user from now on, kept across launches. The session goes on.
+    public static func setUser(_ userId: String) { setUser(userId, attributes: nil) }
+    /// With attributes (`ouo.attr.<key>`): letters, digits and `_`, at most 40 characters and 20 keys;
+    /// strings (cut to 128 characters), numbers and booleans. Nil keeps the same user's.
+    public static func setUser(_ userId: String, attributes: [String: Any]?) {
+        with("setUser") { $0.core.setUser(userId, attributes: attributes) }
+    }
+
+    /// Logout: no user from now on. The session goes on; `restartSession` starts a new one.
+    public static func clearUser() { with("clearUser") { $0.core.clearUser() } }
+
+    /// Adds `ouo.attr.<key>` to everything recorded from now on, until the app exits (a cohort, an
+    /// experiment, a store). The rules of `setUser`'s attributes; these win over the user's.
+    public static func setAttributes(_ attributes: [String: Any]) { with("setAttributes") { $0.core.setAttributes(attributes) } }
+    public static func removeAttribute(_ key: String) { with("removeAttribute") { $0.core.removeAttribute(key) } }
+
+    /// Attributes put as they are on everything recorded from now on; replaces the ones set before.
+    public static func setGlobalAttributes(_ attributes: [String: Any]) { with("setGlobalAttributes") { $0.core.setGlobalAttributes(attributes) } }
 
     // MARK: - records
 
-    /// A custom event (an OTel log record with `event.name`), a funnel step.
-    public static func addEvent(_ name: String, attributes: [String: Any]? = nil) {
-        var a = Attributes(app: attributes)
-        a["ouo.event.custom"] = true
-        current?.event(name, a)
+    /// An event of the app, for example a funnel step: a log record with `event.name`.
+    @objc(recordEvent:attributes:body:)
+    public static func recordEvent(_ name: String, attributes: [String: Any]? = nil, body: String? = nil) {
+        with("recordEvent") { $0.core.customEvent(name, attributes, body: body) }
     }
 
-    /// A handled, non-fatal error, with the stack of this call (C2).
-    @objc(captureError:attributes:)
-    public static func captureError(_ error: Error, attributes: [String: Any]? = nil) {
-        guard let c = current else { return }
-        let ns = error as NSError
-        let (type, message) = Swift.type(of: error) is NSError.Type
-            ? ("\(ns.domain) \(ns.code)", ns.localizedDescription)
-            : (String(reflecting: Swift.type(of: error)), String(describing: error))
-        c.captureError(type: type, message: message, attrs: Attributes(app: attributes), stack: Stack.current(skipping: 1))
+    /// An error the app handled, with the stack of this call. `ouo.exception.handled: false` in
+    /// `attributes` reports it as unhandled, `ouo.exception.fingerprint` groups it.
+    @objc(recordError:attributes:)
+    public static func recordException(_ error: Error, attributes: [String: Any]? = nil) {
+        let stack = Stack.current(skipping: 1)
+        with("recordException") {
+            let ns = error as NSError
+            let (type, message) = Swift.type(of: error) is NSError.Type
+                ? ("\(ns.domain) \(ns.code)", ns.localizedDescription)
+                : (String(reflecting: Swift.type(of: error)), String(describing: error))
+            $0.core.recordException(type: type, message: message, attrs: attributes, stack: stack)
+        }
     }
 
     /// A caught `NSException`, with the stack it was raised at (else this call's).
-    @objc(captureException:attributes:)
-    public static func captureException(_ exception: NSException, attributes: [String: Any]? = nil) {
-        guard let c = current else { return }
-        let raised = exception.callStackReturnAddresses.map { UInt($0.uintValue) }
-        let stack = raised.isEmpty ? Stack.current(skipping: 1) : Stack.fields(OuoCrash.stackFields(raised))
-        c.captureError(type: exception.name.rawValue, message: exception.reason ?? "", attrs: Attributes(app: attributes), stack: stack)
+    @objc(recordException:attributes:)
+    public static func recordException(_ exception: NSException, attributes: [String: Any]? = nil) {
+        let here = Stack.current(skipping: 1)
+        with("recordException") {
+            let raised = exception.callStackReturnAddresses.map { UInt($0.uintValue) }
+            let stack = raised.isEmpty ? here : Stack.fields(OuoCrash.stackFields(raised))
+            $0.core.recordException(type: exception.name.rawValue, message: exception.reason ?? "", attrs: attributes, stack: stack)
+        }
     }
 
-    /// A log line (C9): a record named `log` with the severity, the message and the active span's trace.
+    /// A log line with the active span's trace.
     @objc(log:message:attributes:)
     public static func log(_ level: OuoLogLevel, _ message: String, attributes: [String: Any]? = nil) {
-        current?.logLine(level, message, Attributes(app: attributes), span: nil)
+        with("log") { $0.core.logLine(level, message, $0.core.accept(attributes)) }
     }
 
-    /// A screen is showing (C7, C4): one `navigation` per change (`url.path` = `/<name>`) and its
-    /// `ouo.screen.display` (TTID). UIKit view controllers are tracked by themselves (`screens`) and
-    /// SwiftUI views with `.ouoScreen("Name")`; call this for screens neither can see.
-    public static func trackScreen(_ name: String) { current?.trackScreen(name) }
+    /// A screen is showing, by name (`Cart`) or path (`/shop/cart`): one `navigation` per change and
+    /// its display time. UIKit view controllers are seen by themselves and SwiftUI views with
+    /// `.ouoScreen("Cart")`; call this for screens neither can see.
+    @objc(trackNavigation:attributes:)
+    public static func trackNavigation(_ screen: String, attributes: [String: Any]? = nil) {
+        with("trackNavigation") { $0.core.trackScreen(screen, attributes: $0.core.accept(attributes)) }
+    }
 
-    /// A tap the SDK cannot see (a SwiftUI control, a custom gesture): `ui.tap` on the current
-    /// screen with this target, kept as given also when `tapLabels` is off. Counts as activity.
+    /// The current screen's content is there: its `ouo.screen.display` gets the time to full display.
+    public static func reportFullyDisplayed() { with("reportFullyDisplayed") { $0.core.reportFullyDisplayed() } }
+
+    /// A tap the SDK cannot name (a custom gesture): `ui.tap` on the current screen with this target.
+    /// SwiftUI views: `.ouoTapTarget("buy")`.
     public static func trackTap(_ target: String) {
-        guard let c = current else { return }
-        c.tap(target: target, path: nil, viewType: nil, gesture: "tap", at: c.now(), screen: c.screenName)
+        with("trackTap") { $0.core.tap(target: target, path: nil, viewType: nil, gesture: "tap", at: $0.core.now(), screen: $0.core.screenName) }
     }
 
-    /// User feedback (C10): the user's text and how to reach them, as the app passes them. Returns
-    /// the feedback's id, nil for an empty message. With `screenshot` and replay recording this
-    /// session, the recorder takes a masked frame of the current screen, reason `feedback` (the
-    /// replay is the screenshot).
+    /// Feedback of the user: the text and how to reach them, as the app passes them. Returns its id,
+    /// nil when nothing was recorded. With `screenshot`, and replay recording, the replay gets a
+    /// masked frame of the screen as it is now.
     @objc(feedback:contact:screenshot:)
     @discardableResult
     public static func feedback(_ message: String, contact: String? = nil, screenshot: Bool = false) -> String? {
-        guard let c = current else { return nil }
-        let recording = screenshot && (lock.withLock { replay }?.isRecording ?? false)
-        if recording { OuoReplay.frameForFeedback() }
-        return c.feedback(message: message, contact: contact, screenshot: recording)
+        value("feedback", nil) { r in
+            let recording = screenshot && (r.replay?.isRecording ?? false)
+            let id = r.core.feedback(message: message, contact: contact, screenshot: recording)
+            // After the record: the frame is the screen the feedback is about.
+            if recording, id != nil { r.replay?.frameForFeedback() }
+            return id
+        }
     }
 
-    /// The current screen's content is on screen: its `ouo.screen.display` gets TTFD (C4).
-    public static func reportFullyDisplayed() { current?.reportFullyDisplayed() }
+    // MARK: - spans
 
-    // MARK: - spans (C9)
-
-    /// Starts a span, a child of the active `withSpan` span on this thread. End it with `end()`.
+    /// Starts a span, a child of the active `withSpan` span. End it with `end()`.
     @objc(startSpan:attributes:)
     public static func startSpan(_ name: String, attributes: [String: Any]? = nil) -> OuoSpan {
-        let c = current
-        return OuoSpan(core: c, name: name, kind: .internal, attributes: Attributes(app: attributes), parent: OuoSpan.active, start: c?.now() ?? SteadyClock.nowMs())
+        makeSpan(name, attributes, OuoSpan.active?.trace)
     }
 
-    /// Runs `body` inside a span: requests, logs and errors on this thread meanwhile join its trace.
-    /// The span ends when `body` returns, failed when it throws.
+    /// Starts a span that continues the trace of a W3C `traceparent` header (another SDK's span, a
+    /// push message). An invalid header starts a new trace.
+    @objc(startSpan:attributes:traceparent:)
+    public static func startSpan(_ name: String, attributes: [String: Any]? = nil, traceparent: String) -> OuoSpan {
+        makeSpan(name, attributes, Trace(header: traceparent))
+    }
+
+    private static func makeSpan(_ name: String, _ attributes: [String: Any]?, _ parent: Trace?) -> OuoSpan {
+        let c = Runtime.current?.core
+        return OuoSpan(core: c, name: name.isEmpty ? "span" : name, kind: .internal, attributes: c?.accept(attributes) ?? [:], parent: parent, start: c?.now() ?? 0)
+    }
+
+    /// Runs `body` inside a span: requests, logs, errors and spans meanwhile join its trace. The span
+    /// ends when `body` returns, failed when it throws.
     public static func withSpan<T>(_ name: String, attributes: [String: Any]? = nil, _ body: (OuoSpan) throws -> T) rethrows -> T {
         let span = startSpan(name, attributes: attributes)
-        OuoSpan.push(span)
-        defer {
-            OuoSpan.pop(span)
-            span.end()
-        }
+        defer { span.end() }
         do {
-            return try body(span)
+            return try OuoSpan.$active.withValue(span) { try body(span) }
+        } catch {
+            span.setError(String(describing: error))
+            throw error
+        }
+    }
+
+    /// The same for `async` code.
+    public static func withSpan<T>(_ name: String, attributes: [String: Any]? = nil, _ body: (OuoSpan) async throws -> T) async rethrows -> T {
+        let span = startSpan(name, attributes: attributes)
+        defer { span.end() }
+        do {
+            return try await OuoSpan.$active.withValue(span) { try await body(span) }
         } catch {
             span.setError(String(describing: error))
             throw error
@@ -230,165 +242,72 @@ public final class Ouo: NSObject {
         withSpan(name, attributes: attributes, block)
     }
 
-    // MARK: - delivery (C11)
+    // MARK: - names of 0.3
 
-    /// Writes everything pending to disk and tries to send it (OTLP and replay); `completion` runs
-    /// on the main thread once the outbox is empty or the collector could not be reached.
-    public static func flush(completion: (() -> Void)? = nil) {
-        guard let c = current else {
-            completion.map { DispatchQueue.main.async(execute: $0) }
-            return
-        }
-        let group = DispatchGroup()
-        group.enter()
-        c.flush { group.leave() }
-        if c.settings.replaySampleRate > 0 {
-            group.enter()
-            OuoReplay.flush { group.leave() }
-        }
-        group.notify(queue: .main) { completion?() }
-    }
+    /// `recordEvent`.
+    public static func addEvent(_ name: String, attributes: [String: Any]? = nil) { recordEvent(name, attributes: attributes) }
+    /// `recordException`.
+    @objc(captureError:attributes:)
+    public static func captureError(_ error: Error, attributes: [String: Any]? = nil) { recordException(error, attributes: attributes) }
+    /// `recordException`.
+    @objc(captureException:attributes:)
+    public static func captureException(_ exception: NSException, attributes: [String: Any]? = nil) { recordException(exception, attributes: attributes) }
+    /// `trackNavigation`.
+    public static func trackScreen(_ name: String) { trackNavigation(name) }
 
     // MARK: - internals
 
-    /// `Library/Application Support/ouo/sdk`, excluded from backups (a restored backup must not
-    /// carry `device.id` or a session to another device).
+    /// Runs `body` with the running SDK; what goes wrong in it stays in it.
+    static func with(_ seam: String, _ body: (Runtime) -> Void) {
+        guard let r = Runtime.current else { return }
+        r.core.guardian.run(seam) { body(r) }
+    }
+
+    static func value<T>(_ seam: String, _ fallback: T, _ body: (Runtime) -> T) -> T {
+        guard let r = Runtime.current else { return fallback }
+        return r.core.guardian.value(seam, fallback) { body(r) }
+    }
+
+    private static func onMain(_ body: (() -> Void)?) {
+        if let body { DispatchQueue.main.async(execute: body) }
+    }
+
+    /// `Library/Application Support/ouo/sdk`. Made, and excluded from backups, at the first write.
     static var baseDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        var dir = base.appendingPathComponent("ouo/sdk", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? dir.setResourceValues(values)
-        return dir
+        return base.appendingPathComponent("ouo/sdk", isDirectory: true)
     }
 
     static func isAppExtension(_ bundleURL: URL) -> Bool { bundleURL.pathExtension == "appex" }
     /// The main bundle's URL; replaced in tests.
-    static var bundleURL: () -> URL = { Bundle.main.bundleURL }
+    nonisolated(unsafe) static var bundleURL: () -> URL = { Bundle.main.bundleURL }
 }
 
-/// Whether iOS launched the process for the user or in the background (a background fetch, a push,
-/// a location event): a background launch's session ends with `background` unless the app is opened
-/// in time, and it has no app start. Decided from the task's role, which the system sets when it
-/// launches the process (what Datadog reads too). Not from `applicationState`: in an app with
-/// scenes (every new Xcode project, every SwiftUI `App`) it is `.background` in
-/// `didFinishLaunching` even when the user tapped the icon.
-enum LaunchRole {
-    /// `task_category_policy.role`, nil when the kernel does not answer.
-    static func current() -> Int32? {
-        var policy = task_category_policy_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_category_policy_data_t>.size / MemoryLayout<integer_t>.size)
-        var getDefault: boolean_t = 0
-        let kr = withUnsafeMutablePointer(to: &policy) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_policy_get(mach_task_self_, task_policy_flavor_t(TASK_CATEGORY_POLICY), $0, &count, &getDefault)
-            }
-        }
-        return kr == KERN_SUCCESS ? policy.role.rawValue : nil
-    }
+/// `Ouo.replay`. Does nothing while replay is off.
+@objc(OuoReplayControls)
+@objcMembers
+public final class OuoReplayControls: NSObject, Sendable {
+    override init() {}
 
-    /// Background only for the roles the system gives background launches; a foreground launch, an
-    /// unknown role or no answer count as a launch for the user (the common case, and what keeps
-    /// app start and the first screen's TTID).
-    static func isBackground(_ role: Int32?) -> Bool {
-        guard let role else { return false }
-        return [TASK_BACKGROUND_APPLICATION, TASK_DARWINBG_APPLICATION, TASK_NONUI_APPLICATION].map(\.rawValue).contains(role)
-    }
-}
-
-/// Replay for the sessions in its sample: started for the first, rotated with the session, paused
-/// for a session outside the sample.
-final class ReplayControl {
-    private let config: OuoReplayConfig
-    private let rate: Double
-    private let sessionRate: Double
-    private let lock = NSLock()
-    private var sessionId = ""
-    private var started = false
-    private var paused = false
-
-    init?(_ c: Settings) {
-        guard c.replaySampleRate > 0 else { return nil }
-        rate = c.replaySampleRate
-        sessionRate = c.sessionSampleRate
-        let box = SessionBox()
-        config = OuoReplayConfig(
-            endpoint: c.replayEndpoint, projectId: c.projectId, projectToken: c.projectToken,
-            sessionId: { box.value }, mode: c.replayMode,
-            maskText: c.replayMask.text, maskInputs: c.replayMask.inputs, maskImages: c.replayMask.images, maskWebViews: c.replayMask.webViews,
-            debug: c.debug
-        )
-        self.box = box
-    }
-
-    private let box: SessionBox
-
-    /// Sends the chunk a crash left open, whether or not this session records; it ends at the crash.
-    func recover(crash: (sessionId: String, at: EpochMillis)?) { OuoReplay.recoverPendingChunk(config, crash: crash) }
-
-    /// Replay records the current session.
-    var isRecording: Bool { lock.withLock { started && !paused } }
-
-    func sessionChanged(_ id: String) {
-        let record = Sampling.sampled(id, rate: sessionRate, salt: Sampling.session) && Sampling.sampled(id, rate: rate, salt: Sampling.replay)
-        lock.withLock {
-            box.value = id
-            if record {
-                if !started {
-                    started = true
-                    OuoReplay.start(config)
-                } else {
-                    OuoReplay.sessionDidRotate(newId: id)
-                    if paused { OuoReplay.resume() }
-                }
-                paused = false
-            } else if started && !paused {
-                paused = true
-                OuoReplay.pause()
-            }
-        }
-    }
-}
-
-private final class SessionBox {
-    private let lock = NSLock()
-    private var id = ""
-    var value: String {
-        get { lock.withLock { id } }
-        set { lock.withLock { id = newValue } }
-    }
+    public var isRecording: Bool { Ouo.value("replay.isRecording", false) { $0.replay?.isRecording ?? false } }
+    /// Stops taking frames until `resume`.
+    public func pause() { Ouo.with("replay.pause") { $0.replay?.pause() } }
+    public func resume() { Ouo.with("replay.resume") { $0.replay?.resume() } }
+    /// Sends the buffer of a session kept by `replay.onErrorSampleRate` and records on.
+    public func capture() { Ouo.with("replay.capture") { $0.replay?.capture("manual") } }
+    /// The app shows something that must not be recorded, until `showScreen`. The timeline says so.
+    public func hideScreen() { Ouo.with("replay.hideScreen") { $0.replay?.hideScreen() } }
+    public func showScreen() { Ouo.with("replay.showScreen") { $0.replay?.showScreen() } }
 }
 
 #if canImport(UIKit)
-/// The app's lifecycle notifications (C1): `app.lifecycle`, the background rule of sessions, the
-/// flush on background (inside a background task, so the requests get time to leave), the first
-/// frame for the app start.
-enum Lifecycle {
-    static func install(measureFirstFrame: Bool) {
-        let center = NotificationCenter.default
-        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in Ouo.current?.willResignActive() }
-        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in Ouo.current?.didBecomeActive() }
-        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
-            guard let c = Ouo.current else { return }
-            // The task first, so the one flush (disk, then the network) runs inside it.
-            let app = UIApplication.shared
-            var task = UIBackgroundTaskIdentifier.invalid
-            let end = {
-                guard task != .invalid else { return }
-                app.endBackgroundTask(task)
-                task = .invalid
-            }
-            task = app.beginBackgroundTask(withName: "ouo.flush") { end() }
-            c.didEnterBackground { DispatchQueue.main.async(execute: end) }
-        }
-        // The first unlock after a reboot: a session file a background launch could not read.
-        center.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: nil) { _ in
-            Ouo.current?.protectedDataAvailable()
-        }
-        if measureFirstFrame {
-            OuoVitals.nextFrame { t in Ouo.current?.firstFrame(SteadyClock.nowMs() + (t - CACurrentMediaTime()) * 1000) }
-        }
-    }
+import OuoReplay
+import UIKit
+
+public extension OuoReplayControls {
+    /// Masks `view` in the replay, whatever the options say. SwiftUI: `.ouoMask()`.
+    @MainActor func mask(_ view: UIView) { OuoReplay.mask(view) }
+    /// Shows `view` and what is inside it. A mask inside it still masks, and a password field always is.
+    @MainActor func unmask(_ view: UIView) { OuoReplay.unmask(view) }
 }
 #endif

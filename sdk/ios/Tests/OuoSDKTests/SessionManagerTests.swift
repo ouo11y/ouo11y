@@ -4,58 +4,73 @@ import Testing
 
 /// docs/specs/session-lifecycle.md "Test cases every SDK must cover", mobile rules, and C1.
 @Suite struct SessionManagerTests {
-    final class Memory: SessionStore {
-        var state: PersistedSession?
-        var saves = 0
-        /// Before the first unlock: the state is there and cannot be read or written.
-        var locked = false
-        func load() -> StoredSession { locked ? .unreadable : state.map(StoredSession.state) ?? .missing }
-        func save(_ s: PersistedSession) {
-            guard !locked else { return }
-            state = s
-            saves += 1
-        }
-    }
+    static let start = 1_760_000_000_000.0
 
     final class Run {
         let clock: TestClock
-        let store: Memory
-        var events: [(name: String, attrs: Attributes, at: Double)] = []
+        /// What the disk holds.
+        var state: PersistedSession?
+        var saves = 0
+        var events: [(name: String, attrs: Attributes, at: Double, earlier: Bool)] = []
         var rotations: [String] = []
-        lazy var manager = SessionManager(store: store, now: { [clock] in clock.now }, serviceVersion: "1.0.0",
-                                          emit: { [unowned self] n, a, t in self.events.append((n, a, t)) },
-                                          onRotate: { [unowned self] r in self.rotations.append(r.id) })
-        init(clock: TestClock = TestClock(), store: Memory = Memory()) {
+        let sampleRate: Double
+        lazy var manager = SessionManager(now: { [clock] in clock.now }, serviceVersion: "1.0.0", sampleRate: sampleRate,
+                                          emit: { [unowned self] n, a, t, e in self.events.append((n, a, t, e)) },
+                                          onRotate: { [unowned self] r in self.rotations.append(r.id) },
+                                          save: { [unowned self] s in self.state = s; self.saves += 1 })
+        init(clock: TestClock = TestClock(), state: PersistedSession? = nil, sampleRate: Double = 1) {
             self.clock = clock
-            self.store = store
+            self.state = state
+            self.sampleRate = sampleRate
         }
-        func named(_ n: String) -> [(name: String, attrs: Attributes, at: Double)] { events.filter { $0.name == n } }
+
+        /// The launch: a session at once, then what the disk had.
+        @discardableResult
+        func launch(crash: CrashMarker? = nil, background: Bool = false) -> Run {
+            let disk = state
+            manager.begin(background: background)
+            manager.adopt(disk, crash: crash)
+            return self
+        }
+
+        func named(_ n: String) -> [(name: String, attrs: Attributes, at: Double, earlier: Bool)] { events.filter { $0.name == n } }
+        var id: String { manager.current!.id }
     }
 
     /// The next launch on the same disk.
     private func relaunch(_ r: Run, after ms: Double = 1000, crash: CrashMarker? = nil, background: Bool = false) -> Run {
         r.clock.advance(ms)
-        let next = Run(clock: r.clock, store: r.store)
-        next.manager.start(crash: crash, background: background)
-        return next
+        return Run(clock: r.clock, state: r.state).launch(crash: crash, background: background)
     }
 
     @Test func FreshStartEmitsSessionStart() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
+        let r = Run().launch()
         let s = r.named("session.start")
         #expect(s.count == 1)
-        #expect(s[0].attrs["session.id"] == .string(r.manager.current!.id))
+        #expect(s[0].attrs["session.id"] == .string(r.id))
+        #expect(r.id.count == 32 && r.id.allSatisfy { $0.isHexDigit && !$0.isUppercase }, "Muninn takes no other form")
         #expect(s[0].attrs["session.previous_id"] == nil)
         #expect(s[0].attrs["ouo.session.started_at"] == .int(1_760_000_000_000))
-        #expect(s[0].attrs["device.id"] == .string(r.manager.deviceId))
-        #expect(r.rotations == [r.manager.current!.id])
-        #expect(r.store.state?.session?.id == r.manager.current!.id, "persisted at once")
+        #expect(s[0].attrs["ouo.session.sample_rate"] == .double(1))
+        #expect(s[0].attrs["device.id"] == nil, "no device id (PRV-13)")
+        #expect(r.rotations == [r.id])
+        #expect(r.state?.session?.id == r.id, "persisted at once")
+    }
+
+    /// Before the previous run's file was read nothing is written over it.
+    @Test func NothingIsSavedBeforeTheFileWasRead() {
+        let r = Run()
+        r.manager.begin(background: false)
+        r.manager.touch()
+        r.manager.setUser("u", attributes: nil)
+        r.manager.persistNow()
+        #expect(r.saves == 0)
+        r.manager.adopt(nil, crash: nil)
+        #expect(r.saves == 1)
     }
 
     @Test func ColdStartEndsThePreviousSessionTerminated() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
+        let first = Run().launch()
         first.clock.advance(5000)
         first.manager.touch()
         let old = first.manager.current!
@@ -66,13 +81,12 @@ import Testing
         #expect(end[0].attrs["ouo.session.end_reason"] == "terminated")
         #expect(end[0].at == old.lastActivity, "ended at its last known activity")
         #expect(end[0].attrs["ouo.session.duration_ms"] == .int(5000))
-        #expect(next.named("session.start")[0].attrs["session.previous_id"] == .string(old.id))
-        #expect(next.events.map(\.name) == ["session.end", "session.start"])
+        #expect(end[0].earlier)
+        #expect(next.manager.current!.previousId == old.id)
     }
 
     @Test func ColdStartAfterInactivityEndsWithInactivity() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
+        let first = Run().launch()
         let old = first.manager.current!
         let next = relaunch(first, after: 31 * 60 * 1000)
         let end = next.named("session.end")[0]
@@ -81,9 +95,8 @@ import Testing
     }
 
     @Test func ActivityAfterMaxDurationRotates() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let first = r.manager.current!.id
+        let r = Run().launch()
+        let first = r.id
         for _ in 0..<17 {
             r.clock.advance(15 * 60 * 1000)
             r.manager.touch()
@@ -91,23 +104,22 @@ import Testing
         let end = r.named("session.end")
         #expect(end.count == 1)
         #expect(end[0].attrs["ouo.session.end_reason"] == "max_duration")
-        #expect(end[0].at == 1_760_000_000_000 + 4 * 3600 * 1000)
+        #expect(end[0].at == Self.start + 4 * 3600 * 1000)
         #expect(r.manager.current!.previousId == first)
     }
 
     /// C1.1: background longer than the timeout, then foreground: two sessions linked by previous_id.
     @Test func BackgroundLongerThanTheTimeoutRotates() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let first = r.manager.current!.id
+        let r = Run().launch()
+        let first = r.id
         r.manager.background()
-        #expect(r.store.state?.session?.backgroundAt != nil, "persisted at once")
-        r.clock.advance(31_000)
+        #expect(r.state?.session?.backgroundAt != nil, "persisted at once")
+        r.clock.advance(15 * 60_000 + 1000)
         r.manager.foreground()
         let end = r.named("session.end")
         #expect(end.count == 1)
         #expect(end[0].attrs["ouo.session.end_reason"] == "background")
-        #expect(end[0].at == 1_760_000_000_000 + 30_000)
+        #expect(end[0].at == Self.start + 15 * 60_000)
         let start = r.named("session.start")
         #expect(start.count == 2)
         #expect(start[1].attrs["session.previous_id"] == .string(first))
@@ -115,44 +127,53 @@ import Testing
     }
 
     @Test func ShortBackgroundKeepsTheSession() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let id = r.manager.current!.id
+        let r = Run().launch()
+        let id = r.id
         r.manager.background()
-        r.clock.advance(29_000)
+        r.clock.advance(14 * 60_000)
         r.manager.foreground()
-        #expect(r.manager.current!.id == id)
+        #expect(r.id == id)
         #expect(r.manager.current!.backgroundAt == nil)
         #expect(r.named("session.end").isEmpty)
     }
 
-    /// A process launched in the background (a push, a fetch) whose app is never opened in time.
-    @Test func BackgroundLaunchEndsWithBackground() {
-        let r = Run()
-        r.manager.start(crash: nil, background: true)
-        let id = r.manager.current!.id
+    /// LIF-13: a process launched in the background (a push, a fetch) has no session until the app is used.
+    @Test func ABackgroundLaunchHasNoSessionUntilTheAppIsUsed() {
+        let r = Run().launch(background: true)
+        #expect(r.manager.current == nil)
+        #expect(r.manager.active() == nil, "telemetry starts none")
+        #expect(r.events.isEmpty)
         r.clock.advance(60_000)
         r.manager.foreground()
-        #expect(r.named("session.end").first?.attrs["ouo.session.end_reason"] == "background")
-        #expect(r.manager.current!.id != id)
+        #expect(r.named("session.start").count == 1)
         #expect(r.manager.current!.backgroundAt == nil)
+        #expect(r.manager.current!.startedAt == r.clock.now)
     }
 
-    /// A record while in the background past the timeout starts the next session in the background
-    /// too, so it does not run on into the foreground.
+    /// Telemetry does not keep a session alive nor start one; it ends at its deadline.
+    @Test func TelemetryNeitherExtendsNorStartsASession() {
+        let r = Run().launch()
+        r.clock.advance(29 * 60_000)
+        #expect(r.manager.active() != nil)
+        r.clock.advance(2 * 60_000)
+        #expect(r.manager.active() == nil)
+        #expect(r.named("session.end").map(\.at) == [Self.start + 30 * 60_000])
+        #expect(r.named("session.start").count == 1)
+    }
+
+    /// A session created while in the background (the app counts a push as activity) is marked so, and
+    /// does not run on into the foreground.
     @Test func ASessionCreatedInTheBackgroundIsMarkedSo() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
+        let r = Run().launch()
         r.manager.background()
-        r.clock.advance(40_000)
-        r.manager.ensure()
+        r.clock.advance(16 * 60_000)
+        r.manager.touch()
         #expect(r.manager.current!.backgroundAt == r.clock.now)
     }
 
     /// Spec case 6 and C2.2: the crash report names the persisted session: it ends with `crash` at the crash.
     @Test func ACrashReportEndsTheSessionAtTheCrash() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
+        let first = Run().launch()
         let old = first.manager.current!
         let crashAt = first.clock.now + 3000
         let next = relaunch(first, after: 60_000, crash: CrashMarker(sessionId: old.id, at: crashAt, startedAt: old.startedAt))
@@ -164,26 +185,23 @@ import Testing
 
     /// C2.3 / N52: a crash in the first second, before the session file was written.
     @Test func ACrashOfASessionTheFileNeverSawStillEndsFromItsStart() {
-        let r = Run()
-        r.store.state = PersistedSession(session: nil, user: UserRecord(id: "u1", anonymous: true), deviceId: "d1")
+        let r = Run(state: PersistedSession(session: nil, user: UserRecord(id: "u1")))
         r.clock.advance(10_000)
-        let crash = CrashMarker(sessionId: "lost", at: 1_760_000_000_200, startedAt: 1_760_000_000_000)
-        r.manager.start(crash: crash, background: false)
+        r.launch(crash: CrashMarker(sessionId: "lost", at: Self.start + 200, startedAt: Self.start))
         let end = r.named("session.end")
         #expect(end.count == 1)
         #expect(end[0].attrs["session.id"] == "lost")
         #expect(end[0].attrs["ouo.session.end_reason"] == "crash")
         #expect(end[0].attrs["ouo.session.started_at"] == .int(1_760_000_000_000))
-        #expect(end[0].at == 1_760_000_000_200)
-        #expect(r.named("session.start")[0].attrs["session.previous_id"] == "lost")
-        #expect(r.manager.deviceId == "d1")
+        #expect(end[0].at == Self.start + 200)
+        #expect(end[0].attrs["user.id"] == "u1")
+        #expect(r.manager.current!.previousId == "lost")
     }
 
     /// Both: the file's session ended normally earlier, the crash names a later one.
     @Test func APersistedEndedSessionAndALostCrashedOne() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
-        first.manager.endSession()
+        let first = Run().launch()
+        first.manager.shutdown()
         let next = relaunch(first, crash: CrashMarker(sessionId: "lost", at: first.clock.now - 10, startedAt: nil))
         #expect(next.named("session.end").map { $0.attrs["session.id"] } == ["lost"])
         #expect(next.manager.current!.previousId == "lost")
@@ -191,172 +209,200 @@ import Testing
 
     /// A report without a session id (the crash came before the first session was set).
     @Test func ACrashReportWithoutSessionIdBlamesThePersistedSession() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
+        let first = Run().launch()
         let next = relaunch(first, crash: CrashMarker(sessionId: "", at: first.clock.now, startedAt: nil))
         #expect(next.named("session.end")[0].attrs["ouo.session.end_reason"] == "crash")
     }
 
-    /// Spec case 8.
+    /// Spec case 8 as the published SDKs do it: a user change keeps the session.
     @Test func UserChangeRules() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let anon = r.manager.user.id
-        let first = r.manager.current!.id
-        #expect(r.manager.user.anonymous)
-        r.manager.setUser("alice")
-        #expect(r.manager.current!.id == first, "anonymous to identified keeps the session")
+        let r = Run().launch()
+        let first = r.id
+        #expect(r.manager.user == nil, "no made-up user (PRV-13)")
+        r.manager.setUser("alice", attributes: nil)
         #expect(r.manager.current!.userId == "alice")
-        r.manager.setUser("alice")
-        #expect(r.named("session.end").isEmpty)
-        r.manager.setUser("bob")
-        let end = r.named("session.end")
-        #expect(end.count == 1)
-        #expect(end[0].attrs["ouo.session.end_reason"] == "user_change")
-        #expect(end[0].attrs["user.id"] == "alice", "the end carries the previous user")
+        r.manager.setUser("bob", attributes: ["plan": "pro"])
         #expect(r.manager.current!.userId == "bob")
-        #expect(r.manager.current!.previousId == first)
+        #expect(r.manager.user?.attributes == ["plan": "pro"])
         r.manager.clearUser()
-        #expect(r.named("session.end").count == 2)
-        #expect(r.manager.user.anonymous)
-        #expect(r.manager.user.id != anon, "a fresh anonymous id")
-        r.manager.clearUser()
-        #expect(r.named("session.end").count == 2, "already anonymous: nothing")
+        #expect(r.manager.user == nil)
+        #expect(r.manager.current!.userId == nil)
+        #expect(r.id == first)
+        #expect(r.named("session.end").isEmpty)
     }
 
     /// Spec case 9.
-    @Test func EndSessionIsManualAndTheNextActivityStartsANewOne() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let first = r.manager.current!.id
-        r.manager.endSession()
+    @Test func RestartIsManualAndStartsANewOneAtOnce() {
+        let r = Run().launch()
+        let first = r.id
+        r.manager.restart()
         #expect(r.named("session.end")[0].attrs["ouo.session.end_reason"] == "manual")
-        #expect(r.manager.current == nil)
-        r.manager.touch()
         #expect(r.manager.current!.previousId == first)
         #expect(r.named("session.start").count == 2)
     }
 
-    /// Spec case 10.
-    @Test func DeviceIdSurvivesRotationLoginLogoutAndRelaunch() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let device = r.manager.deviceId
-        r.manager.setUser("a")
-        r.manager.setUser("b")
-        r.manager.clearUser()
+    @Test func ShutdownEndsTheSessionOnce() {
+        let r = Run().launch()
+        r.manager.shutdown()
+        r.manager.shutdown()
+        #expect(r.named("session.end").map { $0.attrs["ouo.session.end_reason"] } == ["shutdown"])
+        #expect(r.manager.current == nil)
         let next = relaunch(r)
-        #expect(next.manager.deviceId == device)
-        #expect(next.events.allSatisfy { $0.attrs["device.id"] == .string(device) })
+        #expect(next.named("session.end").isEmpty, "the next launch does not end it again")
     }
 
     @Test func TheUserPersistsAcrossLaunches() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        r.manager.setUser("carol")
+        let r = Run().launch()
+        r.manager.setUser("carol", attributes: ["plan": "pro"])
         let next = relaunch(r)
-        #expect(next.manager.user == UserRecord(id: "carol", anonymous: false))
+        #expect(next.manager.user == UserRecord(id: "carol", attributes: ["plan": "pro"]))
         #expect(next.manager.current!.userId == "carol")
+        next.manager.clearUser()
+        #expect(relaunch(next).manager.user == nil)
     }
 
-    @Test func ActivityIsPersistedAtMostOncePerSecond() {
-        let r = Run()
-        r.manager.start(crash: nil, background: false)
-        let saves = r.store.saves
-        for _ in 0..<10 {
+    /// The user 0.3 made up is not taken over.
+    @Test func AnAnonymousUserOf03IsIgnored() {
+        let r = Run(state: PersistedSession(session: nil, user: UserRecord(id: "anon", anonymous: true))).launch()
+        #expect(r.manager.user == nil)
+        #expect(r.manager.current!.userId == nil)
+    }
+
+    @Test func ActivityIsPersistedAtMostOncePerFiveSeconds() {
+        let r = Run().launch()
+        let saves = r.saves
+        for _ in 0..<50 {
             r.clock.advance(100)
             r.manager.touch()
         }
-        #expect(r.store.saves - saves == 1)
+        #expect(r.saves - saves == 1)
         #expect(r.manager.current!.lastActivity == r.clock.now)
     }
 
     /// A clock set back during the run: no negative duration.
     @Test func NoNegativeDuration() {
-        let first = Run()
-        first.manager.start(crash: nil, background: false)
-        first.clock.advance(-3_600_000)
-        first.manager.endSession()
-        #expect(first.named("session.end")[0].attrs["ouo.session.duration_ms"] == .int(0))
+        let r = Run().launch()
+        r.clock.advance(-3_600_000)
+        r.manager.restart()
+        #expect(r.named("session.end")[0].attrs["ouo.session.duration_ms"] == .int(0))
     }
 
-    @Test func AnUnreadableFileIsAFreshStart() throws {
-        let dir = tempDir()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("session.json")
+    /// The device clock was set back between two runs: the old session ends no later than this one starts.
+    @Test func AClockSetBackBetweenRuns() {
+        let first = Run().launch()
+        first.clock.advance(60_000)
+        first.manager.touch()
+        first.manager.persistNow()
+        let next = relaunch(first, after: -3_600_000)
+        let end = next.named("session.end")[0]
+        #expect(end.at <= next.manager.current!.startedAt)
+        #expect(end.attrs["ouo.session.duration_ms"] == .int(0))
+    }
+
+    /// SMP-1: decided once; a changed rate at the next launch does not change the stored session's.
+    @Test func SamplingIsDecidedOnce() {
+        let off = Run(sampleRate: 0).launch()
+        let old = off.id
+        #expect(!off.manager.sampled(old))
+        let on = Run(clock: off.clock, state: off.state, sampleRate: 1).launch()
+        #expect(!on.manager.sampled(old), "its end follows its own decision")
+        #expect(on.manager.sampled(on.id))
+    }
+
+    /// PRV-4: forgotten without an end; nothing starts one until consent is back.
+    @Test func ForgetAndResume() {
+        let r = Run().launch()
+        r.manager.setUser("u", attributes: nil)
+        r.manager.forget()
+        r.manager.touch()
+        r.manager.foreground()
+        r.manager.restart()
+        #expect(r.manager.current == nil && r.manager.user == nil)
+        #expect(r.named("session.end").isEmpty)
+        r.manager.resume()
+        r.manager.touch()
+        #expect(r.manager.current!.previousId == nil)
+    }
+
+    /// The timer's deadline is the first of the three.
+    @Test func TheDeadline() {
+        let r = Run().launch()
+        #expect(r.manager.deadline == Self.start + 30 * 60_000)
+        r.manager.background()
+        #expect(r.manager.deadline == Self.start + 15 * 60_000)
+        r.manager.shutdown()
+        #expect(r.manager.deadline == nil)
+    }
+}
+
+/// The session file through `Core`: corrupt, and locked before the first unlock.
+@Suite struct SessionFileTests {
+    @Test func ACorruptFileIsAFreshStart() async throws {
+        let h = Harness()
+        try FileManager.default.createDirectory(at: h.dir, withIntermediateDirectories: true)
+        let url = h.dir.appendingPathComponent("session.json")
         try Data("{not json".utf8).write(to: url)
-        let r = Run()
-        let m = SessionManager(store: FileSessionStore(url: url), now: { r.clock.now }, serviceVersion: "1", emit: { n, a, t in r.events.append((n, a, t)) }, onRotate: { _ in })
-        m.start(crash: nil, background: false)
-        #expect(r.events.map(\.name) == ["session.start"])
-        guard case .state(let saved) = FileSessionStore(url: url).load() else { Issue.record("not saved"); return }
-        #expect(saved.session?.id == m.current!.id, "a corrupt file is replaced")
+        try Data("nor this".utf8).write(to: h.dir.appendingPathComponent("context.json"))
+        let c = h.core()
+        c.start(background: false)
+        await flush(c)
+        #expect(h.sink.logs.map(\.name) == ["session.start"])
+        guard case .state(let saved) = StoredSession.load(url) else { Issue.record("not saved"); return }
+        #expect(saved.session?.id == c.sessionId, "a corrupt file is replaced")
     }
 
-    /// B2, on a real file: before the first unlock the file exists and cannot be read (`chmod 000`
-    /// stands in for data protection class C). It is not a fresh install: nothing is written over it,
-    /// and once it can be read the previous session ends as a cold start would end it, and the
-    /// device and the user stay.
-    @Test func AFileThatCannotBeReadYetIsAdoptedOnceItCan() throws {
-        let dir = tempDir()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("session.json")
-        let clock = TestClock()
-        let first = Run(clock: clock)
-        let m1 = SessionManager(store: FileSessionStore(url: url), now: { clock.now }, serviceVersion: "1", emit: { _, _, _ in }, onRotate: { _ in })
-        m1.start(crash: nil, background: false)
-        let old = m1.current!.id
-        let device = m1.deviceId
-        let user = m1.user
+    /// B2: before the first unlock the file exists and cannot be read (`chmod 000` stands in for data
+    /// protection). It is not a fresh install: nothing is written over it, records wait, and once it
+    /// can be read the previous session ends as a cold start would end it, and the user stays.
+    @Test func AFileThatCannotBeReadYetIsAdoptedOnceItCan() async throws {
+        let first = Harness()
+        let c1 = first.core()
+        c1.start(background: false)
+        c1.setUser("alice", attributes: nil)
+        let old = c1.sessionId
+        await flush(c1)
+        let url = first.dir.appendingPathComponent("session.json")
         let before = try Data(contentsOf: url)
-
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
-        #expect(FileSessionStore(url: url).load() == .unreadable)
-        clock.advance(60_000)
-        let m2 = SessionManager(store: FileSessionStore(url: url), now: { clock.now }, serviceVersion: "1",
-                                emit: { n, a, t in first.events.append((n, a, t)) }, onRotate: { _ in })
-        m2.start(crash: nil, background: true)
-        m2.touch()
-        m2.persistNow()
-        #expect(m2.storeUnreadable)
-        #expect(first.named("session.end").isEmpty, "nothing to end yet")
+        #expect(StoredSession.load(url) == .unreadable)
+
+        first.clock.advance(60_000)
+        let second = Harness(dir: first.dir, clock: first.clock)
+        let c2 = second.core()
+        c2.start(background: true)
+        c2.activity()
+        c2.event("early", [:])
+        settle(c2)
+        #expect(second.sink.count == 0, "waits in memory")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
         #expect(try Data(contentsOf: url) == before, "never written over while unreadable")
-        m2.retryStore()
-        #expect(!m2.storeUnreadable)
-        let end = first.named("session.end")
-        #expect(end.count == 1)
-        #expect(end.first?.attrs["session.id"] == .string(old))
-        #expect(end.first?.attrs["ouo.session.end_reason"] == "terminated")
-        #expect(end.first?.attrs["device.id"] == .string(device))
-        #expect(m2.deviceId == device)
-        #expect(m2.user == user)
-        #expect(m2.current!.userId == user.id)
-        guard case .state(let saved) = FileSessionStore(url: url).load() else { Issue.record("not saved"); return }
-        #expect(saved.session?.id == m2.current!.id)
-        #expect(saved.deviceId == device)
+        c2.protectedDataAvailable()
+        await flush(c2)
+        let end = try #require(second.sink.events("session.end").first)
+        #expect(end.s("session.id") == old)
+        #expect(end.s("ouo.session.end_reason") == "terminated")
+        let early = try #require(second.sink.events("early").first)
+        #expect(early.s("session.previous_id") == old, "what waited learns the previous session")
+        #expect(early.s("user.id") == "alice", "and the stored user")
+        #expect(c2.userId == "alice")
     }
 
-    /// The same through activity: the first save after the unlock adopts the file; an app's
-    /// identified user is kept over the stored anonymous one.
-    @Test func AdoptionHappensOnTheNextSaveAndKeepsAnIdentifiedUser() {
-        let store = Memory()
-        store.state = PersistedSession(session: SessionRecord(id: "old", startedAt: 1_760_000_000_000 - 120_000, lastActivity: 1_760_000_000_000 - 60_000, userId: "anon-1"),
-                                       user: UserRecord(id: "anon-1", anonymous: true), deviceId: "device-1")
-        store.locked = true
-        let r = Run(store: store)
-        r.manager.start(crash: nil, background: false)
-        r.manager.setUser("alice")
-        #expect(store.saves == 0)
-        store.locked = false
-        r.clock.advance(2000)
-        r.manager.touch()
-        #expect(r.named("session.end").map { $0.attrs["session.id"] } == ["old"])
-        #expect(r.manager.deviceId == "device-1")
-        #expect(r.manager.user.id == "alice")
-        #expect(store.state?.deviceId == "device-1")
-        #expect(store.state?.session?.id == r.manager.current!.id)
+    /// On screen the device is unlocked: a file that still cannot be read is broken, and replaced.
+    @Test func AFileStillUnreadableInTheForegroundIsReplaced() async throws {
+        let h = Harness()
+        try FileManager.default.createDirectory(at: h.dir, withIntermediateDirectories: true)
+        let url = h.dir.appendingPathComponent("session.json")
+        try Data("{}".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        let c = h.core()
+        c.start(background: false)
+        settle(c)
+        #expect(h.sink.count == 0)
+        c.didBecomeActive()
+        await flush(c)
+        #expect(h.sink.events("session.start").count == 1)
+        #expect(StoredSession.load(url) != .unreadable)
     }
 }

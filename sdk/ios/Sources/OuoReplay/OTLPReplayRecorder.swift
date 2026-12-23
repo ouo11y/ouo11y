@@ -7,8 +7,8 @@ import OuoReplaySentryCore
 /// The pixel recorders over OTLP (ADR-0021 decision 5, client SDK spec 11), picked by
 /// `replay.mode`:
 ///
-/// - `pixel/frames` (`ouo-frames/3`): "when to look" is the legacy recorder's (the main run-loop
-///   observer and the `CapturePacer`); each look is a `PixelLook` for `PixelFormatAdapter`.
+/// - `pixel/frames` (`ouo-frames/3`): "when to look" is the main run-loop
+///   observer's and the `CapturePacer`'s; each look is a `PixelLook` for `PixelFormatAdapter`.
 /// - `pixel/video` (`ouo-video/1`): sentry-cocoa's recorder core (`SentryCoreRecorder`) paces,
 ///   renders and encodes 5 s H.264 segments; its masking is ours (`ReplayMaskPlanner`, the same
 ///   plan as frames). Each finished segment, with the touches made during it, is one `VideoLook`
@@ -22,7 +22,7 @@ import OuoReplaySentryCore
 /// `queue`: everything else. Failure isolation (ERR-1): UIKit calls that can raise run inside
 /// `OuoReplayCatch`; a look that fails is dropped and counted; after `faultLimit` faults on the
 /// main thread, or the stream's own limit, capture stops and the stream ends with reason `error`.
-final class OTLPReplayRecorder: ReplayRecording {
+final class OTLPReplayRecorder {
     static let queue = DispatchQueue(label: "dev.ouo.replay.otlp", qos: .utility)
     private static let faultLimit = 20
 
@@ -77,11 +77,12 @@ final class OTLPReplayRecorder: ReplayRecording {
         set { shared.withLock { sharedMaskDrops = newValue } }
     }
 
-    init(config: OuoReplayConfig, options: ReplayOTLPOptions, delivery: ReplayDelivery, store: FileReplayStateStore) {
+    init(config: OuoReplayConfig, delivery: ReplayDelivery, store: FileReplayStateStore) {
         var rules = config.redactionRules
         rules.strict = true
         let logger = ReplayLogger(enabled: config.debug)
         self.config = config
+        let options = config.otlp
         self.options = options
         self.rules = rules
         self.logger = logger
@@ -91,14 +92,14 @@ final class OTLPReplayRecorder: ReplayRecording {
         let mode = options.recorder == .pixelVideo ? .session : options.cadence.resolved(physicalMemory: ProcessInfo.processInfo.physicalMemory)
         self.mode = mode
         self.pacer = CapturePacer(mode: mode, interval: config.frameInterval)
-        self.capturer = ScreenCapturer(rules: rules, jpegQuality: config.jpegQuality, maxLongestSide: config.maxLongestSide, logger: logger)
+        self.capturer = ScreenCapturer(rules: rules, maxLongestSide: config.maxLongestSide, logger: logger)
         let stream = Self.makeStream(sessionId: config.sessionId(), replayId: options.replayId, config: config, options: options, rules: rules, delivery: delivery, store: store, logger: logger)
         self.stream = stream
         self.sharedStream = stream
         if options.recorder == .pixelVideo {
             let planner = ReplayMaskPlanner(rules: rules)
             let core = SentryCoreRecorder(options: .init(
-                directory: config.outboxURL.deletingLastPathComponent().appendingPathComponent("video-frames", isDirectory: true),
+                directory: config.directory.appendingPathComponent("video-frames", isDirectory: true),
                 plan: { planner.plan($0) }
             ))
             if config.debug {
@@ -162,7 +163,9 @@ final class OTLPReplayRecorder: ReplayRecording {
         // The stream a kill left open ends first (RPL-20), then what earlier runs queued is sent.
         // On the queue, so before any chunk of this process.
         let previousExit = options.previousExit
+        let directory = config.directory
         Self.queue.async { [delivery, store] in
+            ReplayFolder.removeRetiredFiles(in: directory)
             ReplayStream.endOpenStream(store: store, sink: delivery, reason: previousExit)
             delivery.drain {}
         }

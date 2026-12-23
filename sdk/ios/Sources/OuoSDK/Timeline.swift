@@ -77,10 +77,4 @@ struct ScreenContext: Codable, Equatable {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(ScreenContext.self, from: data)
     }
-
-    func save(_ url: URL) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? DiskQueue.write(data, to: url)
-    }
 }

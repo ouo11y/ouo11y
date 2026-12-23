@@ -1,7 +1,7 @@
 import Foundation
 
 /// An OTLP attribute value: the four scalar types the spec's records use.
-enum AttributeValue: Equatable, Sendable {
+enum AttributeValue: Equatable, Sendable, Codable {
     case string(String)
     case int(Int64)
     case double(Double)
@@ -27,6 +27,34 @@ enum AttributeValue: Equatable, Sendable {
             }
         default:
             self = .string(String(describing: value))
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let i = try? c.decode(Int64.self) { self = .int(i) }
+        else if let d = try? c.decode(Double.self) { self = .double(d) }
+        else { self = .string(try c.decode(String.self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .bool(let b): try c.encode(b)
+        }
+    }
+
+    /// The value for app code (`beforeSend`).
+    var any: Any {
+        switch self {
+        case .string(let s): return s
+        case .int(let i): return i
+        case .double(let d): return d
+        case .bool(let b): return b
         }
     }
 
@@ -91,6 +119,7 @@ struct SteadyClock {
 enum Sampling {
     static let session = "session"
     static let replay = "replay"
+    static let replayOnError = "replay_on_error"
 
     static func hash(_ s: String) -> UInt32 {
         var h: UInt32 = 0x811c9dc5

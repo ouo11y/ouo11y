@@ -104,7 +104,7 @@ import Testing
 
 @Suite struct ExporterTests {
     private func exporter(_ dir: URL, _ sink: Sink, retry: @escaping @Sendable (Int) -> TimeInterval = { _ in 3600 }) -> Exporter {
-        var config = Exporter.outbox
+        var config = Exporter.outbox()
         config.retryDelay = retry
         return Exporter(endpoint: URL(string: "https://otel.example.com/")!, authorization: "Basic x", directory: dir, resource: [:], transport: sink, log: Log(enabled: false), config: config)
     }
@@ -153,11 +153,12 @@ import Testing
     }
 
     @Test func BoundsAre5MBAnd500Requests() {
-        #expect(Exporter.outbox.maxBytes == 5 * 1024 * 1024)
-        #expect(Exporter.outbox.maxEntries == 500)
-        #expect(Exporter.outbox.retryDelay(1) == 1)
-        #expect(Exporter.outbox.retryDelay(3) == 4)
-        #expect(Exporter.outbox.retryDelay(10) == 30)
+        let c = Exporter.outbox()
+        #expect(c.maxBytes == 5 * 1024 * 1024)
+        #expect(c.maxEntries == 500)
+        #expect(c.retryAfterCap == 300)
+        for _ in 0..<50 { #expect((0...300).contains(c.retryDelay(30))) }
+        #expect((0..<50).map { _ in c.retryDelay(1) }.max()! <= 1, "full jitter from 1 s")
     }
 
     /// A batch arrives on its own within a second.
@@ -223,21 +224,60 @@ import Testing
         let ok = OuoConfig(endpoint: URL(string: "http://localhost:4318")!, projectId: " demo ", projectToken: "t", serviceName: "s")
         #expect(ok.problem == nil)
         #expect(ok.projectId == "demo")
-        #expect(ok.resolvedReplayEndpoint.absoluteString == "http://localhost:4319")
-        #expect(ok.backgroundTimeout == 30)
-        #expect(ok.replaySampleRate == 0)
-        let proxy = OuoConfig(endpoint: URL(string: "https://otel.example.com")!, projectId: "p", projectToken: "t", serviceName: "s")
-        #expect(proxy.resolvedReplayEndpoint.absoluteString == "https://otel.example.com")
+        #expect(ok.session.backgroundTimeout == 900)
+        #expect(ok.session.sampleRate == 1)
+        #expect(!ok.replay.enabled && !ok.consent.required && ok.enabled)
+        #expect(OuoConfig(endpoint: "not a url", projectId: "p", projectToken: "t", serviceName: "s").problem != nil)
+        #expect(OuoConfig(endpoint: "https://x?a=1", projectId: "p", projectToken: "t", serviceName: "s").problem != nil)
+        #expect(OuoConfig(endpoint: nil as URL?, projectId: "p", projectToken: "secret-token", serviceName: "s").problem?.contains("secret-token") == false)
         #expect(OuoConfig(endpoint: URL(string: "ftp://x")!, projectId: "p", projectToken: "t", serviceName: "s").problem != nil)
         #expect(OuoConfig(endpoint: URL(string: "https://x")!, projectId: "", projectToken: "t", serviceName: "s").problem != nil)
         #expect(OuoConfig(endpoint: URL(string: "https://x")!, projectId: "a:b", projectToken: "t", serviceName: "s").problem != nil)
         #expect(OuoConfig(endpoint: URL(string: "https://x")!, projectId: "p", projectToken: "t", serviceName: "").problem != nil)
     }
 
+    /// No value traps or gets past its bounds.
+    @Test func SettingsClampWhateverTheAppSets() {
+        for v in [Double.nan, .infinity, -.infinity, -1, 0, 1e300, .leastNonzeroMagnitude] {
+            let c = Harness.config {
+                $0.session.sampleRate = v
+                $0.session.inactivityTimeout = v
+                $0.session.backgroundTimeout = v
+                $0.session.maxDuration = v
+                $0.replay.enabled = true
+                $0.replay.sampleRate = v
+                $0.replay.onErrorSampleRate = v
+                $0.replay.frameInterval = v
+                $0.replay.bufferSeconds = v
+                $0.transport.shutdownDeadline = v
+                $0.transport.offlineMaxBytes = v > 0 ? .max : .min
+                $0.transport.maxRequestBytes = v > 0 ? .max : .min
+                $0.selfDisableThreshold = .min
+                $0.serviceVersion = "  "
+                $0.environment = ""
+            }
+            guard let s = Settings(c), let r = s.replay else { Issue.record("no settings"); continue }
+            #expect((0...1).contains(s.sampleRate) && (0...1).contains(r.sampleRate) && (0...1).contains(r.onErrorSampleRate))
+            #expect((60_000...86_400_000).contains(s.timeouts.inactivity) && (60_000...86_400_000).contains(s.timeouts.background) && (60_000...86_400_000).contains(s.timeouts.maxDuration))
+            #expect((0.2...60).contains(r.frameInterval) && (1...600).contains(r.bufferSeconds) && (0...30).contains(s.shutdownDeadline))
+            #expect(s.offlineMaxBytes >= 65_536 && s.maxRequestBytes >= 16_384 && s.selfDisableThreshold == 1)
+            #expect(s.serviceVersion == "0.0.0" && s.environment == "production")
+        }
+        #expect(Settings(Harness.config { $0.replay.enabled = true; $0.replay.mode = "nonsense" })?.replay == nil)
+    }
+
     /// Before `start` every call is a no-op, and a bad config does not start anything.
     @Test func CallsBeforeStartDoNothing() async {
         #expect(!Ouo.start(OuoConfig(endpoint: URL(string: "https://x")!, projectId: "", projectToken: "", serviceName: "s")))
         #expect(Ouo.sessionId == nil)
+        #expect(!Ouo.isRunning && Ouo.userId == nil && Ouo.sessionAttributes.isEmpty)
+        #expect(Ouo.feedback("m") == nil)
+        Ouo.setConsent(telemetry: true, replay: true)
+        Ouo.setUser("u", attributes: ["a": 1])
+        Ouo.setAttributes(["a": 1])
+        Ouo.replay.pause()
+        Ouo.replay.capture()
+        #expect(!Ouo.replay.isRecording)
         Ouo.addEvent("x")
         Ouo.log(.info, "m")
         Ouo.trackScreen("Home")
@@ -247,5 +287,6 @@ import Testing
         let v = Ouo.withSpan("w") { _ in 42 }
         #expect(v == 42)
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Ouo.flush { c.resume() } }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Ouo.shutdown { c.resume() } }
     }
 }

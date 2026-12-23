@@ -18,14 +18,12 @@ import FoundationNetworking
 /// wall clock dropped everything queued when the clock moved a day forward (checklist N77). The
 /// bounds already cap the disk; what is too old to ingest is the backend's call.
 ///
-/// The replay chunk queue (`ChunkUploader`) and the OTLP outbox of `OuoSDK` are two of these. A
-/// queue without a transport only holds (the replay chunks a host decides on at the next launch).
+/// The replay queue (`ReplayDelivery`) and the OTLP outbox of `OuoSDK` are two of these.
 ///
 /// Files are `<stamp, 13 digits>-<counter, 6 digits>.<tag>`, so names sort in queue order and the
-/// tag carries what the request needs (the signal, a session and seq). The stamp is the wall clock
+/// tag carries what the request needs (the signal, a stream and sequence). The stamp is the wall clock
 /// when queued, raised above the newest name in the folder when the clock moved back, so the order
-/// within a folder is the order of `put` whatever the clock does (an entry `move`d in keeps its
-/// name, so its place). The stamp alone orders the names; the counter stays for the format of the
+/// within a folder is the order of `put` whatever the clock does. The stamp alone orders the names; the counter stays for the format of the
 /// files already on devices. One queue per folder per process: two would send the same files.
 public final class DiskQueue {
     public struct Config: Sendable {
@@ -43,6 +41,8 @@ public final class DiskQueue {
         /// misbehaving proxy cannot drive back-to-back requests (a tenth of the 1 s initial backoff,
         /// the floor `ReplayDelivery.fullJitter` keeps too).
         public var minRetryDelay: TimeInterval = 0.1
+        /// Entries (by tag) the bounds drop last: requests that hold an error (spec TRN-14).
+        public var protected: @Sendable (String) -> Bool = { _ in false }
 
         public init(maxBytes: Int, maxEntries: Int = .max, retryDelay: @escaping @Sendable (Int) -> TimeInterval) {
             self.maxBytes = maxBytes
@@ -93,6 +93,9 @@ public final class DiskQueue {
     private var retryScheduled = false
     private var drainWaiters: [() -> Void] = []
     private var stats = (sent: 0, dropped: 0, rejected: 0)
+    /// Nothing is sent: before `resume` (another queue still works on this folder) or after `close`.
+    private var paused: Bool
+    private var closed = false
 
     /// How an entry left the queue.
     public enum Outcome {
@@ -116,6 +119,7 @@ public final class DiskQueue {
         transport: ChunkTransport?,
         logger: ReplayLogger = ReplayLogger(enabled: false),
         now: @escaping () -> EpochMillis = { Clock.nowMillis() },
+        paused: Bool = false,
         request: @escaping (Entry, Data) -> URLRequest?
     ) {
         self.directory = directory
@@ -124,6 +128,7 @@ public final class DiskQueue {
         self.logger = logger
         self.now = now
         self.request = request
+        self.paused = paused
         self.queue = DispatchQueue(label: "dev.ouo.disk-queue.\(directory.lastPathComponent)")
     }
 
@@ -132,15 +137,14 @@ public final class DiskQueue {
         status == 429 || status == 502 || status == 503 || status == 504
     }
 
-    /// Sent (2xx), dropped (bounds, unreadable, `remove`) and rejected (a final status but 2xx) entries.
+    /// Sent (2xx), dropped (bounds, unreadable, `removeAll`) and rejected (a final status but 2xx) entries.
     public var sent: Int { queue.sync { stats.sent } }
     public var dropped: Int { queue.sync { stats.dropped } }
     public var rejected: Int { queue.sync { stats.rejected } }
 
     /// Writes `body` as the newest entry before returning, applies the bounds, then starts sending.
     /// When the disk refuses it (full, not writable, protected before the first unlock) it is sent
-    /// once from memory, unless `sendIfRefused` is false (a held replay chunk waits for its
-    /// session's decision), and false is returned.
+    /// once from memory, unless `sendIfRefused` is false (replay stops instead), and false is returned.
     @discardableResult
     public func put(_ body: Data, tag: String, sendIfRefused: Bool = true) -> Bool {
         let ok: Bool = queue.sync {
@@ -155,7 +159,15 @@ public final class DiskQueue {
             } catch {
                 logger.warn("could not queue \(tag) on disk (\(error))\(sendIfRefused ? ", sending it once from memory" : "")")
                 if sendIfRefused, let transport, let entry = Entry(url: url), let req = request(entry, body) {
-                    transport.send(req) { _ in }
+                    transport.send(req) { result in
+                        self.queue.async {
+                            guard let onOutcome = self.onOutcome else { return }
+                            switch result {
+                            case .success(let r) where (200..<300).contains(r.status): onOutcome(entry, .sent(r))
+                            default: onOutcome(entry, .dropped(Self.notStored))
+                            }
+                        }
+                    }
                 }
                 return false
             }
@@ -163,8 +175,31 @@ public final class DiskQueue {
             return true
         }
         // During a backoff the new entry waits for the retry: an outage is not hammered once per put.
-        if ok { queue.async { if !self.retryScheduled { self.pump() } } }
+        if ok { queue.async { if !self.retryScheduled, !self.paused { self.pump() } } }
         return ok
+    }
+
+    /// `Outcome.dropped`'s reason for an entry the disk refused and the one try from memory did not deliver.
+    public static let notStored = "not stored"
+
+    /// Starts sending in a queue made with `paused`.
+    public func resume() {
+        queue.async {
+            self.paused = false
+            self.pump()
+        }
+    }
+
+    /// No request starts until `resume`; one on the wire may still finish.
+    public func pause() { queue.async { self.paused = true } }
+
+    /// Stops for good: entries stay on disk for the next process or queue, waiters are told, and no
+    /// request starts any more (one on the wire may still finish).
+    public func close() {
+        queue.async {
+            self.closed = true
+            self.finishWaiters()
+        }
     }
 
     /// Tries to send what is queued (this process's entries and those an earlier one left) and
@@ -184,14 +219,6 @@ public final class DiskQueue {
 
     public var count: Int { queue.sync { Self.list(directory).count } }
 
-    /// Deletes an entry unsent (a held replay the host decided to drop).
-    public func remove(_ e: Entry) {
-        queue.sync {
-            try? FileManager.default.removeItem(at: e.url)
-            stats.dropped += 1
-        }
-    }
-
     /// Deletes every entry unsent, in one step on the queue: no send starts between two deletes.
     /// A request already on the wire may still arrive. Returns how many were deleted.
     @discardableResult
@@ -204,23 +231,6 @@ public final class DiskQueue {
         }
     }
 
-    /// Moves an entry into `other` under the same name (it keeps its place in the order), then lets
-    /// `other` apply its bounds and send.
-    public func move(_ e: Entry, to other: DiskQueue) {
-        queue.sync {
-            do {
-                try Self.prepare(other.directory)
-                try FileManager.default.moveItem(at: e.url, to: other.directory.appendingPathComponent(e.url.lastPathComponent))
-            } catch {
-                logger.warn("could not move \(e.tag): \(error)")
-            }
-        }
-        other.queue.async {
-            other.enforceBound()
-            other.pump()
-        }
-    }
-
     // MARK: - files
 
     static func pad(_ n: Int64, _ width: Int) -> String {
@@ -229,7 +239,7 @@ public final class DiskQueue {
     }
 
     /// Creates the folder, excluded from device backups.
-    static func prepare(_ folder: URL) throws {
+    public static func prepare(_ folder: URL) throws {
         var dir = folder
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -261,8 +271,11 @@ public final class DiskQueue {
         let es = listed ?? Self.list(directory)
         var total = es.reduce(0) { $0 + $1.bytes }
         var count = es.count
-        // Oldest first; never the newest, nor the one in flight (its answer removes it).
-        for victim in es.dropLast() where (total > config.maxBytes || count > config.maxEntries) && victim.url != inFlight {
+        guard total > config.maxBytes || count > config.maxEntries else { return }
+        // Oldest first, protected ones last; never the newest, nor the one in flight (its answer removes it).
+        let old = es.dropLast()
+        for victim in old.filter({ !config.protected($0.tag) }) + old.filter({ config.protected($0.tag) }) where victim.url != inFlight {
+            guard total > config.maxBytes || count > config.maxEntries else { return }
             total -= victim.bytes
             count -= 1
             drop(victim, why: "queue bound")
@@ -277,7 +290,7 @@ public final class DiskQueue {
     }
 
     private func pump() {
-        guard let transport else {
+        guard let transport, !paused, !closed else {
             finishWaiters()
             return
         }
@@ -287,7 +300,19 @@ public final class DiskQueue {
             finishWaiters()
             return
         }
-        guard let body = try? Data(contentsOf: head.url), let req = request(head, body) else {
+        let body: Data
+        do {
+            body = try Data(contentsOf: head.url)
+        } catch let error as CocoaError where error.code == .fileReadNoPermission {
+            // Protected until the first unlock after a reboot: it can be read later.
+            retryLater(head, "not readable yet", status: nil, retryAfter: nil)
+            return
+        } catch {
+            drop(head, why: "unreadable")
+            pump()
+            return
+        }
+        guard let req = request(head, body) else {
             drop(head, why: "unreadable")
             pump()
             return
@@ -344,7 +369,7 @@ public final class DiskQueue {
         let delay = Self.delay(config, failures: failures, status: status, retryAfter: retryAfter)
         logger.warn("sending \(head.tag) failed (\(why)), kept on disk, retry in \(delay) s")
         finishWaiters()
-        guard !retryScheduled else { return }
+        guard !retryScheduled, !closed else { return }
         retryScheduled = true
         queue.asyncAfter(deadline: .now() + delay) {
             self.retryScheduled = false

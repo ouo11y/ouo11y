@@ -30,6 +30,10 @@ public enum OuoCrash {
     private static var exceptionHandlerInstalled = false
 
     private static var tracker: RunTracker?
+    /// Between `install` and `uninstall`.
+    private static var wanted = false
+    /// The last `setSession`, for a tracker that starts after it.
+    private static var session: (id: String, startedMs: Int64)?
     /// Directories whose previous run was read (once per process, before this run writes its own).
     private static var previousRuns: [URL: RunState?] = [:]
     /// Directories whose pending report was taken (a crash or a termination, at most once).
@@ -42,25 +46,26 @@ public enum OuoCrash {
     static var reportURL: URL { directory.appendingPathComponent("report.json") }
 
     /// Installs the handlers. Safe to call more than once (later calls only change the session or
-    /// directory). Returns false when the directory cannot be created or a handler failed.
+    /// directory). Returns false when the directory cannot be created or a handler failed. With
+    /// `diskQueue` the files are touched there and not by the caller: the handlers are in when this
+    /// returns, and a crash before that queue ran is lost only when the folder never existed.
     @discardableResult
-    public static func install(directory dir: URL? = nil) -> Bool {
+    public static func install(directory dir: URL? = nil, diskQueue: DispatchQueue? = nil) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if let dir { directory = dir }
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
+        let folder = directory
+        wanted = true
+        if let diskQueue {
+            diskQueue.async {
+                lock.withLock { if wanted, makeFolder(folder) { startTracker(folder) } }
+            }
+        } else if !makeFolder(folder) {
             return false
         }
         let ok = reportURL.path.withCString { ouo_crash_install($0) }
         installExceptionHandler()
-        if tracker == nil {
-            _ = previousRun(in: directory)
-            let t = RunTracker(url: directory.appendingPathComponent("run.json"))
-            tracker = t
-            t.start()
-        }
+        if diskQueue == nil { startTracker(folder) }
         // Stack overflows on the main thread need an alternate signal stack there.
         if Thread.isMainThread {
             ouo_crash_install_alt_stack()
@@ -70,13 +75,42 @@ public enum OuoCrash {
         return ok
     }
 
-    /// Restores the previous signal handlers (tests, hosts that turn crash capture off).
-    public static func uninstall() {
+    private static func makeFolder(_ folder: URL) -> Bool {
+        (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+    }
+
+    /// Under `lock`.
+    private static func startTracker(_ folder: URL) {
+        guard tracker == nil else { return }
+        _ = previousRun(in: folder)
+        let t = RunTracker(url: folder.appendingPathComponent("run.json"))
+        tracker = t
+        t.start()
+        if let session { t.update { ($0.sessionId, $0.sessionStartedMs) = (session.id, session.startedMs) } }
+    }
+
+    /// Restores the previous handlers (tests, hosts that turn crash capture off) and stops tracking
+    /// the run. With `diskQueue` its file is deleted there.
+    public static func uninstall(diskQueue: DispatchQueue? = nil) {
         ouo_crash_uninstall()
-        lock.withLock {
-            tracker?.stop()
-            tracker = nil
+        let stop = lock.withLock { () -> (() -> Void) in
+            wanted = false
+            let current = NSGetUncaughtExceptionHandler()
+            if exceptionHandlerInstalled, let current, unsafeBitCast(current, to: UnsafeRawPointer.self) == unsafeBitCast(ouoExceptionHandler, to: UnsafeRawPointer.self) {
+                NSSetUncaughtExceptionHandler(previousExceptionHandler)
+                exceptionHandlerInstalled = false
+                previousExceptionHandler = nil
+            }
+            defer { tracker = nil }
+            return { [tracker] in tracker?.stop() }
         }
+        if let diskQueue { diskQueue.async(execute: stop) } else { stop() }
+    }
+
+    /// Deletes what the previous run left (consent withdrawn).
+    public static func discardReports() {
+        let d = lock.withLock { directory }
+        for name in ["report.json", "report.json.tmp", "run.json"] { try? FileManager.default.removeItem(at: d.appendingPathComponent(name)) }
     }
 
     public static var isInstalled: Bool { ouo_crash_is_installed() }
@@ -84,7 +118,10 @@ public enum OuoCrash {
     /// The session a crash from now on belongs to, and its start (epoch ms, 0 when unknown).
     public static func setSession(_ id: String, startedAtMs: Int64) {
         id.withCString { ouo_crash_set_session($0, startedAtMs) }
-        lock.withLock { tracker }?.update {
+        lock.withLock { () -> RunTracker? in
+            session = (id, startedAtMs)
+            return tracker
+        }?.update {
             $0.sessionId = id
             $0.sessionStartedMs = startedAtMs
         }
@@ -166,6 +203,12 @@ public enum OuoCrash {
         )
     }
 
+    /// Stops the watchdog. `startHangTracking` starts another.
+    public static func stopHangTracking() {
+        lock.withLock { hangHandler = nil }
+        OuoVitals.stopHangTracking()
+    }
+
     static func hangReport(_ hang: Hang, startMs: Double, frames: [UInt]) -> String {
         json([
             "version": 1,
@@ -228,6 +271,8 @@ public enum OuoCrash {
     }
 
     fileprivate static func handle(_ exception: NSException) {
+        // Uninstalled, but a handler set after ours still calls it.
+        guard ouo_crash_is_installed() else { previousExceptionHandler?(exception); return }
         let addresses = exception.callStackReturnAddresses.map { UInt($0.uintValue) }
         let name = exception.name.rawValue
         let reason = exception.reason ?? ""

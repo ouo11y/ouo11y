@@ -23,6 +23,9 @@ enum ViewTreeBuilder {
         "shadowOpacity", "shadowColor", "shadowRadius", "shadowOffset", "shadowPath", "filters",
     ]
 
+    /// `OuoReplay.mask(_:)` (true) and `unmask(_:)`, by view. Main thread.
+    static let overrides = NSMapTable<UIView, NSNumber>.weakToStrongObjects()
+
     private static func names(of cls: AnyClass) -> (name: String, superclasses: [String]) {
         let key = ObjectIdentifier(cls)
         if let cached = classNames[key] { return cached }
@@ -37,19 +40,18 @@ enum ViewTreeBuilder {
         return entry
     }
 
-    /// What the OTLP replay path adds to the walk (the legacy recorder passes none): secure fields
-    /// and the host's overrides from the mask registry.
+    /// The host's overrides from the mask registry.
     struct Detail {
         var masks = ReplayMaskRegistry.Snapshot()
     }
 
-    static func walk(_ window: UIWindow, maxDepth: Int = 64, detail: Detail? = nil) -> Walk {
+    static func walk(_ window: UIWindow, maxDepth: Int = 64, detail: Detail) -> Walk {
         var animations = 0
         let tree = node(for: window, maxDepth: maxDepth, animations: &animations, detail: detail)
         return Walk(tree: tree, animations: animations)
     }
 
-    // MARK: detail (OTLP replay path)
+    // MARK: detail
 
     private static let reactTagSelector = NSSelectorFromString("reactTag")
     /// Content types that hold a secret whether or not the field hides its characters.
@@ -88,16 +90,18 @@ enum ViewTreeBuilder {
         return (view, false)
     }
 
-    private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail?) -> ViewNode {
-        var secure = false
-        var maskOverride: ViewNode.MaskOverride?
-        if let detail {
-            let names = names(of: type(of: view))
-            secure = input(of: view, names: names)?.secure ?? false
-            maskOverride = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
-        }
-        let frame = view.convert(view.bounds, to: nil)
+    private static func hasTextLayer(_ view: UIView) -> Bool {
+        if view.layer is CATextLayer { return true }
+        guard let layers = view.layer.sublayers, layers.count > view.subviews.count else { return false }
+        return layers.contains { $0 is CATextLayer }
+    }
+
+    private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
         let names = names(of: type(of: view))
+        let secure = input(of: view, names: names)?.secure ?? false
+        var maskOverride = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
+        if maskOverride != .mask, overrides.count > 0, let mask = overrides.object(forKey: view)?.boolValue { maskOverride = mask ? .mask : .unmask }
+        let frame = view.convert(view.bounds, to: nil)
         let layer = view.layer
         let keys = view.isHidden ? [] : (layer.animationKeys() ?? [])
         // A hidden or transparent view hides its subtree: the planner skips it, so do not walk it.
@@ -130,7 +134,8 @@ enum ViewTreeBuilder {
         }
         return ViewNode(
             className: className,
-            superclassNames: names.superclasses,
+            // Text a view draws in a layer of its own.
+            superclassNames: hasTextLayer(view) ? names.superclasses + ["CATextLayer"] : names.superclasses,
             frameInWindow: frame,
             hidden: view.isHidden,
             alpha: view.alpha,
