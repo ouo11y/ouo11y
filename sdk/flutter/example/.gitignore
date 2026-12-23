@@ -1,0 +1,11 @@
+ios
+android
+.metadata
+.dart_tool
+build
+pubspec.lock
+*.iml
+.idea
+test
+analysis_options.yaml
+README.md

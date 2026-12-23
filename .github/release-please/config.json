@@ -43,6 +43,11 @@
       "component": "ios",
       "extra-files": [{ "type": "generic", "path": "Sources/OuoSDK/Ouo.swift" }]
     },
+    "sdk/flutter": {
+      "release-type": "dart",
+      "component": "flutter",
+      "extra-files": [{ "type": "generic", "path": "lib/src/version.dart" }]
+    },
     "libs/ouo-kit": {
       "release-type": "node",
       "component": "kit",

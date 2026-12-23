@@ -1,0 +1,111 @@
+# Publishes the Flutter SDK to pub.dev when the founder pushes a flutter-v* tag:
+#   flutter-v0.2.0 -> sdk/flutter -> ouo11y_flutter 0.2.0
+# The tag must equal the version in sdk/flutter/pubspec.yaml (the release PR bumps it).
+#
+# No secret: pub.dev trusts this repository, tag pattern and environment by OIDC
+# (docs/releasing.md, section 8). It can only do so for a package that exists, so the first version
+# is published by hand; for a version that is already on pub.dev the publish step is skipped.
+#
+# Dry run: Actions > release-flutter > Run workflow with the tag to rehearse, or any pull request
+# that changes this file.
+name: release-flutter
+
+on:
+  push:
+    tags:
+      - 'flutter-v*'
+  pull_request:
+    paths:
+      - .github/workflows/release-flutter.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to rehearse, e.g. flutter-v0.1.0 (dry run: publishes nothing)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-flutter-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # pub.dev accepts the token of this environment only.
+    environment: ${{ github.event_name == 'push' && 'pub.dev' || '' }}
+    permissions:
+      contents: write   # gh release create
+      id-token: write   # the pub.dev token
+    env:
+      DRY_RUN: ${{ github.event_name != 'push' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: ver
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          actual=$(sed -n 's/^version: //p' sdk/flutter/pubspec.yaml)
+          case "$GITHUB_EVENT_NAME" in
+            push)              tag="$GITHUB_REF_NAME" ;;
+            workflow_dispatch) tag="$INPUT_TAG" ;;
+            *)                 tag="flutter-v$actual" ;;
+          esac
+          if [ "$tag" != "flutter-v$actual" ]; then
+            echo "::error::tag $tag does not match sdk/flutter/pubspec.yaml, which says $actual"; exit 1
+          fi
+          grep -q "'$actual'" sdk/flutter/lib/src/version.dart || { echo "::error::lib/src/version.dart does not say $actual"; exit 1; }
+          case "$actual" in *-*) pre=true ;; *) pre=false ;; esac
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://pub.dev/api/packages/ouo11y_flutter/versions/$actual")
+          case "$status" in
+            200) published=true ;;
+            404) published=false ;;
+            *) echo "::error::pub.dev answered $status"; exit 1 ;;
+          esac
+          { echo "tag=$tag"; echo "version=$actual"; echo "prerelease=$pre"; echo "published=$published"; } | tee -a "$GITHUB_OUTPUT"
+
+      - run: .github/scripts/install-flutter.sh 3.50.4 fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+
+      - name: Copy the native sources, analyse, test, check the package
+        working-directory: sdk/flutter
+        run: |
+          flutter pub get
+          dart run tool/sync_native.dart
+          flutter analyze
+          flutter test
+          flutter pub publish --dry-run
+
+      - name: Publish
+        if: env.DRY_RUN != 'true' && steps.ver.outputs.published != 'true'
+        working-directory: sdk/flutter
+        run: |
+          PUB_TOKEN=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://pub.dev" | jq -r .value)
+          echo "::add-mask::$PUB_TOKEN"
+          export PUB_TOKEN
+          dart pub token add https://pub.dev --env-var PUB_TOKEN
+          flutter pub publish --force
+
+      - name: Notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          .github/scripts/changelog-section.sh sdk/flutter/CHANGELOG.md "$VERSION" > release-notes.md || echo "ouo11y_flutter $VERSION" > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: GitHub release
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          set -- --verify-tag --latest=false --title "ouo11y_flutter $VERSION" --notes-file release-notes.md
+          [ "$PRERELEASE" = true ] && set -- "$@" --prerelease
+          gh release create "$TAG" "$@"

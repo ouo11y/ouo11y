@@ -88,7 +88,11 @@ String safeString(Object? v) {
 
 bool matchesAny(String url, List<Pattern> patterns) {
   for (final p in patterns) {
-    if (p is String ? url.startsWith(p) : p.allMatches(url).isNotEmpty) return true;
+    try {
+      if (p is String ? url.startsWith(p) : p.allMatches(url).isNotEmpty) return true;
+    } catch (_) {
+      // A pattern of the app that fails matches nothing.
+    }
   }
   return false;
 }

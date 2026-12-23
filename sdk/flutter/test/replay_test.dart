@@ -260,7 +260,10 @@ void main() {
         },
       )..start();
       for (var i = 0; i < 20; i++) {
-        await t.pumpWidget(KeyedSubtree(key: ValueKey(i), child: _screen), duration: const Duration(milliseconds: 30));
+        await t.pumpWidget(
+          KeyedSubtree(key: ValueKey(i), child: _screen),
+          duration: const Duration(milliseconds: 30),
+        );
         await real(t, 30);
       }
       expect(most, 1);

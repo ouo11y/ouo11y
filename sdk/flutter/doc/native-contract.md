@@ -9,7 +9,6 @@ One `MethodChannel`, `dev.ouo/flutter`, standard codec. Dart owns the session, t
 | `attach` | none | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
 | `installCrash` | `{sessionId, startedAtMs}` | bool. Also starts the hang watchdog |
 | `setSession` | `{sessionId, startedAtMs}` | none |
-| `setContext` | `{json}` | none. iOS writes it into a crash report |
 | `errorContext` | none | `{memoryFootprintBytes?, memoryAvailableBytes?, networkType?}` |
 | `replayStart` | `{sessionId, projectId, projectToken, logsUrl, resource, schemaUrl, scopeVersion, previousExit?, bufferSeconds?, debug}` | bool |
 | `replayFrame` | `{pixels: Uint8List, width, height, scale, reason, timestampMs, keyframe}` | bool: false when the stream ended on its own |
@@ -24,7 +23,7 @@ One `MethodChannel`, `dev.ouo/flutter`, standard codec. Dart owns the session, t
 | `replayDiagnostics` | none | cumulative counters by name |
 | `detach` | none | none. Gives ownership back |
 
-`pixels` are RGBA, 8 bits each, premultiplied, `width * height * 4` bytes, and **already masked**: native code never receives an unmasked picture. `scale` is picture pixels per logical pixel. `timestampMs` is epoch milliseconds. `reason` is a `FrameReason` of the replay format.
+`pixels` are RGBA, 8 bits each, premultiplied, `width * height * 4` bytes, and **already masked**: native code never receives an unmasked picture. `scale` is picture pixels per logical pixel. `timestampMs` is epoch milliseconds. `reason` is `timer`, `navigation`, `resume` or `feedback`; anything else is written as `timer`. A `feedback` frame is always a full image and is never dropped because the encoder is behind.
 
 ## Native calls Dart
 

@@ -334,18 +334,21 @@ class ReplayController implements OuoReplayEngine {
   void capture() => trigger('manual');
 }
 
-/// A string matches the path or the screen's name whole, or as a prefix with a final `*`.
+/// A string matches the path or the screen's name whole, or as a prefix with a final `*`. A
+/// pattern that fails hides the screen: it was given to keep something out.
 bool screenExcluded(List<Pattern> patterns, String path) {
   if (path.isEmpty) return false;
-  final values = [path, path.substring(path.lastIndexOf('/') + 1)];
-  return patterns.any(
-    (p) => values.any(
-      (v) => switch (p) {
-        String() => p.endsWith('*') ? v.startsWith(p.substring(0, p.length - 1)) : v == p,
-        _ => p.allMatches(v).isNotEmpty,
-      },
-    ),
-  );
+  bool matches(Pattern p, String v) {
+    if (p is String) return p.endsWith('*') ? v.startsWith(p.substring(0, p.length - 1)) : v == p;
+    try {
+      return p.allMatches(v).isNotEmpty;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  final name = path.substring(path.lastIndexOf('/') + 1);
+  return patterns.any((p) => matches(p, path) || matches(p, name));
 }
 
 /// Replay is off.

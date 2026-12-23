@@ -34,6 +34,7 @@ last released) with the settings in
 | `react-native` | `sdk/react-native` | `package.json` (+ root lockfile) | `react-native-v<semver>` | npm `@ouo11y/react-native` (public) | `release-npm.yml` |
 | `kit` | `libs/ouo-kit` | `package.json` (+ root lockfile) | `kit-v<semver>` | npm `@ouo11y/kit` (public) | `release-npm.yml` |
 | `ios` | `sdk/ios` | `version.txt` | `ios-v<semver>` | mirror `ouo11y/ouo11y-ios`, tag `<semver>` (SwiftPM `ouo11y-ios`) | `release-ios.yml` |
+| `flutter` | `sdk/flutter` | `pubspec.yaml`, `lib/src/version.dart` | `flutter-v<semver>` | pub.dev `ouo11y_flutter` (public) | `release-flutter.yml` |
 | `collector` | `collector` | `builder.yaml` `dist.version` | `collector-v<semver>` | `ghcr.io/ouo11y/collector` | `release-images.yml` |
 | `muninn` | `services/muninn` | none: the tag is the version | `muninn-v<semver>` | `ghcr.io/ouo11y/muninn` | `release-images.yml` |
 | `chart` | `deploy/helm/ouo11y` | `Chart.yaml` `version` | `chart-v<semver>` | `oci://ghcr.io/ouo11y/charts/ouo11y` | `release-chart.yml` |
@@ -185,7 +186,7 @@ then make the new `muninn` package public (section 7). `@ouo11y/kit`'s first rel
 same: tag `kit-v0.1.0` (manifest, `package.json` and `libs/ouo-kit/CHANGELOG.md` are at 0.1.0),
 published by hand once so its trusted publisher can be set (section 8). Push `kit-v0.1.0` on
 the merge commit that added the kit before release-please runs again, or close the
-"release kit 0.2.0" PR it opens in the meantime (no `kit-v0.1.0` tag yet means it counts every commit since bootstrap). Each needs
+"release kit 0.2.0" PR it opens in the meantime (no `kit-v0.1.0` tag yet means it counts every commit since bootstrap). The Flutter SDK's first version is published by hand from `sdk/flutter` (section 8), then `flutter-v0.1.0` is pushed on the same commit: the workflow sees that 0.1.0 is on pub.dev and only makes the GitHub release. Each needs
 its accounts from section 8 first, and its changelog section dated in a small PR.
 
 ## 6. Dry runs
@@ -198,6 +199,7 @@ release; artefacts are kept on the run for 7 days.
 |---|---|---|
 | `release-npm` | build, test, `npm pack`, CycloneDX SBOM, SHA256SUMS, registry check (`npm view`: answers, version not taken), `npm publish --dry-run` | `npm publish` of that tarball to npmjs.org by trusted publishing (OIDC), GitHub release with tarball + SBOM + sums |
 | `release-ios` | `version.txt` check, macOS tests (skippable), `git subtree split`, `git push --dry-run` to the mirror when the key exists | push `main` and tag `<semver>` to `ouo11y/ouo11y-ios` |
+| `release-flutter` | version check, analyse, test, `flutter pub publish --dry-run` | `flutter pub publish` to pub.dev by trusted publishing (OIDC), GitHub release |
 | `release-chart` | compat check, `helm lint`, `helm template`, `helm package`, sums | `helm push` to `oci://ghcr.io/ouo11y/charts`, GitHub release |
 | `release-images` | resolve, version checks, amd64 + arm64 build with SBOM and provenance, notes | push to `ghcr.io/ouo11y/<image>`, GitHub release |
 
@@ -241,6 +243,7 @@ and variables.
 | `RELEASE_PLEASE_TOKEN` secret (recommended) | release PRs that trigger `ci` and `release-check` | Fine-grained PAT, resource owner `ouo11y`, repository `ouo11y/ouo11y` only, permissions Contents, Pull requests, Issues: read and write; expiry at most 1 year. The org must allow fine-grained PATs (Organization settings > Personal access tokens). |
 | npm org `ouo11y` + trusted publisher | `release-npm.yml` | Org claimed 2026-10-23; keep 2FA on for every member. No token: (1) the founder publishes each package's first version by hand once (npm only lets you set a trusted publisher on a package that exists); (2) on each package, npmjs.com > Settings > Trusted publisher > GitHub Actions: organization `ouo11y`, repository `ouo11y`, workflow `release-npm.yml`; (3) then every tag publishes from a GitHub-hosted runner (npm refuses self-hosted ones). Still to claim: the lookalike `ouolly` (ADR-0009). |
 | `OUO_IOS_DEPLOY_KEY` secret | `release-ios.yml` | `ssh-keygen -t ed25519 -C ouo11y-ios-deploy -f ouo_ios_deploy -N ""`; add `ouo_ios_deploy.pub` as a deploy key **with write access** on `github.com/ouo11y/ouo11y-ios` (Settings > Deploy keys); paste the private file as the secret; delete both local files. The mirror exists (private) with a README on branch `about`; the first push creates `main`; then make `main` the default branch and delete `about`. |
+| pub.dev package `ouo11y_flutter` | `release-flutter.yml` | No secret. (1) Publish the first version by hand, signed in with a Google account: `cd sdk/flutter && flutter pub get && dart run tool/sync_native.dart && flutter pub publish`. A version on pub.dev is permanent. (2) Advised: create a verified publisher for the company's domain and transfer the package to it. (3) pub.dev > package > Admin > Automated publishing: enable GitHub Actions, repository `ouo11y/ouo11y`, tag pattern `flutter-v{{version}}`, and require the GitHub environment `pub.dev`. (4) Create that environment in the repository settings, with yourself as reviewer. |
 | Organization settings > Packages: allow members / Actions to create packages | first image or chart push | Already done for the 0.3.0 images; the next `chart-v*` push creates `charts/ouo11y` the same way. |
 | Renovate GitHub App | `.github/renovate.json5` | Install "Renovate" (Mend) from the GitHub Marketplace on the `ouo11y` org, repository `ouo11y/ouo11y` only. The config already exists, so there is no onboarding PR; expect the "Dependency Dashboard" issue and, on the first Monday, the digest-pinning PRs. |
 | Security contact | `.github/SECURITY.md` | security@ouo11y.com (founder, 2026-11-15). |
@@ -276,6 +279,7 @@ times: [github-hosted.md](../project/kb/ci/runners/github-hosted.md).
 |---|---|
 | browser / react-native / kit | `npm run build -w <dir> && npm run test -w <dir> && npm pack --dry-run -w <dir>` (`sdk/browser`, `sdk/react-native`, `libs/ouo-kit`) |
 | ios | `sh sdk/ios/test.sh` and, on a Mac with Xcode, `(cd sdk/ios && swift build)` |
+| flutter | `(cd sdk/flutter && flutter pub get && dart run tool/sync_native.dart && flutter analyze && flutter test && flutter pub publish --dry-run)` |
 | muninn | `(cd services/muninn && go vet ./... && go test ./...)` |
 | collector | `(cd collector && builder --config builder.yaml && ./dist/ouo-collector --version)` |
 | chart | `helm lint deploy/helm/ouo11y` |

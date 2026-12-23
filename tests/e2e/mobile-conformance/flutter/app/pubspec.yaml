@@ -1,0 +1,15 @@
+name: golden
+description: The golden app of the mobile conformance suite, on Flutter.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.9.0
+dependencies:
+  flutter:
+    sdk: flutter
+  ouo11y_flutter:
+    path: ../../../../../sdk/flutter
+  # The web view of check C8.2.
+  webview_flutter: ^4.13.0
+flutter:
+  uses-material-design: true

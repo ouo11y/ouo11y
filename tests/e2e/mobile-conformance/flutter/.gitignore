@@ -1,0 +1,13 @@
+# Made by run.mjs --build
+app/ios
+app/android
+app/build
+app/.dart_tool
+app/pubspec.lock
+app/.*
+app/*.iml
+app/test
+app/analysis_options.yaml
+app/README.md
+ui-tests/Journey.xcodeproj
+ui-tests/build

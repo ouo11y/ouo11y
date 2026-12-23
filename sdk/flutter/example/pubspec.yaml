@@ -1,0 +1,12 @@
+name: ouo11y_flutter_example
+description: The smallest app with ouo11y_flutter.
+publish_to: none
+environment:
+  sdk: ^3.9.0
+dependencies:
+  flutter:
+    sdk: flutter
+  ouo11y_flutter:
+    path: ..
+flutter:
+  uses-material-design: true

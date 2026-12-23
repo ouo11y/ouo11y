@@ -36,6 +36,7 @@ jobs:
       node: ${{ steps.paths.outputs.node }}
       swift: ${{ steps.paths.outputs.swift }}
       android: ${{ steps.paths.outputs.android }}
+      flutter: ${{ steps.paths.outputs.flutter }}
       helm: ${{ steps.paths.outputs.helm }}
       quickstart: ${{ steps.paths.outputs.quickstart }}
       images: ${{ steps.paths.outputs.images }}
@@ -62,6 +63,8 @@ jobs:
           flag node      '^(sdk|libs/ouo-kit|deploy/envs)/|^package(-lock)?\.json$'
           flag swift     '^sdk/ios/'
           flag android   '^sdk/android/'
+          # It compiles copies of the native SDKs' sources.
+          flag flutter   '^(sdk/(flutter|ios|android)|tests/e2e/mobile-conformance/flutter)/|^\.github/scripts/install-flutter\.sh$'
           flag helm      '^deploy/helm/'
           flag quickstart '^deploy/(compose/|scripts/gen-quickstart\.sh$)'
           flag browser-e2e '^sdk/browser/|^package-lock\.json$'
@@ -86,7 +89,7 @@ jobs:
           if printf '%s' "$TITLE" | grep -Eq "$re"; then
             echo "ok: $TITLE"
           else
-            echo "::error::PR title '$TITLE' is not a conventional commit: <type>(<scope>)!: <summary>, type one of feat fix perf revert deps docs chore refactor test build ci; scope = component (browser, react-native, ios, kit, collector, muninn, chart) when it should land in that changelog. See docs/releasing.md."
+            echo "::error::PR title '$TITLE' is not a conventional commit: <type>(<scope>)!: <summary>, type one of feat fix perf revert deps docs chore refactor test build ci; scope = component (browser, react-native, ios, flutter, kit, collector, muninn, chart) when it should land in that changelog. See docs/releasing.md."
             exit 1
           fi
 
@@ -353,6 +356,72 @@ jobs:
       - name: replay-core and signals-core unit tests, the replay and signals libraries, the instrumented tests compiled
         working-directory: sdk/android
         run: ./gradlew --console=plain :replay-core:test :signals-core:test :replay:assembleRelease :signals:assembleRelease :replay:compileDebugAndroidTestKotlin
+
+  # The Flutter SDK (ADR-0032) on the oldest Flutter it supports and on the current stable: analysis,
+  # tests (the replay mask pixels among them), and the golden app as a release build, obfuscated and
+  # shrunk by R8. Runs on a simulator and an emulator stay local.
+  flutter:
+    name: flutter ${{ matrix.version }} (sdk/flutter, Android)
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 3.35.7, commit: adc901062556672b4138e18a4dc62a4be8f4b3c2 }
+          - { version: 3.50.4, commit: fd84ba6db81a704a5cc59ea539c3ecc244c930b3 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-flutter.sh ${{ matrix.version }} ${{ matrix.commit }}
+      - name: copy the native sources, analyse, test
+        working-directory: sdk/flutter
+        run: |
+          flutter pub get
+          dart run tool/sync_native.dart
+          flutter analyze
+          flutter test
+      - name: the example compiles for the web, where the SDK does nothing
+        working-directory: sdk/flutter/example
+        run: flutter create --platforms web . && flutter build web
+      - name: golden app, Android release build
+        run: node tests/e2e/mobile-conformance/flutter/run.mjs --platform android --build-only
+
+  flutter-ios:
+    name: flutter ${{ matrix.version }} (sdk/flutter, iOS)
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 3.35.7, commit: adc901062556672b4138e18a4dc62a4be8f4b3c2 }
+          - { version: 3.50.4, commit: fd84ba6db81a704a5cc59ea539c3ecc244c930b3 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-flutter.sh ${{ matrix.version }} ${{ matrix.commit }}
+      - name: copy the native sources, unit tests of the plugin
+        working-directory: sdk/flutter
+        run: |
+          flutter pub get
+          dart run tool/sync_native.dart
+          swift test --package-path ios/unit_tests
+      - name: golden app, iOS release build with CocoaPods, then with Swift Package Manager
+        working-directory: tests/e2e/mobile-conformance/flutter/app
+        run: |
+          for spm in --no-enable-swift-package-manager --enable-swift-package-manager; do
+            rm -rf ios build
+            flutter config $spm
+            flutter create --no-pub --platforms ios --org dev.ouo --project-name golden .
+            flutter build ios --release --no-codesign
+          done
 
   # Every relative link in tracked Markdown and HTML must resolve (ADR-0010). Offline:
   # external URLs are not fetched, so the job is fast and never flaky. Always runs.

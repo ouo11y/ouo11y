@@ -56,7 +56,7 @@ class Guard {
     try {
       return fn();
     } catch (e) {
-      log('app callback $seam threw', e.runtimeType);
+      log('app callback $seam threw', e);
       return fallback;
     }
   }
