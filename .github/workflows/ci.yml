@@ -389,6 +389,9 @@ jobs:
         run: flutter create --platforms web . && flutter build web
       - name: golden app, Android release build
         run: node tests/e2e/mobile-conformance/flutter/run.mjs --platform android --build-only
+      - name: unit tests of the Android plugin, inside that app
+        working-directory: tests/e2e/mobile-conformance/flutter/app/android
+        run: ./gradlew --console=plain :ouo11y_flutter:testDebugUnitTest
 
   flutter-ios:
     name: flutter ${{ matrix.version }} (sdk/flutter, iOS)
