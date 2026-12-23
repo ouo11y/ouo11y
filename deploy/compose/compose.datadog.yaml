@@ -1,0 +1,27 @@
+# The Datadog SDK bridge (ADR-0031, docs/specs/datadog-bridge.md) on the collector, port 4322:
+#
+#   docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.datadog.yaml up -d
+#
+# `deploy/envs/ouo-env up` adds this file when it builds from source. It is not for the released
+# images yet (compose.images.yaml, the quickstart, a server install): collector 0.7 does not have
+# the receiver. Once a release has it, fold this file into compose.yaml and collector/datadog.yaml
+# into collector/config.yaml, and regenerate the quickstart.
+#
+# Other overrides (compose.external.yaml) also replace `command`: to use both, set it to every
+# `--config` file.
+
+services:
+  otel-collector:
+    command: ["--config=/etc/otelcol/config.yaml", "--config=/etc/otelcol/datadog.yaml"]
+    ports:
+      - "${OUO_DATADOG_PORT:-4322}:4322"  # public, the client token is the credential
+    environment:
+      # Passed on when set in .env; their meaning and defaults are in collector/datadog.yaml.
+      OUO_DATADOG_CLIENT_TOKEN:
+      OUO_DATADOG_UPSTREAM:
+      OUO_DATADOG_PASSTHROUGH_UPSTREAM:
+      OUO_DATADOG_SERVICE_NAME:
+      OUO_DATADOG_COPY_CONTEXT:
+      OUO_DATADOG_RESOURCE_TIMING:
+    volumes:
+      - ./collector/datadog.yaml:/etc/otelcol/datadog.yaml:ro

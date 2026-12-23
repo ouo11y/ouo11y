@@ -1,7 +1,9 @@
 {{- if and .Values.collector.enabled .Values.collector.ingress.enabled }}
+{{- $datadogHost := and .Values.collector.datadog.enabled .Values.collector.ingress.datadogHost }}
 # One host for both public receivers: /api/* (Sentry envelopes and store) goes to the
 # Sentry bridge 4320, everything else (/v1/traces, /v1/logs, /v1/metrics) to OTLP/HTTP 4318. Ingress
-# controllers match the longest path first (networking.k8s.io/v1 semantics).
+# controllers match the longest path first (networking.k8s.io/v1 semantics). The Datadog
+# bridge 4322 gets a host of its own (datadogHost): its paths are below /api too.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -20,6 +22,9 @@ spec:
   tls:
     - hosts:
         - {{ .Values.collector.ingress.host | quote }}
+        {{- with $datadogHost }}
+        - {{ . | quote }}
+        {{- end }}
       secretName: {{ .Values.collector.ingress.tls.secretName }}
   {{- end }}
   rules:
@@ -40,4 +45,16 @@ spec:
                 name: {{ include "ouo.collector.fullname" . }}
                 port:
                   name: otlp-http
+    {{- with $datadogHost }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: {{ $.Values.collector.ingress.pathType }}
+            backend:
+              service:
+                name: {{ include "ouo.collector.fullname" $ }}
+                port:
+                  name: datadog
+    {{- end }}
 {{- end }}

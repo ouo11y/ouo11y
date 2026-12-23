@@ -11,6 +11,7 @@ export const ROUTES = [
   { name: "grafana", service: "grafana", port: 3000 },
   { name: "otlp", service: "otel-collector", port: 4318 },
   { name: "sentry-bridge", service: "otel-collector", port: 4320 }, // the ouosentry receiver
+  { name: "datadog-bridge", service: "otel-collector", port: 4322 }, // the ouodatadog receiver
   { name: "collector", service: "otel-collector", port: 13133 },
   { name: "loki", service: "loki", port: 3100 },
   { name: "tempo", service: "tempo", port: 3200 },
@@ -26,6 +27,7 @@ export const ROUTES = [
 export const INGEST = [
   { name: "otlp", service: "otel-collector", port: 4318, offset: 0 },
   { name: "sentry", service: "otel-collector", port: 4320, offset: 2 },
+  { name: "datadog", service: "otel-collector", port: 4322, offset: 4 },
 ];
 
 // Hosts outside any env, served by the proxy's file provider (deploy/envs/proxy/dynamic.yaml):
@@ -130,10 +132,10 @@ export function urlOf(env, name) {
   return `http://${name}.${hostOf(env)}`;
 }
 
-// Port block per env. main keeps the well-known ingest ports (4318-4320) so SDK defaults
+// Port block per env. main keeps the well-known ingest ports (4318-4322) so SDK defaults
 // Every other env gets block n >= 1: 20000 + 10n + offset (sbx is always block 1).
 export function portsOf(block) {
-  if (block === 0) return { otlp: 4318, sentry: 4320 };
+  if (block === 0) return { otlp: 4318, sentry: 4320, datadog: 4322 };
   const base = 20000 + 10 * block;
   return Object.fromEntries(INGEST.map((p) => [p.name, base + p.offset]));
 }
@@ -282,6 +284,7 @@ export function exportsOf(env, block) {
     ["OUO_COMPOSE_PROJECT", project(env)],
     ["OUO_GRAFANA_URL", u("grafana")],
     ["OUO_OTLP_URL", `http://localhost:${p.otlp}`],
+    ["OUO_DATADOG_URL", `http://localhost:${p.datadog}`],
     ["OUO_LOKI_URL", u("loki")],
     ["OUO_TEMPO_URL", u("tempo")],
     ["OUO_MIMIR_URL", u("mimir")],

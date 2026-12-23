@@ -1,0 +1,42 @@
+# Component metadata in the mdatagen shape (documentation only; internal/metadata is hand-written).
+type: ouodatadog
+
+status:
+  class: receiver
+  stability:
+    alpha: [logs, traces]
+  distributions: [ouo-collector]
+  codeowners:
+    active: [ZiadMansourM]
+
+telemetry:
+  metrics:
+    ouo_datadog_requests_total:
+      enabled: true
+      description: Requests by ouo project, intake track and outcome (forwarded, passthrough, accepted_local, rejected, upstream_error).
+      unit: "{request}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, track, outcome, status_code]
+    ouo_datadog_upstream_duration_seconds:
+      enabled: true
+      description: Time from receiving the request to the upstream Datadog response headers.
+      unit: s
+      histogram: { value_type: double }
+      attributes: [track]
+    ouo_datadog_events_total:
+      enabled: true
+      description: Datadog events seen by the translator, by type and whether they were translated.
+      unit: "{event}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, event, translated]
+    ouo_datadog_translate_dropped_total:
+      enabled: true
+      description: Requests, events or chunks the translator dropped, by reason.
+      unit: "{drop}"
+      sum: { value_type: int, monotonic: true }
+      attributes: [ouo.project.id, reason]
+    ouo_datadog_queue_bytes:
+      enabled: true
+      description: Request bytes waiting for translation.
+      unit: By
+      gauge: { value_type: int }

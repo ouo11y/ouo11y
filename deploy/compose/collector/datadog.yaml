@@ -1,0 +1,39 @@
+# Datadog SDK bridge (ADR-0031, docs/specs/datadog-bridge.md), merged over config.yaml with a second
+# `--config`. Apps change only where their Datadog SDK sends, to port 4322. Its logs take the same
+# routing/replay as the Sentry bridge's: replay chunks to Muninn, everything else to Loki. Its spans
+# go to Tempo in a pipeline of their own, because a merged list would replace the one in config.yaml.
+#
+# Mounted by ../compose.datadog.yaml, which says why it is a file of its own.
+#
+# Environment (set them in .env):
+#   OUO_DATADOG_CLIENT_TOKEN          the app's Datadog client token (pub...)
+#   OUO_DATADOG_UPSTREAM              the intake of your Datadog site (https://browser-intake-datadoghq.com,
+#                                     https://browser-intake-datadoghq.eu, ...), or "none": answer locally
+#   OUO_DATADOG_PASSTHROUGH_UPSTREAM  where requests with another token go, untranslated; empty
+#                                     answers them 403. Set it in front of a production Datadog
+#   OUO_DATADOG_SERVICE_NAME          service.name of the bridged records; empty keeps the service
+#                                     each event names
+#   OUO_DATADOG_COPY_CONTEXT          false keeps the app's own attributes out of ouo
+#   OUO_DATADOG_RESOURCE_TIMING       true keeps the browser's scripts, images, ... (many records)
+receivers:
+  ouodatadog:
+    endpoint: 0.0.0.0:4322
+    passthrough_upstream: ${env:OUO_DATADOG_PASSTHROUGH_UPSTREAM:-}
+    projects:
+      - client_tokens: ["${env:OUO_DATADOG_CLIENT_TOKEN:-pub00000000000000000000000000000000}"]
+        upstream: ${env:OUO_DATADOG_UPSTREAM:-none}
+        ouo_project_id: demo
+        service_name: ${env:OUO_DATADOG_SERVICE_NAME:-}
+        copy_context: ${env:OUO_DATADOG_COPY_CONTEXT:-true}
+        resource_timing: ${env:OUO_DATADOG_RESOURCE_TIMING:-false}
+
+service:
+  pipelines:
+    logs/datadog:
+      receivers: [ouodatadog]
+      processors: [memory_limiter, ouoratelimit, resource/project]
+      exporters: [routing/replay]
+    traces/datadog:
+      receivers: [ouodatadog]
+      processors: [memory_limiter, ouoratelimit, resource/project, batch]
+      exporters: [otlp_grpc/tempo]

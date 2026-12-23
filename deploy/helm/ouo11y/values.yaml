@@ -151,10 +151,11 @@ retention:
 # image ouo/collector) and the only public ingest (ADR-0007 sections 1, 4, 7).
 #   4318  OTLP/HTTP   public, Basic auth (project id : project token), CORS
 #   4320  Sentry      public, Sentry DSN key auth (ouosentry receiver, ADR-0008)
+#   4322  Datadog     public, Datadog client token (ouodatadog receiver, ADR-0031); off by default
 #   4317  OTLP gRPC   cluster-internal only, same Basic auth (backend services)
 #   13133 health, 8888 self-metrics: cluster-internal only
 # Replay chunks arrive on 4318 as OTLP logs (scope ouo.replay) and go to Muninn.
-# Service <release>-collector carries 4318 and 4320 (type below, Ingress optional);
+# Service <release>-collector carries 4318, 4320 and, when on, 4322 (type below, Ingress optional);
 # Service <release>-collector-internal (always ClusterIP) carries 4317, 13133 and 8888.
 # -----------------------------------------------------------------------------
 collector:
@@ -198,6 +199,25 @@ collector:
     # ouo project the bridged events are written to.
     ouoProjectId: demo
     serviceName: sentry-demo
+  # Datadog SDK bridge (ADR-0031, docs/specs/datadog-bridge.md) on 4322: apps change only where
+  # their Datadog SDK sends. Off by default: it needs an ouo-collector newer than 0.7, and an
+  # older one does not start with it. It needs collector.replicas 1.
+  datadog:
+    enabled: false
+    # Datadog client token (pub...) of the bridged application.
+    clientToken: pub00000000000000000000000000000000
+    # The intake of your Datadog site (https://browser-intake-datadoghq.com), or "none".
+    upstream: none
+    # Where requests with any other token go, untranslated. Empty: they are answered 403. Set it
+    # in front of a production Datadog, usually to the same URL as upstream.
+    passthroughUpstream: ""
+    # Copy the app's own attributes (ouo.datadog.context.*).
+    copyContext: true
+    # Keep the browser's scripts, images, ... as browser.resource_timing records (many).
+    resourceTiming: false
+    ouoProjectId: demo
+    # Empty: the service each event names.
+    serviceName: ""
   rateLimit:
     # ouoratelimit processor: token buckets per authenticated project and per client address.
     project:
@@ -220,7 +240,8 @@ collector:
   # Full collector config as a string; replaces the generated one when set.
   configOverride: ""
   service:
-    # Public Service with ports 4318 (otlp-http) and 4320 (sentry). ClusterIP with an
+    # Public Service with ports 4318 (otlp-http), 4320 (sentry) and, when the bridge is on,
+    # 4322 (datadog). ClusterIP with an
     # Ingress, or LoadBalancer when the cluster hands out addresses.
     type: ClusterIP
     annotations: {}
@@ -233,6 +254,9 @@ collector:
     #   cert-manager.io/cluster-issuer: letsencrypt
     #   nginx.ingress.kubernetes.io/proxy-body-size: 16m
     host: otel.example.com
+    # Second host for the Datadog bridge, whose paths (/api/v2/*) overlap the Sentry bridge's
+    # above. Needs collector.datadog.enabled; empty: not routed.
+    datadogHost: ""
     pathType: Prefix
     tls:
       enabled: false

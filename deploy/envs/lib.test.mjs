@@ -25,8 +25,8 @@ test("hosts: main has no env label, the others do", () => {
 });
 
 test("port blocks: main keeps the SDK defaults, others never collide", () => {
-  assert.deepEqual(lib.portsOf(0), { otlp: 4318, sentry: 4320 });
-  assert.deepEqual(lib.portsOf(1), { otlp: 20010, sentry: 20012 });
+  assert.deepEqual(lib.portsOf(0), { otlp: 4318, sentry: 4320, datadog: 4322 });
+  assert.deepEqual(lib.portsOf(1), { otlp: 20010, sentry: 20012, datadog: 20014 });
   const seen = new Set();
   for (let b = 0; b < 100; b++) for (const p of Object.values(lib.portsOf(b))) { assert.ok(!seen.has(p)); seen.add(p); }
   assert.equal(lib.allocateBlock("main", [5]), 0);
@@ -91,6 +91,7 @@ test("overlay: labels, routes, published ingest ports, no other host ports", () 
   assert.doesNotMatch(y, /4319|rum-api|backend|8081/);
   assert.match(y, /"20010:4318"/);
   assert.match(y, /"20012:4320"/);
+  assert.match(y, /"20014:4322"/);
   for (const svc of lib.UNPUBLISHED) assert.match(y, new RegExp(`  ${svc}:[\\s\\S]*?ports: !reset \\[\\]`));
   assert.match(y, /GF_SECURITY_ADMIN_PASSWORD: "testing567"/);
   assert.match(y, /GF_SERVER_ROOT_URL: "http:\/\/grafana\.sbx\.ouo\.localhost\/"/);
@@ -123,6 +124,7 @@ test("parseArgs", () => {
 test("the collector's Sentry bridge is sentry-bridge; sentry is the external self-hosted Sentry", () => {
   const y = lib.renderOverlay({ env: "main", kind: "main", branch: "main", pr: "", session: "", created: "2026-10-18T00:00:00Z", block: 0, src: "/src" });
   assert.match(y, /Host\(`sentry-bridge\.ouo\.localhost`\)/);
+  assert.match(y, /Host\(`datadog-bridge\.ouo\.localhost`\)/);
   assert.doesNotMatch(y, /Host\(`sentry\.ouo\.localhost`\)/);
   const d = lib.renderProxyDynamic();
   assert.match(d, /rule: Host\(`sentry\.ouo\.localhost`\)/);

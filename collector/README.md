@@ -4,7 +4,8 @@
 [OpenTelemetry Collector Builder (ocb)](https://github.com/open-telemetry/opentelemetry-collector/tree/main/cmd/builder).
 It is the only internet-facing ingest of ouo (ADR-0007): browsers, phones and backends send
 OTLP (replay chunks included, ADR-0019) to it with a project credential, and apps that use the Sentry SDKs send
-their envelopes to it unchanged (ADR-0008). Muninn, Loki, Tempo and Mimir stay
+their envelopes to it unchanged (ADR-0008); apps that use the Datadog SDKs do the same with
+their requests (ADR-0031). Muninn, Loki, Tempo and Mimir stay
 internal.
 
 ## What is in the distribution
@@ -15,7 +16,7 @@ versions as `otel/opentelemetry-collector-contrib:0.160.0`.
 | Kind | Components |
 |---|---|
 | Extensions | `basicauth`, `health_check`, **`ouoauth`**, **`ouoratelimit`** |
-| Receivers | `otlp`, **`ouosentry`** |
+| Receivers | `otlp`, **`ouosentry`**, **`ouodatadog`** |
 | Processors | `memory_limiter`, `batch`, `attributes`, `resource`, `transform`, **`ouoratelimit`** |
 | Exporters | `otlp_grpc`, `otlp_http`, `debug` |
 | Connectors | `routing` (sends replay chunks to Muninn and drops the Sentry bridge's video chunks) |
@@ -30,7 +31,11 @@ collector/
   receiver/ouosentryreceiver/           POST /api/{id}/envelope/ -> forward to Sentry unchanged, then
                                         sessions, errors, spans, logs, replay breadcrumbs and video
                                         replay chunks (ADR-0008)
+  receiver/ouodatadogreceiver/          any Datadog SDK request -> forward to Datadog unchanged, then
+                                        sessions, navigation, actions, errors, crashes, vitals, spans,
+                                        logs and replay chunks (ADR-0031)
   tools/sentrytap/                      records Sentry SDK traffic, fakes Sentry, proves byte-identical forwarding
+  tools/datadogtap/                     the same for Datadog SDK traffic
   processor/ouoratelimitprocessor/      token buckets per project and per client; its
     ouoratelimitextension/              sub-package is the receiver middleware sharing them
   extension/ouoauthextension/           wraps basicauth, counts rejected requests
@@ -54,14 +59,14 @@ cd collector && builder --config builder.yaml          # -> collector/dist/ouo-c
 docker build -t ouo/collector:dev collector
 
 # Component tests
-for m in receiver/ouosentryreceiver processor/ouoratelimitprocessor extension/ouoauthextension tools/sentrytap; do
+for m in receiver/ouosentryreceiver receiver/ouodatadogreceiver processor/ouoratelimitprocessor extension/ouoauthextension tools/sentrytap tools/datadogtap; do
   (cd collector/$m && go vet ./... && go test -race ./...)
 done
 ```
 
 The image is distroless (`gcr.io/distroless/static-debian12:nonroot`), entrypoint
 `/ouo-collector`, default command `--config=/etc/otelcol/config.yaml`, ports 4317 4318
-4320 13133. Mount the config and the htpasswd file into `/etc/otelcol/`.
+4320 4322 13133. Mount the config and the htpasswd file into `/etc/otelcol/`.
 
 ## Adding the components to another distribution
 
@@ -131,7 +136,7 @@ calling the pipeline, so the processor never sees empty requests. The `ouorateli
 processor's buckets before the receiver decodes it, answers 429 + `Retry-After` (OTLP
 `Status` body in the request's encoding; gRPC `RESOURCE_EXHAUSTED` + `RetryInfo`), and marks
 the request so the processor does not charge it again. Receivers without the middleware
-(`ouosentry`) are still charged by the processor.
+(`ouosentry`, `ouodatadog`) are still charged by the processor.
 
 ```yaml
 extensions:
@@ -228,3 +233,35 @@ go run ./tools/sentrytap -listen 127.0.0.1:4410 -dir caps/A -forward http://loca
 # point the app DSN at 127.0.0.1:4410, use the app, then:
 go run ./tools/sentrytap compare caps/A caps/B    # exit 0: every request arrived byte-identical
 ```
+
+## Datadog SDK bridge (`ouodatadog`)
+
+Apps instrumented with a Datadog SDK change only where it sends: `proxy` in the browser SDK, the
+custom endpoint of each feature in the mobile SDKs ([what to change per SDK](../docs/specs/datadog-bridge.md#2-what-the-app-changes)).
+The client token stays.
+
+The receiver finds the client token in the query or in the `DD-API-KEY` header, forwards the raw
+request to the project's Datadog intake and streams the answer back unchanged. The target path
+comes from the request (or from the browser SDK's `ddforward`), the host only ever from this
+configuration. When Datadog cannot be reached it answers `503`, which makes every SDK keep the
+batch and retry. Requests Datadog accepted are translated off the request path into log records,
+spans and Muninn replay chunks. The mapping, and what it was verified with (a real Datadog was
+not): `docs/specs/datadog-bridge.md`.
+
+```yaml
+receivers:
+  ouodatadog:
+    endpoint: 0.0.0.0:4322
+    passthrough_upstream: https://browser-intake-datadoghq.com   # requests with another token
+    projects:
+      - client_tokens: ["pub..."]
+        upstream: https://browser-intake-datadoghq.com           # the intake of your Datadog site, or none: answer locally
+        ouo_project_id: web-store
+        service_name: web-store                                  # optional; default: what the events say
+```
+
+Set `passthrough_upstream` in front of a production project: without it an unknown token gets
+`403`. The app's cookies are never forwarded. Metrics: `ouo_datadog_requests_total`,
+`ouo_datadog_upstream_duration_seconds`, `ouo_datadog_events_total`,
+`ouo_datadog_translate_dropped_total`, `ouo_datadog_queue_bytes`. **Run it as exactly one
+replica**, like `ouosentry`: sessions, views and replay sequence numbers are in memory.
