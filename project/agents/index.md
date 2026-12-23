@@ -37,5 +37,6 @@ One folder per agent or team. Each folder has `index.md`, `tracker.md` and `summ
 | [plugin-bff](plugin-bff/) | Generic libraries for clients' own plugins (ADR-0025): `libs/ouo-go` (Loki and Muninn readers, optional `redact` and `oidc`), `libs/ouo-kit` (`@ouo11y/kit` replay player), `project/kb/plugin/` | post-MVP step 9 |
 | [beta-cleanup](beta-cleanup/) | Paid-beta clean-up (GC) and the paid-beta checklist: removes what Muninn, `libs/` and the spec-built SDKs superseded (checklist section 1) | paid beta |
 | [beta-demo](beta-demo/) | The beta demo: OpenTelemetry Demo on ouo, every feature end to end (`examples/otel-demo/`, `project/kb/demo/`) | beta |
+| [datadog-bridge](datadog-bridge/) | The Datadog SDK bridge (ADR-0031): `collector/receiver/ouodatadogreceiver`, `collector/tools/datadogtap`, `tests/datadog-bridge/`, `docs/specs/datadog-bridge.md` | beta |
 
 Folders for agents that have not run yet are created by the orchestrator when the phase starts.

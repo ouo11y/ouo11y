@@ -119,6 +119,10 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 - [ ] N117 Unproven mobile replays keyed by replay id, every replay outcome counted: PR [#226](https://github.com/ouo11y/ouo11y/pull/226), review and merge.
 - [ ] N23 The bridge stamps `ouo.project.id=demo` whatever the install's project; the Helm chart has no Sentry bridge port or route.
 
+## 6a. Datadog bridge
+
+- [ ] Datadog bridge ([ADR-0031](../../docs/adr/0031-datadog-sdk-bridge.md), [spec](../../docs/specs/datadog-bridge.md)): receiver `ouodatadog`, web, iOS and Android; state in [its tracker](../agents/datadog-bridge/tracker.md). Left after the first PR: players for `datadog-browser/1` and `datadog-mobile/1`, React Native and Flutter captures, a real Datadog upstream.
+
 ## 7. Platform and operations
 
 - [x] N118 [2026-12-04] Helm deploys Muninn: the chart is renamed `ouo11y` and public ([ADR-0029](../../docs/adr/0029-helm-chart-ouo11y.md)), runs Muninn on a PVC or S3 and points the collector at it; collector default 0.7.0. #161 (chart 0.3.0 of `ouo`) closed; release-please opens chart 0.3.0 of `ouo11y`. The replay-queue part moved to N120.
