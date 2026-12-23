@@ -134,32 +134,47 @@ type budget int64
 // inflate undoes gzip or zlib by the first bytes; other content is returned as
 // it is. The SDKs name the encoding in a header or in the query, or not at all,
 // and neither JSON nor a multipart boundary starts like a compressed stream.
+// It reads the stream twice, first only to count: a body over the budget then
+// costs no memory, and one within it exactly its size.
 func (left *budget) inflate(b []byte) ([]byte, error) {
-	var zr io.Reader
-	var err error
-	switch {
-	case len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b:
-		zr, err = gzip.NewReader(bytes.NewReader(b))
-	case len(b) > 2 && b[0]&0x0f == 8 && (int(b[0])<<8|int(b[1]))%31 == 0:
-		zr, err = zlib.NewReader(bytes.NewReader(b))
-	default:
-		if *left -= budget(len(b)); *left < 0 {
-			return nil, errTooLarge
-		}
-		return b, nil
+	size := int64(len(b))
+	zr, err := decompressor(b)
+	if zr != nil {
+		size, err = io.Copy(io.Discard, io.LimitReader(zr, int64(*left)+1))
 	}
-	if err != nil {
-		return nil, errEncoding
-	}
-	out, err := io.ReadAll(io.LimitReader(zr, int64(*left)+1))
-	*left -= budget(len(out)) // also what fails: it was as much work
+	*left -= budget(size) // also what fails: it was as much work
 	if *left < 0 {
 		return nil, errTooLarge
 	}
 	if err != nil {
 		return nil, errEncoding
 	}
+	if zr == nil {
+		return b, nil
+	}
+	if zr, err = decompressor(b); err != nil {
+		return nil, errEncoding
+	}
+	out := make([]byte, size)
+	if _, err := io.ReadFull(zr, out); err != nil {
+		return nil, errEncoding
+	}
 	return out, nil
+}
+
+// decompressor returns nil for a body that is not compressed.
+func decompressor(b []byte) (io.Reader, error) {
+	switch {
+	case len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b:
+		zr, err := gzip.NewReader(bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		return zr, nil
+	case len(b) > 2 && b[0]&0x0f == 8 && (int(b[0])<<8|int(b[1]))%31 == 0:
+		return zlib.NewReader(bytes.NewReader(b))
+	}
+	return nil, nil
 }
 
 func putStr(a pcommon.Map, k, v string) {

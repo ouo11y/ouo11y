@@ -1,0 +1,47 @@
+{
+  "seq": 19,
+  "time": "2026-12-23T19:07:35.410054Z",
+  "method": "POST",
+  "path": "/",
+  "raw_query": "ddforward=%2Fapi%2Fv2%2Flogs%3Fddsource%3Dbrowser%26dd-api-key%3Dpub00000000000000000000000000000000%26dd-evp-origin-version%3D7.22.0%26dd-evp-origin%3Dbrowser%26dd-request-id%3D69df9a72-714c-4ec2-893a-9b431f190d03",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate, br, zstd"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Content-Length": [
+      "2045"
+    ],
+    "Content-Type": [
+      "text/plain;charset=UTF-8"
+    ],
+    "Origin": [
+      "http://localhost:4610"
+    ],
+    "Priority": [
+      "u=4"
+    ],
+    "Referer": [
+      "http://localhost:4610/"
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/157.0"
+    ]
+  },
+  "body_len": 2045,
+  "body_sha256": "5873c8284e4de9cc7b76058500fa3ce0412f600f8075a8c3bad6c825fa140bbb"
+}

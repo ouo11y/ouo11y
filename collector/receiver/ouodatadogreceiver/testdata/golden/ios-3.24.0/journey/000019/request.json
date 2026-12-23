@@ -1,0 +1,44 @@
+{
+  "seq": 19,
+  "time": "2026-12-23T19:21:56.291867Z",
+  "method": "POST",
+  "path": "/api/v2/spans",
+  "raw_query": "",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Encoding": [
+      "deflate"
+    ],
+    "Content-Length": [
+      "876"
+    ],
+    "Content-Type": [
+      "text/plain;charset=UTF-8"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "ios"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.24.0"
+    ],
+    "Dd-Request-Id": [
+      "2688305F-C3C4-48FC-8609-9081075FF39D"
+    ],
+    "User-Agent": [
+      "TeaShop/1.2.0 CFNetwork (iPhone; iOS/27.0)"
+    ]
+  },
+  "body_len": 876,
+  "body_sha256": "4e5bf54faf62aaa31f9de2ee5985f9b31fccc1c88faf970d272893c36e160447"
+}

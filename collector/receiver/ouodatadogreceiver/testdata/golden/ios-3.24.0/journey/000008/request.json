@@ -1,0 +1,44 @@
+{
+  "seq": 8,
+  "time": "2026-12-23T19:21:30.28332Z",
+  "method": "POST",
+  "path": "/api/v2/logs",
+  "raw_query": "ddsource=ios",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Encoding": [
+      "deflate"
+    ],
+    "Content-Length": [
+      "956"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "ios"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.24.0"
+    ],
+    "Dd-Request-Id": [
+      "5094825A-DFD4-4F58-ADB1-DA4FB41F5131"
+    ],
+    "User-Agent": [
+      "TeaShop/1.2.0 CFNetwork (iPhone; iOS/27.0)"
+    ]
+  },
+  "body_len": 956,
+  "body_sha256": "5c0e56686682dc30bbd444078ee9719addfe34dd5efcc96a77a0e88dcbe4e3d2"
+}

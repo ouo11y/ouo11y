@@ -46,6 +46,7 @@ func TestSinkAnswers(t *testing.T) {
 		"/api/v2/replay":                                      202,
 		"/?ddforward=%2Fapi%2Fv2%2Flogs%3Fddsource%3Dbrowser": 202,
 		"/intake?ddforward=%2Fother%3Fa%3Db":                  404,
+		"/api/v0.2/stats":                                     202,
 		"/nothing":                                            404,
 	} {
 		resp, body := do(t, "POST", srv.URL+path, []byte(`{}`), nil)

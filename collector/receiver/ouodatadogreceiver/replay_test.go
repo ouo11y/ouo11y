@@ -88,6 +88,17 @@ func TestMobileReplay(t *testing.T) {
 	}
 }
 
+// A mobile SDK writes a segment anew when it sends it again.
+func TestMobileReplayRetry(t *testing.T) {
+	tr := newTestTranslator()
+	m := part{"event", "[" + meta(vid, `,"records_count":2`) + "]"}
+	tr.replaySend(t, part{"segment", deflate(`{"a":1,"b":2}`)}, m).one(t, "ouo.replay.chunk")
+	if got := tr.replaySend(t, part{"segment", deflate(`{"b":2,"a":1}`)}, m); len(got.logs) != 0 || tr.drops["duplicate"] != 1 {
+		t.Error(got.names(), tr.drops)
+	}
+	tr.replaySend(t, part{"segment", deflate(`{"b":2,"a":1}`)}, part{"event", "[" + meta(vid, `,"records_count":3`) + "]"}).one(t, "ouo.replay.chunk")
+}
+
 func TestReplayMasking(t *testing.T) {
 	for level, masked := range map[string]bool{"allow": false, "mask": true, "mask-user-input": true, "": true} {
 		tr := newTestTranslator()
@@ -105,7 +116,7 @@ func TestReplayDrops(t *testing.T) {
 		"replay_image":      {{"image", "png"}, {"event", `{"type":"resource"}`}},
 		"replay_malformed":  {{"segment", "not JSON"}, {"event", meta(vid, "")}},
 		"replay_no_session": {{"segment", "{}"}, {"event", `{}`}},
-		"too_large":         {{"segment", deflate(strings.Repeat(" ", 30<<20))}, {"segment", deflate(strings.Repeat(" ", 30<<20))}, {"event", "[" + meta(vid, "") + "," + meta(vid, "") + "]"}},
+		"too_large":         {{"segment", deflate(strings.Repeat(" ", 30<<20))}, {"segment", deflate(strings.Repeat(" ", 31<<20))}, {"event", "[" + meta(vid, "") + "," + meta(vid, "") + "]"}},
 	} {
 		tr := newTestTranslator()
 		if got := tr.replaySend(t, parts...); len(got.logs) != 0 || tr.drops[reason] == 0 {

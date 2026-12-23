@@ -55,6 +55,7 @@ type viewData struct {
 	Privacy struct {
 		ReplayLevel str `json:"replay_level"`
 	} `json:"privacy"`
+	partial bool // built from updates only: the bridge does not have the view they change
 }
 
 type counter struct {
@@ -116,7 +117,7 @@ func (t *translator) view(r *record, line []byte, start float64, leaving bool) {
 	}
 	v.version = version
 	if v.data == nil || r.ev.Type == "view" {
-		v.data = &viewData{}
+		v.data = &viewData{partial: r.ev.Type != "view"}
 	}
 	_ = decode(line, v.data) // the line was read before
 	size := v.data.bound()
@@ -325,6 +326,9 @@ func (t *translator) finish(v *view, out *output) {
 	const prefix = "ouo.datadog.view."
 	a.PutInt(prefix+"document_version", int64(v.version))
 	a.PutInt(prefix+"started_at", v.start.UnixMilli())
+	if v.data.partial {
+		a.PutBool(prefix+"partial", true)
+	}
 	putStr(a, prefix+"loading_type", string(d.LoadingType))
 	for k, ns := range map[string]*float64{
 		"loading_time_ms": d.LoadingTime, "network_settled_time_ms": d.Settled, "time_spent_ms": d.TimeSpent,

@@ -1,0 +1,58 @@
+# xcodegen spec of the capture app. run.sh generates one project per SDK version (DATADOG_IOS_VERSION)
+# under .build/; nothing generated is committed.
+name: DatadogCapture
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  Datadog:
+    url: https://github.com/DataDog/dd-sdk-ios.git
+    exactVersion: ${DATADOG_IOS_VERSION}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  DatadogCapture:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: Datadog
+        products: [DatadogCore, DatadogRUM, DatadogLogs, DatadogTrace, DatadogCrashReporting, DatadogSessionReplay]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.teashop
+        PRODUCT_NAME: TeaShop
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "42"
+    info:
+      path: .build-info/App.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: DatadogCapture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.teashop.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  DatadogCapture:
+    build:
+      targets: { DatadogCapture: all, UITests: [test] }
+    test:
+      targets: [UITests]

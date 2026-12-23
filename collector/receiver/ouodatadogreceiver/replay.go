@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -56,11 +57,11 @@ func (t *translator) replay(j job, body []byte, left *budget, out *output) error
 	if len(segments) == 0 || len(segments) != len(metas) {
 		return errReplayMalformed
 	}
-	// The multipart boundary is new in every attempt, the segments are not.
-	if t.sessions.duplicate(j.project, "replay", segments...) {
-		return errDuplicate
-	}
 	for i, segment := range segments {
+		if t.sessions.duplicate(j.project, "replay", metas[i].identity(segment)) {
+			t.drop(j.project, "duplicate")
+			continue
+		}
 		plain, err := left.inflate(segment)
 		if err != nil {
 			return err
@@ -182,6 +183,19 @@ func (t *translator) segment(j job, m segmentMeta, plain []byte, out *output) {
 	a.PutStr("ouo.replay.source.vendor", "datadog")
 	a.PutStr("ouo.replay.source.id", truncate(string(m.Session.ID), maxNameBytes))
 	t.count(j.project, "replay_segment", true)
+}
+
+// identity is what stays the same when a segment is sent again: a mobile SDK
+// writes its JSON anew for every attempt, with the keys in another order.
+func (m segmentMeta) identity(segment []byte) []byte {
+	if m.Start == nil || m.End == nil || m.RecordsCount == nil {
+		return segment
+	}
+	index := -1.0
+	if m.IndexInView != nil {
+		index = *m.IndexInView
+	}
+	return fmt.Appendf(nil, "%q %q %v %v %v %v", m.Session.ID, m.View.ID, *m.Start, *m.End, *m.RecordsCount, index)
 }
 
 func (m segmentMeta) full() bool { return m.HasFullSnapshot != nil && *m.HasFullSnapshot }

@@ -254,8 +254,11 @@ func TestViewVersions(t *testing.T) {
 	got = tr.send("rum", update)
 	wantAttrs(t, got.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.action_count": 2, "ouo.datadog.view.time_spent_ms": 3000.0, "ouo.datadog.view.document_version": 3})
 	wantAttrs(t, got.one(t, "browser.web_vital").Attributes(), map[string]any{"browser.web_vital.name": "lcp", "browser.web_vital.value": 2600.0, "browser.web_vital.rating": "needs-improvement"})
+	// An update to a view that was reported and forgotten says that it is one.
+	got = tr.send("rum", strings.Replace(strings.Replace(update, `"document_version":3`, `"document_version":4`, 1), "3000000000", "3500000000", 1))
+	wantAttrs(t, got.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.partial": true, "ouo.datadog.view.time_spent_ms": 3500.0, "ouo.datadog.view.action_count": nil})
 	// Later states are reported again; the web vitals are not.
-	if got = tr.send("rum", viewEvent("browser", 4, `,"largest_contentful_paint":2600000000,"is_active":false`, "")); got.names() != "datadog.view" {
+	if got = tr.send("rum", viewEvent("browser", 5, `,"largest_contentful_paint":2600000000,"is_active":false`, "")); got.names() != "datadog.view" {
 		t.Error(got.names())
 	}
 	var idle records

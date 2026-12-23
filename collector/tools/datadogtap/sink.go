@@ -77,7 +77,7 @@ func (s *sink) answer(r *http.Request) answer {
 		}
 		return answer{status: f.Status, header: h, body: []byte(`{"errors":["datadogtap sink configured to fail"]}`)}
 	}
-	if !strings.HasPrefix(path, "/api/v2/") {
+	if !strings.HasPrefix(path, "/api/v") {
 		return answer{status: http.StatusNotFound, header: h, body: []byte(`{"errors":["not found"]}`)}
 	}
 	return answer{status: http.StatusAccepted, header: h, body: fmt.Appendf(nil, `{"request_id":"%032x"}`, s.n.Add(1))}

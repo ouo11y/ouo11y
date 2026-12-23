@@ -24,6 +24,9 @@ var (
 	captures = flag.String("captures", filepath.Join("testdata", "golden"), "folder of <sdk>/<scenario>/<request> captures")
 )
 
+// goldenProject is one value, as a row of the project table is: a sweep groups by it.
+var goldenProject = testProject()
+
 // TestGolden replays the real SDK captures of testdata/golden, one folder per
 // request in the order they were sent, checks what must hold for any of them,
 // and compares the records with the scenario's translated.txt.
@@ -228,5 +231,5 @@ func goldenJob(t testing.TB, file string) (job, bool) {
 	if err != nil || rq.Method != http.MethodPost || rs.Status/100 != 2 || !translated(target.track) {
 		return job{}, false
 	}
-	return newJob(testProject(), target, req, body, rq.Time), true
+	return newJob(goldenProject, target, req, body, rq.Time), true
 }

@@ -1,0 +1,41 @@
+{
+  "seq": 2,
+  "time": "2026-12-23T19:24:12.375503Z",
+  "method": "POST",
+  "path": "/api/v2/replay",
+  "raw_query": "",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Length": [
+      "2603"
+    ],
+    "Content-Type": [
+      "multipart/form-data; boundary=BE35DB9F-27A8-4718-8A03-255023C4D935"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "ios"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.24.0"
+    ],
+    "Dd-Request-Id": [
+      "A58121E5-B0EB-4955-8A59-4F2CA1C7C1E4"
+    ],
+    "User-Agent": [
+      "TeaShop/1.2.0 CFNetwork (iPhone; iOS/27.0)"
+    ]
+  },
+  "body_len": 2603,
+  "body_sha256": "f7ae9bbe874ac1e0b6a35947a232aa202c64516e20b95ee31420db933c61e1b7"
+}

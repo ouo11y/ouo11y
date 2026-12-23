@@ -177,12 +177,10 @@ func (s *sessions) start(x *session, device string, at time.Time) (previous stri
 }
 
 // duplicate reports whether the project sent these bytes before, and remembers them.
-func (s *sessions) duplicate(p *project, track string, body ...[]byte) bool {
+func (s *sessions) duplicate(p *project, track string, body []byte) bool {
 	h := sha256.New()
 	_, _ = h.Write([]byte(p.OuoProjectID + "\x00" + track + "\x00"))
-	for _, b := range body {
-		_, _ = h.Write(b)
-	}
+	_, _ = h.Write(body)
 	sum := [sha256.Size]byte(h.Sum(nil))
 	if _, ok := s.seen[sum]; ok {
 		return true

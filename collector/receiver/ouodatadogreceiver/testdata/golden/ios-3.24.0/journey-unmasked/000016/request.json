@@ -1,0 +1,47 @@
+{
+  "seq": 16,
+  "time": "2026-12-23T19:24:14.916338Z",
+  "method": "POST",
+  "path": "/api/v2/rum",
+  "raw_query": "ddsource=ios",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US,en;q=0.9"
+    ],
+    "Content-Encoding": [
+      "deflate"
+    ],
+    "Content-Length": [
+      "2593"
+    ],
+    "Content-Type": [
+      "text/plain;charset=UTF-8"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "ios"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.24.0"
+    ],
+    "Dd-Idempotency-Key": [
+      "e6507d580230ed2e2452f49ee6ae2db4b93c5e26"
+    ],
+    "Dd-Request-Id": [
+      "8241F049-831C-4FD9-B905-EE5A526E78E5"
+    ],
+    "User-Agent": [
+      "TeaShop/1.2.0 CFNetwork (iPhone; iOS/27.0)"
+    ]
+  },
+  "body_len": 2593,
+  "body_sha256": "0a06a2f0a13b27c20d4c3de6fed24d1afff48d4b2c24290c6eedb816a893c3de"
+}
