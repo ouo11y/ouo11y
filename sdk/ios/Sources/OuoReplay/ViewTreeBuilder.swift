@@ -135,7 +135,7 @@ enum ViewTreeBuilder {
         animations += keys.count
         let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
         let ownerNames = owner.map { names(of: type(of: $0)) }
-        var node = ViewNode(
+        var made = ViewNode(
             className: ownerNames?.name ?? drawingClass(layer),
             superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer) + stencil(layer),
             frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
@@ -149,8 +149,8 @@ enum ViewTreeBuilder {
             secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
-        node.id = id(layer)
-        return node
+        made.id = id(layer)
+        return made
     }
 
     /// Of the layer, for a view too: a view and its lone layer are one thing.
@@ -226,7 +226,7 @@ enum ViewTreeBuilder {
            imageView.animationImages == nil, imageView.highlightedAnimationImages == nil {
             className = "UIView"
         }
-        var node = ViewNode(
+        var made = ViewNode(
             className: className,
             // Text a view draws in a layer of its own.
             superclassNames: names.superclasses + drawn(by: layer) + stencil(layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
@@ -241,8 +241,8 @@ enum ViewTreeBuilder {
             secure: secure,
             maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
-        node.id = id(layer)
-        return node
+        made.id = id(layer)
+        return made
     }
 }
 #endif
