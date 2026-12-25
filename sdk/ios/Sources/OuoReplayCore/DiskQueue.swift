@@ -129,7 +129,7 @@ public final class DiskQueue {
         self.now = now
         self.request = request
         self.paused = paused
-        self.queue = DispatchQueue(label: "dev.ouo.disk-queue.\(directory.lastPathComponent)")
+        self.queue = DispatchQueue(label: "dev.ouo.disk-queue.\(directory.lastPathComponent)", autoreleaseFrequency: .workItem)
     }
 
     /// OTLP/HTTP's retryable answers: 429, 502, 503 and 504. Any other status is final.

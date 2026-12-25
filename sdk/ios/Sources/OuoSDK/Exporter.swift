@@ -56,7 +56,7 @@ final class Exporter {
     private var spans: [SpanRecord] = []
     private var scheduled = false
     private var closed = false
-    private let work = DispatchQueue(label: "dev.ouo.export", qos: .utility)
+    private let work = DispatchQueue(label: "dev.ouo.export", qos: .utility, autoreleaseFrequency: .workItem)
 
     init(endpoint: URL, authorization: String, directory: URL, resource: Attributes, transport: ChunkTransport, log: Log, drops: Drops = Drops(),
          maxRequestBytes: Int = 1024 * 1024, config: DiskQueue.Config = Exporter.outbox(), now: @escaping () -> Double = SteadyClock.nowMs) {

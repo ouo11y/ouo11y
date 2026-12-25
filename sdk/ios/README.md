@@ -92,7 +92,8 @@ Groups and names are those of `@ouo11y/react-native`; each option is documented 
   hooks pass through and does not undo them, which would cut off whoever swizzled later. A
   `traceparent`, `tracestate` or `baggage` your code or another SDK set is never replaced. No global
   OpenTelemetry tracer is set: `Ouo.sessionAttributes` and `OuoSpan.traceparent` connect the two.
-- **It stays within bounds**: 1000 records in memory, 5 MB on disk, oldest first, errors last. What is
+- **It stays within bounds**: in memory 1000 records while the launch or consent is pending, then 2048 logs and
+  1024 spans waiting to be sent; 5 MB on disk, oldest first, errors last. What is
   dropped is counted and reported (`ouo.sdk.dropped`).
 - **App extensions** may link it; `start` returns false there.
 
@@ -158,10 +159,12 @@ Masked by default, in four groups. Everything is black until you opt out:
 Per view: `Ouo.replay.mask(view)` and `unmask(view)`, SwiftUI's `.ouoMask()` and `.ouoUnmask()`, or the
 `accessibilityIdentifier` `ouo-mask` / `ouo-unmask`. A forced mask wins over an unmask around it.
 Subclasses match through their superclasses. A copy made with `snapshotView` is masked while any group is on.
-What a view or layer of your own draws in `draw(_:)` is not recognised: mask that view yourself.
+Not recognised, so mask the view yourself: what a view, a layer or its delegate draws (`draw(_:)`), text drawn as
+a `CAShapeLayer` path, and the copies of a `CAReplicatorLayer`.
 
 Masking fails closed: rectangles are painted before the frame leaves the capture; a frame is dropped, not
-guessed, while a masked view moves or a screen slides in; a view fading out stays masked until it is gone; a
+guessed, while a masked view moves or a screen slides in (so a text
+that never stops moving leaves the replay without frames as long as it is on screen: unmask it if it is no secret); a view fading out stays masked until it is gone; a
 subtree deeper than the walk's limit is masked whole.
 
 `replay.mode = "pixel/video"` records 5 s H.264 segments with the recorder core of sentry-cocoa 9.33.0 (MIT,

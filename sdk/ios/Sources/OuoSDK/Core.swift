@@ -78,7 +78,7 @@ final class Core: @unchecked Sendable {
 
     /// Every file of every `Core` of the process, in order: what a closing one writes is there before
     /// the next one reads.
-    static let io = DispatchQueue(label: "dev.ouo.io", qos: .utility)
+    static let io = DispatchQueue(label: "dev.ouo.io", qos: .utility, autoreleaseFrequency: .workItem)
 
     let settings: Settings
     let log: Log

@@ -54,7 +54,7 @@ try:
         for f in files:
             try: size += os.path.getsize(f)
             except OSError: pass
-        rows.append({"t": round(t), "threads": len(run("ps", "-M", pid).splitlines()) - 1, "fds": len(run("lsof", "-p", pid).splitlines()), "files": len(files), "disk_kib": size // 1024, "online": bool(up)})
+        rows.append({"t": round(t), "threads": len(run("ps", "-M", pid).splitlines()) - 1, "fds": len(run("lsof", "-p", pid).splitlines()), "files": len(files), "disk_kib": size // 1024, "online": bool(up), "load": round(os.getloadavg()[0])})
         time.sleep(10)
     alive = run("ps", "-p", pid, "-o", "pid=").strip() == pid
     sampler.wait()
@@ -69,6 +69,7 @@ open(f"{OUT}/leaks.txt", "w").write(leaks)
 ends = lambda k: [round(statistics.median(r[k] for r in rows[a:b])) for a, b in ((3, 12), (-9, None))]
 res = {"minutes": MINUTES, "alive": alive, "footprint_mib_by_quarter": [part(i / 4, (i + 1) / 4) for i in range(4)], "threads_start_end": ends("threads"), "fds_start_end": ends("fds"),
        "disk_kib_max": max(r["disk_kib"] for r in rows), "disk_kib_end_online": rows[-1]["disk_kib"], "files_max": max(r["files"] for r in rows),
+       "footprint_mib_max": round(max(x["footprint"] for x in samples) / 2**20, 1), "load_max": max(r["load"] for r in rows),
        "leaks": int(m[1]) if m else None, "leaked_bytes": int(m[2]) if m else None, "leak_roots": collections.Counter(re.findall(r"^ {4,8}\d+ \([^)]*\) (?:<<|ROOT) ?(?:LEAK|CYCLE): (<\S+|0x)", leaks, re.M)), "out": OUT, "rows": rows}
 json.dump(res, open(RESULTS, "w"), indent=1)
 print(json.dumps({k: v for k, v in res.items() if k != "rows"}, indent=1))

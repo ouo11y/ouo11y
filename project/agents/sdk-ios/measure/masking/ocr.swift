@@ -12,7 +12,7 @@ for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertie
     guard let i = NSImage(contentsOf: f)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
     try VNImageRequestHandler(cgImage: i).perform([r])
     let words = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.lowercased().contains("s") || $0.rangeOfCharacter(from: .decimalDigits) != nil }.filter { $0.count > 2 }
-    if f.lastPathComponent.contains("raw") { read += words.count; continue }
+    if f.lastPathComponent.hasSuffix("-raw.png") { read += words.count; continue }
     frames += 1
     leaks += words.count
     if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words)") }

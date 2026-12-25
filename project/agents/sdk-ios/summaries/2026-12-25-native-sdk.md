@@ -27,6 +27,15 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - What a crash left was not sent when the next session does not record.
 - Feedback chose its screenshot flag before the session could change (N84).
 
+## What the review found, all fixed
+
+- Stopping and starting ouo behind a crash reporter that started later made the two handlers call each other for ever. Handlers go in once per process now; see the [kb](../../../kb/client-sdk-ios/platform/other-crash-reporters.md).
+- Declined replay consent left the files of the run before. `replay` consent has three states: not asked, yes, no.
+- A record held in `beforeSend` while consent was withdrawn was still sent.
+- A kill in the middle of a triggered replay lost its trigger.
+- Images in layer contents, snapshot copies and layers added without their view were not masked; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- C8.3 failed one run in eight because of the golden app's own [pulse](../../../kb/client-sdk-ios/testing/golden-app-pulse.md).
+
 ## Choices
 
 - The kill switch from the server is not built: no response for it is specified.
@@ -41,6 +50,8 @@ App size (+658 KiB zipped, 500 proposed), CPU on an idle screen (425 ms a minute
 
 - No physical iPhone (N51, battery), and no iOS but 27.0.
 - Conformance, coexistence, OCR, soak and overhead run by hand.
+- C8.3 alone, 16 repeats on a loaded Mac: one had no replay, probably because its first frame was still being encoded at the crash.
+- The end of the background time (`BackgroundTask`) has no automated test.
 
 ## Next
 

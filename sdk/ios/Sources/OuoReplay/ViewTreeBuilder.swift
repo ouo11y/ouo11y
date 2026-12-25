@@ -128,7 +128,8 @@ enum ViewTreeBuilder {
             superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer),
             frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
             hidden: layer.isHidden,
-            alpha: CGFloat(layer.opacity),
+            // At any opacity: SwiftUI starts a fade at 0.003, and the next frame may be on the screen already.
+            alpha: opacity(layer) > 0 ? 1 : 0,
             accessibilityIdentifier: owner?.accessibilityIdentifier,
             animating: !keys.isEmpty,
             moving: moves(layer, keys),
@@ -147,10 +148,25 @@ enum ViewTreeBuilder {
     }
 
     private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
-        keys.contains { key in
+        displaced(layer) || keys.contains { key in
             guard let path = (layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath else { return true }
             return !inPlaceKeyPaths.contains(path)
         }
+    }
+
+    /// How opaque the layer is, by the model or on the screen, whichever is more: a SwiftUI
+    /// transition fades in the render tree only.
+    private static func opacity(_ layer: CALayer) -> CGFloat {
+        CGFloat(max(layer.opacity, layer.presentation()?.opacity ?? 0))
+    }
+
+    /// Whether the screen shows the layer somewhere else than the model says. SwiftUI moves layers in the render
+    /// tree only: `offset`, `matchedGeometryEffect` and `.transition(.move)` leave no animation on them.
+    private static func displaced(_ layer: CALayer) -> Bool {
+        guard let shown = layer.presentation() else { return false }
+        let p = shown.position, q = layer.position, b = shown.bounds, c = layer.bounds
+        return max(abs(p.x - q.x), abs(p.y - q.y), abs(b.minX - c.minX), abs(b.minY - c.minY), abs(b.width - c.width), abs(b.height - c.height)) > 0.5
+            || !CATransform3DEqualToTransform(shown.transform, layer.transform)
     }
 
     private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
@@ -161,7 +177,8 @@ enum ViewTreeBuilder {
         let keys = view.isHidden ? [] : (layer.animationKeys() ?? [])
         // A hidden or transparent view hides its subtree: the planner skips it, so do not walk it.
         // A transparent one that still animates may be fading out on screen: walked and masked.
-        let invisible = view.isHidden || (view.alpha <= 0.01 && keys.isEmpty)
+        let alpha = opacity(layer)
+        let invisible = view.isHidden || (alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
         var moving = moves(layer, keys)
         // Scrolling moves content without an animation, and the screen shows the previous offset.
@@ -187,7 +204,8 @@ enum ViewTreeBuilder {
         // An image view without an image (UIKit bar backgrounds, placeholders) carries no user
         // content; reporting it as a plain view keeps whole navigation bars from being redacted.
         var className = names.name
-        if let imageView = view as? UIImageView, imageView.image == nil {
+        if let imageView = view as? UIImageView, imageView.image == nil, imageView.highlightedImage == nil,
+           imageView.animationImages == nil, imageView.highlightedAnimationImages == nil {
             className = "UIView"
         }
         return ViewNode(
@@ -196,7 +214,7 @@ enum ViewTreeBuilder {
             superclassNames: names.superclasses + drawn(by: layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
             frameInWindow: frame,
             hidden: view.isHidden,
-            alpha: view.alpha,
+            alpha: alpha,
             accessibilityIdentifier: view.accessibilityIdentifier,
             animating: !keys.isEmpty,
             moving: moving,

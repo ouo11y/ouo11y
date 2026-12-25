@@ -73,7 +73,7 @@ public final class ReplayDelivery: ReplaySink {
     private let lock = NSLock()
     private var counters = Stats()
     private var lossHandler: ((String) -> Void)?
-    private let notify = DispatchQueue(label: "dev.ouo.replay.delivery.notify")
+    private let notify = DispatchQueue(label: "dev.ouo.replay.delivery.notify", autoreleaseFrequency: .workItem)
 
     /// `Basic base64("<projectId>:<projectToken>")`: what the collector's `basicauth` extension checks
     /// on every ingest request (ADR-0007): user name = project id, password = token.

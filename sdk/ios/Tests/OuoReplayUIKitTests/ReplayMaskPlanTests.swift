@@ -132,6 +132,93 @@ import UIKit
         #expect(!covers(open, bare.frame) && covers(open, copy.frame), "\(open)")
     }
 
+    /// SwiftUI moves a layer in the render tree only: no animation on it, and the model frame is not where it is.
+    private struct Sliding: View {
+        @State private var down = false
+        var body: some View {
+            Text("Card ending 4242").frame(width: 300, height: 40).offset(y: down ? 200 : 0)
+                .animation(.linear(duration: 1), value: down)
+                .onAppear { down = true }
+        }
+    }
+
+    @Test func SwiftUITextThatMovesDropsTheFrame() async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let planner = ReplayMaskPlanner(rules: RedactionRules())
+        w.rootViewController = UIHostingController(rootView: Sliding())
+        w.layoutIfNeeded()
+        var dropped = 0
+        for _ in 0..<6 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if case .drop = planner.plan(w) { dropped += 1 }
+        }
+        #expect(dropped >= 3, "\(dropped) of 6")
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        CATransaction.flush()
+        #expect(!rects(planner.plan(w)).isEmpty, "still again: masked, not dropped")
+    }
+
+    /// While a transition fades text in, the model stays at 0.003: only the render tree knows it is readable.
+    private struct Appearing: View {
+        @State private var on = false
+        let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+        var body: some View {
+            VStack { if on { Text("Card ending 4242").frame(width: 300, height: 40).transition(.opacity) }; Spacer() }
+                .onReceive(tick) { _ in withAnimation(.easeInOut(duration: 0.4)) { on.toggle() } }
+        }
+    }
+
+    @Test func SwiftUITextThatFadesInIsMaskedFromTheStart() async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        w.rootViewController = UIHostingController(rootView: Appearing())
+        w.layoutIfNeeded()
+        func text(_ l: CALayer) -> CALayer? {
+            NSStringFromClass(type(of: l)).contains("CGDrawingLayer") ? l : (l.sublayers ?? []).lazy.compactMap(text).first
+        }
+        var fading = 0
+        for _ in 0..<100 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            guard let t = text(w.layer) else { continue }
+            if t.opacity < 0.01 { fading += 1 }
+            #expect(!rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w)).isEmpty, "model \(t.opacity), shown \(t.presentation()?.opacity ?? -1)")
+        }
+        #expect(fading > 2, "SwiftUI no longer fades in the render tree only: this test shows nothing")
+    }
+
+    @Test func AnImageViewWithOnlyAnimationOrHighlightImagesIsMasked() {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        let playing = UIImageView(frame: CGRect(x: 10, y: 100, width: 40, height: 40))
+        playing.animationImages = [picture]
+        let lit = UIImageView(frame: CGRect(x: 10, y: 200, width: 40, height: 40))
+        lit.highlightedImage = picture
+        lit.isHighlighted = true
+        let empty = UIImageView(frame: CGRect(x: 10, y: 300, width: 40, height: 40))
+        [playing, lit, empty].forEach(w.rootViewController!.view.addSubview)
+        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        #expect(covers(r, playing.frame) && covers(r, lit.frame) && !covers(r, empty.frame), "\(r)")
+    }
+
+    /// A queue that always has a next block may never empty its autorelease pool: every frame it decoded stayed
+    /// in memory, 1.3 GiB of them on a starved machine.
+    @Test func ABacklogKeepsNothingAlive() async {
+        final class Token: NSObject {
+            nonisolated(unsafe) static var alive = 0
+            override init() { super.init(); Token.alive += 1 }
+            deinit { Token.alive -= 1 }
+        }
+        let alive: Int = await withCheckedContinuation { done in
+            for _ in 0..<20 {
+                OTLPReplayRecorder.queue.async { usleep(1000); _ = Unmanaged.passRetained(Token()).autorelease() }
+            }
+            OTLPReplayRecorder.queue.async { done.resume(returning: Token.alive) }
+        }
+        #expect(alive == 0)
+    }
+
     @Test func RegistryAndIdentifierOverridesAreHonoured() {
         ReplayMaskRegistry.shared.reset()
         defer { ReplayMaskRegistry.shared.reset() }

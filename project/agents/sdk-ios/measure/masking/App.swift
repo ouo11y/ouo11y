@@ -74,6 +74,7 @@ struct Gallery: View {
             Text("secret under").sheet(isPresented: $sheet) { VStack { Text("secret sheet").font(.title); TextEditor(text: $text).frame(height: 80); if #available(iOS 26, *) { Button("secret glass") {}.buttonStyle(.glass) } } }
                 .onAppear { sheet = true }
         case 6: LayerContent()
+        case 7, 8, 9, 10: Jumps(kind: page)
         default:
             Text("secret under").alert("secret alert", isPresented: $sheet) { Button("secret ok") {} } message: { Text("secret message") }
                 .onAppear { sheet = true }
@@ -82,6 +83,26 @@ struct Gallery: View {
 
     static let picture = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40)).image { _ in
         ("secret picture" as NSString).draw(at: CGPoint(x: 8, y: 6), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+    }
+}
+
+/// Text that SwiftUI moves in the render tree only, twice a second: no animation on its layer.
+struct Jumps: View {
+    let kind: Int
+    @State var on = false
+    @Namespace var space
+    let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    var body: some View {
+        VStack(spacing: 0) {
+            switch kind {
+            case 7: Text("secret offset").offset(y: on ? 300 : 0).animation(.easeInOut(duration: 0.4), value: on)
+            case 8: if on { Spacer(); Text("secret matched").matchedGeometryEffect(id: 1, in: space) } else { Text("secret matched").matchedGeometryEffect(id: 1, in: space); Spacer() }
+            case 9: if on { Text("secret enters").transition(.move(edge: .top)) }; Spacer()
+            default: if on { Text("secret fades").transition(.opacity) }; Spacer()
+            }
+        }
+        .font(.title).frame(height: 600, alignment: .top)
+        .onReceive(tick) { _ in withAnimation(.easeInOut(duration: 0.4)) { on.toggle() } }
     }
 }
 
@@ -129,12 +150,12 @@ final class Runner {
     init(_ w: UIWindow) { window = w }
 
     @MainActor func run() async {
-        for page in 0..<7 {
+        for page in 0..<11 {
             window.rootViewController?.dismiss(animated: false)
             window.rootViewController = UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<(page == 3 || page == 2 ? 24 : 2) {
+            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 24 : 2) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)
@@ -163,6 +184,7 @@ final class Runner {
         try? masked.pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-masked.png"))
         try? UIImage(cgImage: s.image).pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-raw.png"))
         log.append("\(name) mask \(rects.count)")
+
     }
 }
 

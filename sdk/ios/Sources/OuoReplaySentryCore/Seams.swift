@@ -40,13 +40,13 @@ enum SentrySDKLog {
     public let queue: DispatchQueue
 
     public override init() {
-        queue = DispatchQueue(label: "dev.ouo.replay.sentry-core", qos: .utility)
+        queue = DispatchQueue(label: "dev.ouo.replay.sentry-core", qos: .utility, autoreleaseFrequency: .workItem)
     }
 
     /// Upstream's `createUtilityQueue(name, relativePriority:)`.
     init(utility label: String, relativePriority: Int32) {
         let qos = DispatchQoS(qosClass: .utility, relativePriority: Int(relativePriority))
-        queue = DispatchQueue(label: label, qos: qos)
+        queue = DispatchQueue(label: label, qos: qos, autoreleaseFrequency: .workItem)
     }
 
     public func dispatchAsync(_ block: @escaping () -> Void) {

@@ -17,6 +17,7 @@
 cd sdk/ios
 sh test.sh                                   # macOS, every bundle but the UIKit one
 sh test.sh --uikit "$UDID"                   # masking tests on a simulator
+sh test.sh --swift6                         # an app in Swift 6 language mode compiles against it
 swift build --build-tests --sanitize=thread --scratch-path .build/san-thread
 M=../../project/agents/sdk-ios/measure
 $M/masking/run.sh "$PWD/.build/masking" build && $M/masking/run.sh "$PWD/.build/masking" "$UDID" /tmp/masking

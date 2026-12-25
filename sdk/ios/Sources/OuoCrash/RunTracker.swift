@@ -17,7 +17,7 @@ final class RunTracker {
     private static var atexitRegistered = false
 
     private let url: URL
-    private let queue = DispatchQueue(label: "ouo.run-state", qos: .utility)
+    private let queue = DispatchQueue(label: "ouo.run-state", qos: .utility, autoreleaseFrequency: .workItem)
     private var state = RunState.current()
     private var timer: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
