@@ -1,6 +1,7 @@
 // node bridge/verify.mjs [captures folder] [platform or platform/scenario ...]
 // Checks a run through the bridge (README "Through a bridge") against what the fake Datadog got:
 //
+//   scenario the run has every kind of event its committed capture has, so that a run cut short proves nothing
 //   bytes    what the SDK sent is what Datadog got, and the SDK got its answer (datadogtap compare)
 //   records  every event Datadog took has the ouo records it should have in Loki, by its id, with its
 //            session; none twice, none that no event explains
@@ -186,14 +187,21 @@ const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "obj
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 const list = (problems) => (problems.length ? `\n      ${problems.slice(0, 8).join("\n      ")}` : "");
 
+/** The kinds of events in a capture, without what comes or not with the machine's load: long tasks, telemetry, ANRs the app survived. */
+const kinds = (requests) =>
+  new Set(requests.flatMap((r) => (r.track === "replay" ? ["replay"] : r.track !== "rum" ? [r.track] :
+    r.events.filter((e) => !["long_task", "telemetry"].includes(e.type) && !(e.error?.category === "ANR" && !e.error.is_crash)).map((e) => (e.error?.is_crash ? "crash" : e.type.replace("_update", ""))))));
+
 async function verify(platform, scenario) {
   const results = [];
   const check = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail });
   const upstream = join(dir, platform, scenario);
+  const requests = decodeAll(upstream);
+  const have = kinds(requests), missing = [...kinds(decodeAll(join(root, "captures", platform, scenario)))].filter((k) => !have.has(k));
+  check("scenario", !missing.length, missing.length ? `the run has no ${missing.join(", ")}: run it again` : `has ${[...have].sort().join(", ")}`);
   const cmp = spawnSync(join(root, ".build/datadogtap"), ["compare", join(dir, "sdk-side", platform, scenario), upstream], { encoding: "utf8" });
   check("bytes", cmp.status === 0, cmp.stdout.trim().split("\n").slice(-8).join("\n      "));
 
-  const requests = decodeAll(upstream);
   const x = expected(requests);
   const from = Date.parse(requests[0].req.time) - 3600_000;
   const want = [...x.events.values()].reduce((n, e) => n + e.names.length, 0) + x.views.size + sum(x.logs);
