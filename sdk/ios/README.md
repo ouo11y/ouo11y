@@ -70,7 +70,7 @@ Groups and names are those of `@ouo11y/react-native`; each option is documented 
 | `session.sampleRate` | 1 | sessions outside it still send crashes, terminations and up to 10 other unhandled errors |
 | `consent.required` | false | true: nothing is written or sent before `setConsent` |
 | `tracing.propagateTo` | none | URL prefixes that get `traceparent` |
-| `replay.enabled`, `.sampleRate`, `.onErrorSampleRate` | false, 1, 0 | on-error sessions keep the last 60 s and send them with the first unhandled error |
+| `replay.enabled`, `.sampleRate`, `.onErrorSampleRate` | false, 1, 0 | on-error sessions keep the last 60 s on the device and send them with the first unhandled error, a crash included; unsent, they are deleted |
 | `replay.maskText`, `maskInputs`, `maskImages`, `maskWebViews` | true | password fields are masked whatever these say |
 | `replay.excludeScreens` | none | never recorded |
 | `privacy.urlQueryAllow` | none | query values read `REDACTED` except these |
