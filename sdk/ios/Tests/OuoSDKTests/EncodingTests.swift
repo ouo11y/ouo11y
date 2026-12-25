@@ -124,9 +124,16 @@ import Testing
         for i in 0..<130 { e.add(record(i)) }
         e.flush()
         await drain(e)
-        #expect(sink.count == 3)
+        // The 64th record starts a flush on another thread, which takes what is there by then: more than three
+        // requests, now and then.
+        #expect(sink.logsPerRequest.allSatisfy { (1...64).contains($0) } && sink.count >= 3)
         #expect(sink.logs.count == 130)
         #expect(sink.logs.map(\.body) == (0..<130).map(String.init), "in order")
+        // Fewer than a batch: one request.
+        for i in 0..<63 { e.add(record(i)) }
+        e.flush()
+        await drain(e)
+        #expect(sink.logsPerRequest.last == 63)
     }
 
     /// The outbox stops sending during a backoff: new batches wait for the retry, not one request each.

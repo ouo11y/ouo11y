@@ -93,6 +93,10 @@ final class Sink: ChunkTransport, @unchecked Sendable {
     /// Log records of the requests answered 2xx so far... and of every request (duplicates included).
     var logs: [Sent] { decoded("resourceLogs", "scopeLogs", "logRecords") }
     var spans: [Sent] { decoded("resourceSpans", "scopeSpans", "spans") }
+    /// How many log records each request holds.
+    var logsPerRequest: [Int] {
+        bodies().map { b in (b["resourceLogs"] as? [[String: Any]] ?? []).flatMap { $0["scopeLogs"] as? [[String: Any]] ?? [] }.reduce(0) { $0 + (($1["logRecords"] as? [Any])?.count ?? 0) } }
+    }
     func events(_ name: String) -> [Sent] { logs.filter { $0.name == name } }
 
     var resources: [[String: Any]] {
