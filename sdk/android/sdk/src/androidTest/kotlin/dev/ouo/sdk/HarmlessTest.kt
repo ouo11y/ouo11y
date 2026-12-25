@@ -12,6 +12,7 @@ import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -124,9 +125,13 @@ class HarmlessTest {
     assertTrue(Thread.getDefaultUncaughtExceptionHandler() === handler)
     useTheApp()
     assertTrue(Ouo.start(app, config(b)))
+    // `useTheApp` left the screen: in the background there is no session, and an event without one is dropped.
+    val a = launch<FirstActivity>()
+    assertNotNull(Ouo.sessionId)
     Ouo.addEvent("after")
     flush()
     assertTrue(b.records().any { it.name == "after" })
+    finish(a)
   }
 
   @Test

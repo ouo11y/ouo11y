@@ -42,7 +42,8 @@ writeFileSync(file, `endpoint=http://10.0.2.2:${PORT}\nscenario=none\n`);
 adb("push", file, `/sdcard/Android/data/${APP}/files/launch.properties`);
 sh("logcat -c");
 sh(`am start -W -n ${APP}/.HomeActivity`);
-const pid = sh(`pidof ${APP}`).trim();
+const running = () => sh(`pidof ${APP} || true`).trim();
+const pid = running();
 
 const samples = [];
 const sample = () => {
@@ -61,20 +62,22 @@ const sample = () => {
 };
 const end = began + +args.minutes * 60_000;
 let round = 0;
-while (Date.now() < end) {
+// A process that died is started again by the next round: what it holds says nothing about the first.
+while (Date.now() < end && running() === pid) {
   // Screens, scrolls, taps, rotation, and now and then the background.
   sh(`am start -n ${APP}/.ScrollActivity; for i in 1 2 3 4 5 6; do input swipe 540 1800 540 500 200; done; input tap 500 900; input keyevent BACK`);
   sh(`am start -n ${APP}/.HomeActivity; for i in 1 2 3 4 5; do input tap 540 700; done`);
   sh(`settings put system accelerometer_rotation 0; settings put system user_rotation ${round % 2}`);
   if (round % 5 === 4) { sh("input keyevent HOME"); await sleep(3000); }
-  if (round % 4 === 0) sample();
+  if (round % 4 === 0 && running() === pid) sample();
   round++;
 }
 sh("settings put system user_rotation 0");
-sample();
+const same = running() === pid;
+if (same) sample();
+const minutes = +((Date.now() - began) / 60_000).toFixed(1);
 server.close();
 server.closeAllConnections();
-const same = sh(`pidof ${APP}`).trim() === pid;
 const errors = sh("logcat -d -b crash,main,system | grep -E 'FATAL EXCEPTION|ANR in dev.ouo' || true").split("\n").filter((l) => /FATAL EXCEPTION|ANR in dev\.ouo/.test(l));
 const third = Math.max(1, Math.floor(samples.length / 3));
 const mean = (v, k) => v.reduce((s, x) => s + x[k], 0) / v.length;
@@ -83,5 +86,5 @@ const last = samples.slice(-third);
 const growth = Object.fromEntries(["pss_kb", "java_kb", "views", "threads", "fds"].map((k) => [k, +(mean(last, k) / mean(middle, k)).toFixed(2)]));
 const ok = same && !errors.length && growth.pss_kb < 1.15 && growth.threads < 1.15 && growth.fds < 1.15 && Math.max(...samples.map((s) => s.disk_kb)) < 80 * 1024;
 console.log(JSON.stringify({ ok, same_process: same, errors, last_third_over_middle: growth, rounds: round, ...count }, null, 2));
-if (args.out) writeFileSync(args.out, JSON.stringify({ ok, minutes: +args.minutes, rounds: round, same_process: same, errors, growth, collector: count, samples }, null, 2));
+if (args.out) writeFileSync(args.out, JSON.stringify({ ok, minutes, rounds: round, same_process: same, errors, growth, collector: count, samples }, null, 2));
 process.exit(ok ? 0 : 1);
