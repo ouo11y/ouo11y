@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android SDK: features, conformance, safety, overhead</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1c1b19; --muted:#6b675f; --card:#ffffff; --line:#e3dfd6; --accent:#2f5fd0; --good:#1f7a4a; --bad:#b3261e; --warn:#8a5a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#161513; --fg:#ece9e2; --muted:#a29d93; --card:#201f1c; --line:#35322d; --accent:#7aa2ff; --good:#5fc28d; --bad:#ff8a80; --warn:#e0b060; } }
+:root[data-theme="dark"] { --bg:#161513; --fg:#ece9e2; --muted:#a29d93; --card:#201f1c; --line:#35322d; --accent:#7aa2ff; --good:#5fc28d; --bad:#ff8a80; --warn:#e0b060; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width:1040px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:28px; margin:0 0 4px; } h2 { font-size:21px; margin:40px 0 12px; border-top:1px solid var(--line); padding-top:24px; }
+h3 { font-size:16px; margin:20px 0 8px; }
+p, li { max-width:72ch; } .muted { color:var(--muted); font-size:14px; }
+code { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--card); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+.verdict { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; padding:14px 18px; margin:20px 0; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+.stat .k { font-size:13px; color:var(--muted); } .stat .v { font-size:22px; font-weight:600; } .stat .r { font-size:13px; color:var(--muted); }
+.good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+table { border-collapse:collapse; width:100%; font-size:14px; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; } th { font-weight:600; }
+.scroll { overflow-x:auto; }
+figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; }
+figure img { width:100%; height:auto; display:block; border-radius:4px; background:#fff; }
+figcaption { font-size:13px; color:var(--muted); margin-top:6px; }
+.figs { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+.figs.wide { grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); }
+@media (max-width:480px) { .figs.wide { grid-template-columns:1fr; } }
+.bar { height:10px; background:var(--accent); border-radius:5px; }
+.barrow { display:grid; grid-template-columns:120px 1fr 90px; gap:8px; align-items:center; font-size:14px; margin:4px 0; }
+.toggle { float:right; font-size:13px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:4px 8px; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+<button class="toggle" id="t" type="button">Theme</button>
+<h1>The native Android SDK</h1>
+<p class="muted">2026-12-23. <code>sdk/android</code>, ADR-0033. Everything here ran on emulators on a shared Apple-silicon Mac, with a minified release build of <code>sdk/android/sample</code>. No physical phone was used.</p>
+<div class="verdict"><strong>Every check of the conformance suite passes (21 of 21), and the app behaves as without the SDK in every fault we injected.</strong> The SDK adds 140 KB to a minified APK, 2.8 to 3.1 MB of memory and 5.9 to 6.2 MB with replay on. A difference in start time or frame time is smaller than the noise of the emulator. Open: the switch-off from the server, the upload of R8 mappings, and a run on a real phone.</div>
+<div class="grid">
+<div class="stat"><div class="k">Conformance</div><div class="v good">21 of 21</div><div class="r">C1 to C11 at L2, API 35</div></div>
+<div class="stat"><div class="k">APK, minified</div><div class="v">+140 KB</div><div class="r">no dependency but the Kotlin standard library</div></div>
+<div class="stat"><div class="k"><code>Ouo.start</code>, main thread</div><div class="v">2.6 to 8.2 ms</div><div class="r">medians of two runs of 15 cold starts</div></div>
+<div class="stat"><div class="k">Memory</div><div class="v">+2.8 to 3.1 MB</div><div class="r">+5.9 to 6.2 MB with replay on</div></div>
+
+</div>
+
+<h2>1. Features</h2>
+<p>Every Must of the feature target list that applies to Android, and the Shoulds the mobile spec requires.</p>
+<div class="scroll"><table><tr><th>Feature</th><th>Result</th><th>Proof</th></tr><tr><td>SES-a..d sessions, timeouts, restart, id</td><td><span class="good">done</span></td><td><code>SessionTest</code></td></tr><tr><td>ERR-a, ERR-c, ERR-h, ERR-k uncaught, manual, fingerprint, dedupe</td><td><span class="good">done</span></td><td><code>SignalsTest</code>, C2</td></tr><tr><td>ERR-d native crashes (N104)</td><td><span class="good">done on Android 12+</span></td><td><code>TombstoneTest</code> on built files; C2 with a real signal</td></tr><tr><td>ERR-e hangs</td><td><span class="good">done</span></td><td>C3</td></tr><tr><td>ERR-f terminations</td><td><span class="good">done, Android 11+</span></td><td>C3</td></tr><tr><td>ERR-g trail before an error</td><td><span class="good">done</span></td><td>C10</td></tr><tr><td>PERF-f, PERF-g start, frames</td><td><span class="good">done</span></td><td><code>SignalsTest</code>, C4</td></tr><tr><td>PERF-h TTID, TTFD</td><td><span class="good">done</span></td><td><code>SignalsTest</code>, C4</td></tr><tr><td>PERF-k, API-c spans</td><td><span class="good">done</span></td><td><code>SignalsTest</code>, C9</td></tr><tr><td>NET-a, NET-b, FWK-e OkHttp and propagation</td><td><span class="good">done for clients with <code>.ouo()</code></span></td><td><code>SdkTest</code>, C5</td></tr><tr><td>INT-a, INT-c, INT-e taps, rage, error</td><td><span class="good">done</span></td><td><code>SignalsTest</code>, C6</td></tr><tr><td>NAV-c, NAV-e, NAV-f screens, lifecycle</td><td><span class="good">done</span></td><td><code>SdkTest</code>, C7</td></tr><tr><td>RPL-b, c, e, g replay, modes, masking</td><td><span class="good">done</span></td><td>C8, pixel tests</td></tr><tr><td>RPL-i Compose replay (N86)</td><td><span class="good">done: every window, Compose masked per element; what cannot be read is covered</span></td><td><code>ComposeMaskTest</code>, <code>RecorderTest</code></td></tr><tr><td>USR-a, USR-c user and attributes (N94)</td><td><span class="good">done</span></td><td><code>PipelineTest</code></td></tr><tr><td>LOG-a, LOG-c, API-e logs, OTel interop</td><td><span class="good">done</span></td><td><code>SdkTest</code></td></tr><tr><td>SMP-a, d, e sampling, bypass, buffer</td><td><span class="good">done</span></td><td><code>PipelineTest</code></td></tr><tr><td>PRV-a consent</td><td><span class="good">done, one switch, not per category</span></td><td><code>PipelineTest</code>, <code>SdkTest</code></td></tr><tr><td>PRV-b..f</td><td><span class="good">done</span></td><td><code>ValuesTest</code>, <code>PipelineTest</code></td></tr><tr><td>TRN-a, b, d..g delivery</td><td><span class="good">done</span></td><td><code>PipelineTest</code>, C11</td></tr><tr><td>CFG-a..d config, switches, drops</td><td><span class="good">done</span></td><td><code>ValuesTest</code></td></tr><tr><td>API-a events</td><td><span class="good">done</span></td><td>C9</td></tr><tr><td>SYM-c mapping and NDK symbols</td><td><span class="warn">partly: <code>app.build_id</code> is on the resource; no upload or retrace (N110, PR 210)</span></td><td>C1</td></tr><tr><td>REL-a, REL-b</td><td><span class="good">done; crash-free is counted from records, users by the app&#x27;s <code>setUser</code></span></td><td>C1, C2</td></tr><tr><td>GR-KILL-2, GR-KILL-3 switch-off from the server</td><td><span class="bad">not done</span>: the collector has no such answer (spec question 5), so no ouo SDK has it</td><td>none</td></tr></table></div>
+
+<h2>2. Conformance</h2>
+<p>The minified sample against a local stack through a proxy that refuses, breaks and restores the collector. The checker reads Loki, Tempo and Muninn, and the sessions with <code>libs/ouo-go</code>.</p>
+<div class="scroll"><table><tr><th>Check</th><th>Result</th><th>What it saw</th></tr><tr><td>C1.1</td><td><span class="good">pass</span></td><td>534fcadb45ac47569b535604463341e2 ended with background, 1c7234e27e6948a3b8306ac1291237ea names it</td></tr><tr><td>C2.1</td><td><span class="good">pass</span></td><td>java.lang.IllegalArgumentException on Cart, 14 last events, session errored</td></tr><tr><td>C2.2</td><td><span class="good">pass</span></td><td>java.lang.IllegalStateException on Home, ended 5 ms from the crash</td></tr><tr><td>C2.3</td><td><span class="good">pass</span></td><td>started 353 ms before the crash, ended 3 ms from it</td></tr><tr><td>C3.1</td><td><span class="good">pass</span></td><td>one hang of 3130 ms on Cart</td></tr><tr><td>C3.2</td><td><span class="good">pass</span></td><td>cause memory</td></tr><tr><td>C4.1</td><td><span class="good">pass</span></td><td>cold start 526 ms, TTID Home 526, Products 68, Cart 99 ms, 166 frames</td></tr><tr><td>C4.2</td><td><span class="good">pass</span></td><td>Home TTFD 768 ms</td></tr><tr><td>C5.1</td><td><span class="good">pass</span></td><td>trace 2d48ff659647d6e1ed6b15669aecbc6, baggage not sent</td></tr><tr><td>C6.1</td><td><span class="good">pass</span></td><td>view types Button, Button, TextView, Button</td></tr><tr><td>C7.1</td><td><span class="good">pass</span></td><td>three screens, the funnel counts the session at step 3</td></tr><tr><td>C8.1</td><td><span class="good">pass</span></td><td>2 and 2 frames</td></tr><tr><td>C8.2</td><td><span class="good">pass</span></td><td>3 chunks masked; the suite saw text, inputs, images and web views masked</td></tr><tr><td>C8.3</td><td><span class="good">pass</span></td><td>the replay ends 6 ms from the crash (crash)</td></tr><tr><td>C9.1</td><td><span class="good">pass</span></td><td>trace aa9fb42ce7a883c0154bb2fda688a8a5</td></tr><tr><td>C10.1</td><td><span class="good">pass</span></td><td>id 97b37fc07f9b468ea0149b0d57dc43a7, next frame 0 ms after</td></tr><tr><td>C11.1</td><td><span class="good">pass</span></td><td>7 request(s) refused, the events arrived with the next launch</td></tr><tr><td>C11.2</td><td><span class="good">pass</span></td><td>65 requests, all gzip</td></tr><tr><td>C11.3</td><td><span class="good">pass</span></td><td>500 sent once, 503 then 200, the later step arrived</td></tr><tr><td>WIRE</td><td><span class="good">pass</span></td><td>131 records and 3 spans</td></tr><tr><td>READER</td><td><span class="good">pass</span></td><td>13 sessions</td></tr></table></div>
+
+<h2>3. Overhead</h2>
+<p>The same app without the SDK, with it, and with it and replay on, in turns on one API 35 emulator: 15 cold starts and 3 scroll runs each. Median, then lowest and highest. <strong>An emulator on a busy Mac shows a difference between builds, not what a phone would measure.</strong> With 3 scroll runs, the frame figures only say that no large difference shows.</p>
+<h3>Compiled whole, as after an idle night</h3>
+<div class="scroll"><table><tr><th></th><th>Without the SDK</th><th>With it</th><th>With replay on</th></tr><tr><td>Cold start, ms (median)</td><td>515 <span class="muted">396–590</span></td><td>548 <span class="muted">420–617</span></td><td>479 <span class="muted">421–603</span></td></tr><tr><td><code>Ouo.start</code> on the main thread, µs</td><td>0 <span class="muted">0–0</span></td><td>8,168 <span class="muted">3,102–28,248</span></td><td>4,364 <span class="muted">2,152–22,553</span></td></tr><tr><td>Frame time p50, ms</td><td>31 <span class="muted">28–36</span></td><td>30 <span class="muted">30–30</span></td><td>28 <span class="muted">27–34</span></td></tr><tr><td>Frame time p90, ms</td><td>42 <span class="muted">34–57</span></td><td>44 <span class="muted">40–44</span></td><td>36 <span class="muted">31–53</span></td></tr><tr><td>Frame time p99, ms</td><td>53 <span class="muted">48–113</span></td><td>65 <span class="muted">61–73</span></td><td>48 <span class="muted">38–121</span></td></tr><tr><td>Janky frames, %</td><td>8.26 <span class="muted">3.56–20.81</span></td><td>9.22 <span class="muted">6.31–9.81</span></td><td>3.98 <span class="muted">1.73–19.4</span></td></tr><tr><td>CPU for 10 flings, ms</td><td>2,280 <span class="muted">2,180–2,350</span></td><td>2,290 <span class="muted">2,280–2,300</span></td><td>2,330 <span class="muted">2,220–2,360</span></td></tr><tr><td>Memory (PSS), KB</td><td>17,322 <span class="muted">17,263–17,363</span></td><td>20,493 <span class="muted">20,439–23,062</span></td><td>23,643 <span class="muted">23,547–25,045</span></td></tr><tr><td>Bytes sent for 10 flings</td><td>0 <span class="muted">0–0</span></td><td>3,020 <span class="muted">3,016–3,027</span></td><td>11,587 <span class="muted">11,550–15,995</span></td></tr><tr><td>Requests</td><td>0 <span class="muted">0–0</span></td><td>4 <span class="muted">4–4</span></td><td>7 <span class="muted">7–7</span></td></tr></table></div>
+<h3>With the baseline profile only, as right after an install from Play</h3>
+<div class="scroll"><table><tr><th></th><th>Without the SDK</th><th>With it</th><th>With replay on</th></tr><tr><td>Cold start, ms (median)</td><td>510 <span class="muted">405–709</span></td><td>483 <span class="muted">412–701</span></td><td>517 <span class="muted">412–1,063</span></td></tr><tr><td><code>Ouo.start</code> on the main thread, µs</td><td>0 <span class="muted">0–0</span></td><td>2,596 <span class="muted">1,483–10,574</span></td><td>3,537 <span class="muted">2,175–27,697</span></td></tr><tr><td>Frame time p50, ms</td><td>32 <span class="muted">28–34</span></td><td>29 <span class="muted">27–32</span></td><td>29 <span class="muted">28–40</span></td></tr><tr><td>Frame time p90, ms</td><td>48 <span class="muted">32–57</span></td><td>34 <span class="muted">34–48</span></td><td>53 <span class="muted">32–53</span></td></tr><tr><td>Frame time p99, ms</td><td>89 <span class="muted">46–129</span></td><td>85 <span class="muted">53–109</span></td><td>85 <span class="muted">46–400</span></td></tr><tr><td>Janky frames, %</td><td>11.98 <span class="muted">4.02–26.67</span></td><td>4.91 <span class="muted">4.65–18.69</span></td><td>12.92 <span class="muted">3.08–28.26</span></td></tr><tr><td>CPU for 10 flings, ms</td><td>2,310 <span class="muted">2,170–2,360</span></td><td>2,210 <span class="muted">2,080–2,280</span></td><td>2,360 <span class="muted">2,280–2,440</span></td></tr><tr><td>Memory (PSS), KB</td><td>16,740 <span class="muted">16,722–17,024</span></td><td>19,560 <span class="muted">19,475–22,217</span></td><td>22,794 <span class="muted">22,598–22,864</span></td></tr><tr><td>Bytes sent for 10 flings</td><td>0 <span class="muted">0–0</span></td><td>3,023 <span class="muted">3,022–3,034</span></td><td>16,049 <span class="muted">16,042–16,324</span></td></tr><tr><td>Requests</td><td>0 <span class="muted">0–0</span></td><td>4 <span class="muted">4–4</span></td><td>7 <span class="muted">7–7</span></td></tr></table></div>
+
+<h2>4. Soak</h2><p class="warn">Running, not finished yet.</p>
+
+<h2>5. The host app is safe</h2>
+<div class="scroll"><table><tr><th>What was tried</th><th>What happened</th><th>Test</th></tr>
+<tr><td>An exception at every seam of the SDK, one at a time, then an <code>OutOfMemoryError</code> at all of them</td><td>Taps, requests, return values and the app's own exceptions stay as they are without the SDK</td><td><code>aFaultAtEverySeamChangesNothing</code></td></tr>
+<tr><td>Repeated internal errors</td><td>The SDK removes its hooks and stays off; it can be started again</td><td><code>itTurnsItselfOff</code></td></tr>
+<tr><td><code>beforeSend</code>, URL sanitizer and screen namer that throw</td><td>Records still arrive, the SDK stays on</td><td><code>appHooksThatThrow&hellip;</code></td></tr>
+<tr><td>A stand-in crash handler before and after ours, and a stand-in window callback on top of ours</td><td>All are called once, and stay in place after <code>shutdown</code></td><td><code>anotherCrashReporter&hellip;</code>, <code>anotherSdksWindowCallback&hellip;</code></td></tr>
+<tr><td>A folder that cannot be made, garbage in every file</td><td>Sent from memory; garbage is dropped</td><td><code>badDisksAndFiles</code></td></tr>
+<tr><td>Eight threads calling everything while the SDK starts and stops 20 times</td><td>No exception, no deadlock</td><td><code>callsFromEverywhere&hellip;</code></td></tr>
+<tr><td>StrictMode with every detector</td><td>No disk or network on the main thread, no leaked closeable from the SDK</td><td><code>noStrictModeViolationIsOurs</code></td></tr>
+<tr><td>Activities opened and finished with replay on</td><td>None is kept</td><td><code>noActivityIsKept</code></td></tr>
+<tr><td>A second process of the same app</td><td>It has its own session and files</td><td><code>aSecondProcessIsOnItsOwn</code></td></tr>
+<tr><td>Offline, a refused and a slow collector, a clock that jumps</td><td>Records wait on disk and arrive once</td><td><code>offlineThenBack</code>, C11, <code>SessionTest</code></td></tr>
+
+</table></div>
+<p class="muted">The instrumented tests of <code>sdk</code> and <code>replay</code> pass on API 24, 35 and 36.1. On API 24 the StrictMode tests need API 28 and the video tests need API 26, so they do not run there.</p>
+
+
+<h2>6. What the device runs found</h2>
+<ul>
+<li>A crash report could be lost at the next start: the worker loaded it before it knew the folder.</li>
+<li>After <code>kill -9</code> the system's exit record arrives later than a fast restart, so the termination was not reported.</li>
+<li>A splash screen's late <code>stopped</code> looked like the background: replay stopped for good.</li>
+<li>Two threads leaked on every <code>shutdown</code>, and <code>flush</code> did not answer after an internal failure.</li>
+<li>A minified app with <code>compileSdk</code> below 35 did not build.</li>
+<li>A long press that opens a screen was not recorded, and feedback on a still screen had no frame.</li>
+</ul>
+<p>All are fixed, each with a test or a conformance check.</p>
+
+<h2>7. Not verified</h2>
+<ul>
+<li>No physical phone, and no client's app.</li>
+<li>Battery. CPU is measured for a scroll only.</li>
+<li>Compose was run on 1.7.6 with material3 1.3.1 only.</li>
+<li>The React Native module was compiled in a host app after the replay changes, not run on a device.</li>
+<li>Conformance and the instrumented tests ran by hand; CI compiles them and runs the JVM tests.</li>
+<li>No other vendor's SDK was put in the app. The tests install a stand-in crash handler and a stand-in window callback.</li>
+<li>Nothing was published to Maven Central.</li>
+</ul>
+</main>
+<script>
+document.getElementById("t").onclick = () => { const r = document.documentElement; const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; };
+</script>
+</body>
+</html>
