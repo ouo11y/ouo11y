@@ -162,10 +162,10 @@ Subclasses match through their superclasses. A copy made with `snapshotView` is 
 Not recognised, so mask the view yourself: what a view, a layer or its delegate draws (`draw(_:)`), text drawn as
 a `CAShapeLayer` path, and the copies of a `CAReplicatorLayer`.
 
-Masking fails closed: rectangles are painted before the frame leaves the capture; a frame is dropped, not
-guessed, while a masked view moves or a screen slides in (so a text
-that never stops moving leaves the replay without frames as long as it is on screen: unmask it if it is no secret); a view fading out stays masked until it is gone; a
-subtree deeper than the walk's limit is masked whole.
+Masking fails closed: rectangles are painted before the frame leaves the capture. A frame is dropped, not
+guessed, while a masked view moves or a screen slides in. So masked text that never stops moving (a ticker)
+leaves the replay without frames as long as it is on screen: unmask it if it is no secret. A view fading out
+stays masked until it is gone; a subtree deeper than the walk's limit is masked whole.
 
 `replay.mode = "pixel/video"` records 5 s H.264 segments with the recorder core of sentry-cocoa 9.33.0 (MIT,
 `NOTICE`, `THIRD_PARTY_NOTICES`, `scripts/sentry-core-sync.sh`), under the same mask plan.

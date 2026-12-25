@@ -246,6 +246,26 @@ import UIKit
         #expect(covers(r, playing.frame) && covers(r, lit.frame) && !covers(r, empty.frame), "\(r)")
     }
 
+    /// A looping image changes in place: masked, not a screen without frames.
+    @Test func APlayingImageViewIsMaskedWhereItIs() async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        func picture(_ c: UIColor) -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) } }
+        let playing = UIImageView(frame: CGRect(x: 10, y: 100, width: 40, height: 40))
+        playing.animationImages = [picture(.red), picture(.blue)]
+        playing.animationDuration = 0.2
+        w.rootViewController!.view.addSubview(playing)
+        playing.startAnimating()
+        for _ in 0..<5 {
+            try await Task.sleep(nanoseconds: 70_000_000)
+            let layer = playing.layer
+            let keys = (layer.animationKeys() ?? []).map { "\($0): \(layer.animation(forKey: $0).map { "\(type(of: $0)) \(($0 as? CAPropertyAnimation)?.keyPath ?? "-")" } ?? "nil")" }
+            let plan = ReplayMaskPlanner(rules: RedactionRules()).plan(w)
+            guard case .mask(let r) = plan else { Issue.record("\(plan) \(keys) bounds \(layer.bounds) shown \(layer.presentation()?.bounds ?? .null)"); continue }
+            #expect(covers(r, playing.frame))
+        }
+    }
+
     /// A queue that always has a next block may never empty its autorelease pool.
     @Test func ABacklogKeepsNothingAlive() async {
         final class Token: NSObject {

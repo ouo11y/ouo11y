@@ -20,7 +20,7 @@ enum ViewTreeBuilder {
     /// still covers it. Any other key path (position, bounds, transform, or one we do not know, or
     /// an animation that is not a property animation) counts as moving, so masking fails closed.
     private static let inPlaceKeyPaths: Set<String> = [
-        "opacity", "backgroundColor", "contents", "borderColor", "borderWidth", "cornerRadius",
+        "opacity", "backgroundColor", "contents", "contentsMultiplyColor", "borderColor", "borderWidth", "cornerRadius",
         "shadowOpacity", "shadowColor", "shadowRadius", "shadowOffset", "shadowPath", "filters",
     ]
 

@@ -35,7 +35,8 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - A record held in `beforeSend` while consent was withdrawn was still sent.
 - A kill in the middle of a triggered replay lost its trigger.
 - Images in layer contents, snapshot copies and layers added without their view were not masked; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
-- SwiftUI text that moves or fades in was readable: SwiftUI animates it in the render tree only; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- SwiftUI text that moves or fades in was readable: iOS 27 animates it in the render tree only, iOS 26 moves the model with the render a frame behind (CI on iOS 26.4 found that one); see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- An error or a feedback in the moment the launch delivers the records that waited could overtake the steps before it (CI found it).
 - C8.3 failed one run in eight because of the golden app's own [pulse](../../../kb/client-sdk-ios/testing/golden-app-pulse.md).
 
 ## Choices
