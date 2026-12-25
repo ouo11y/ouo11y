@@ -163,10 +163,14 @@ class Capturer {
     _composited = true;
     if (_nextAtUs > clock.elapsedUs()) return;
     final found = _Found(boundary);
+    // The walk asks painters of the app what they draw; one that takes a screenshot comes back here.
+    _busy = true;
     try {
       found.masks = _finder.find(context, boundary);
     } catch (e) {
       found.error = e;
+    } finally {
+      _busy = false;
     }
     // A second time in one frame: painted again, or a screenshot. Either may be right, so both count.
     if (_found case final first? when identical(first.boundary, boundary)) found.join(first);

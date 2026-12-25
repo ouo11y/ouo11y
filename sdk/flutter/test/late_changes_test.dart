@@ -61,6 +61,19 @@ class _OnDisposeState extends State<_OnDispose> {
   Widget build(BuildContext context) => const SizedBox(width: 10, height: 10);
 }
 
+class _Painter extends CustomPainter {
+  const _Painter(this.run);
+  final VoidCallback run;
+  @override
+  void paint(Canvas canvas, Size size) {
+    run();
+    canvas.drawRect(Offset.zero & size, Paint());
+  }
+
+  @override
+  bool shouldRepaint(_) => false;
+}
+
 int _reddish(Uint8List d) {
   var n = 0;
   for (var i = 0; i < d.length; i += 4) {
@@ -198,6 +211,51 @@ void main() {
           expect(listEquals(r.screens[i], without.screens[i]), isTrue, reason: 'the screen of the app, frame $i');
         }
       });
+
+  testWidgets('a painter that takes a screenshot of the app: the masks are looked for once', (t) async {
+    final outside = GlobalKey();
+    final pictures = <int>[];
+    var asked = 0;
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: outside,
+        child: OuoRoot(
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: [
+                const Text('SECRET', style: _red),
+                CustomPaint(
+                  size: const Size(50, 50),
+                  painter: _Painter(() {
+                    // Stops by itself, so that a fault here fails the test and not the process.
+                    if (++asked > 50) return;
+                    final layer = outside.currentContext!.findRenderObject()!.debugLayer as OffsetLayer?;
+                    layer?.toImage(const Rect.fromLTWH(0, 0, 50, 50)).then((i) => i.dispose());
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final c = Capturer(
+      options: const OuoReplayOptions(enabled: true),
+      clock: _Fast(),
+      guard: Guard(),
+      android: false,
+      onDropped: (_) {},
+      onPicture: (p, _, _) async => pictures.add(_reddish(p.pixels)),
+    )..start();
+    asked = 0;
+    t.binding.scheduleFrame();
+    await t.pump(const Duration(milliseconds: 16));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    expect(pictures, [0]);
+    expect(asked, 1);
+    c.stop();
+  });
 
   testWidgets('a root that is not in the frame: no picture, and no frames asked for', (t) async {
     final pictures = <int>[];

@@ -11,7 +11,7 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 
 ## Verified
 
-- `flutter analyze` clean; 202 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
+- `flutter analyze` clean; 203 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
 - Conformance: 21 of 21 on an Android emulator, 20 of 21 on an iOS simulator. The one failure, C8.3 (the replay of a crashed session), needs the replay core of the Swift pull request.
 - Masking: 0 readable pixels in 61 pictures on Android and 79 on iOS, and in 74 on Android with Skia before the review; the control finds all four colours in a plain screenshot.
 - No leak: 14 minutes of scrolling with replay settle at 85 to 91 MB (60 without); 22 minutes of an earlier build with a forced collection every minute stayed at 82 to 84 MB.
