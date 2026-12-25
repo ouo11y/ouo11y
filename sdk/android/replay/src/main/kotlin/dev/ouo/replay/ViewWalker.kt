@@ -139,7 +139,8 @@ internal class ViewWalker(
       val now = view.parent
       // Under a hidden parent it was not visited, and is not drawn.
       if (now === from && from != null && from.indexOfChild(view) >= 0) continue
-      if (!inTree(view)) out += view to from
+      // Without a parent it is drawn only while it animates out: a list's recycled rows are attached too.
+      if (if (now == null) view.animation != null else !inTree(view)) out += view to from
     }
     return out
   }

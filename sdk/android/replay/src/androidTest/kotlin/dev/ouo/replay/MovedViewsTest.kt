@@ -133,4 +133,35 @@ class MovedViewsTest {
     }
     assertHidden(ReplayLab().record(a, 800))
   }
+
+  /** The rows a list recycles stay attached without being drawn: they must not cover the list. */
+  @Test fun aScrolledListIsNotCovered() = screen { a ->
+    lateinit var list: android.widget.ListView
+    ins.runOnMainSync {
+      list = android.widget.ListView(a)
+      list.adapter = object : android.widget.BaseAdapter() {
+        override fun getCount() = 200
+
+        override fun getItem(i: Int) = i
+
+        override fun getItemId(i: Int) = i.toLong()
+
+        override fun getView(i: Int, old: View?, parent: android.view.ViewGroup): View = old ?: LinearLayout(a).apply {
+          addView(a.secret())
+          addView(View(a).apply { setBackgroundColor(Color.GREEN) }, 150, 150)
+        }
+      }
+      a.root.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+    val lab = ReplayLab()
+    lab.start(a)
+    Thread.sleep(600)
+    repeat(4) {
+      ins.runOnMainSync { list.scrollListBy(1_500) }
+      Thread.sleep(400)
+    }
+    val shots = lab.finish(ReplayLab.showing(Color.GREEN))
+    assertHidden(shots)
+    ReplayLab.assertSeen(shots, Color.GREEN, "the list")
+  }
 }
