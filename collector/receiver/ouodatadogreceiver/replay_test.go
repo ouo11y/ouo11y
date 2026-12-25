@@ -132,7 +132,6 @@ func TestReplayDrops(t *testing.T) {
 	}
 }
 
-// Muninn takes 16 MiB in one export.
 // A segment that comes late does not move the keyframe back for the next ones.
 func TestLateSegment(t *testing.T) {
 	var s stream
@@ -146,6 +145,7 @@ func TestLateSegment(t *testing.T) {
 	}
 }
 
+// Muninn takes 16 MiB in one export.
 func TestReplayIsSplit(t *testing.T) {
 	var parts []part
 	var metas []string

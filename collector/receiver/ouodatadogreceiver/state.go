@@ -59,7 +59,7 @@ type view struct {
 	start     time.Time
 	version   float64
 	full      bool      // that version came as a whole view, not as an update
-	reported  float64   // the version of the last datadog.view record that was not partial
+	reported  bool      // that version is out as a datadog.view record, not a partial one
 	navigated bool      // the navigation record is out
 	vitals    bool      // the web vitals are out
 	data      *viewData // nil once idle

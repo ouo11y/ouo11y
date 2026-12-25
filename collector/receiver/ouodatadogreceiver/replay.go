@@ -201,7 +201,8 @@ func (m segmentMeta) full() bool { return m.HasFullSnapshot != nil && *m.HasFull
 
 // advance returns the sequence number of the view's next segment. A browser
 // numbers them itself, so a chunk keeps its place whatever the bridge
-// remembers; one that comes late does not know its keyframe and names itself. A mobile SDK does not, and Muninn refuses a second chunk for a
+// remembers; one that comes late does not know its keyframe and names itself.
+// A mobile SDK does not number them, and Muninn refuses a second chunk for a
 // number, so a bridge that forgot the view goes on in a new stream.
 func (s *stream) advance(viewID string, m segmentMeta) (seq, keyframe int64, ok bool) {
 	if m.IndexInView != nil {

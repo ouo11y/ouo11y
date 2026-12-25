@@ -343,6 +343,23 @@ func TestWholeViewAfterItsUpdate(t *testing.T) {
 	wantAttrs(t, tr.send("rum", whole).one(t, "datadog.view").Attributes(), want)
 }
 
+func TestViewWithoutVersionIsReportedOnce(t *testing.T) {
+	tr := newTestTranslator()
+	got := tr.send("rum", strings.Replace(viewEvent("browser", 1, `,"is_active":false`, ""), `"document_version":1`, "", 1))
+	got.add(tr.finishAll())
+	got.one(t, "datadog.view")
+}
+
+// The whole view may repeat, in a later request, an update that ended the view.
+func TestWholeViewRepeatsAnUpdate(t *testing.T) {
+	tr := newTestTranslator()
+	got := tr.send("rum", viewEvent("android", 6, "", ""))
+	got.logs = append(got.logs, tr.send("rum", strings.Replace(viewEvent("android", 7, `,"is_active":false`, ""), `"view"`, `"view_update"`, 1)).logs...)
+	got.logs = append(got.logs, tr.send("rum", viewEvent("android", 7, `,"is_active":false`, "")).logs...)
+	got.add(tr.finishAll())
+	got.one(t, "datadog.view")
+}
+
 // Android writes a state as an update and then, with the same version, in full.
 func TestUpdateThenFullView(t *testing.T) {
 	full := strings.Replace(viewEvent("android", 7, `,"is_active":false`, ""), `"`+sid+`"`, `"`+sid+`","is_active":false`, 1)
@@ -525,9 +542,9 @@ func TestNoQueryValues(t *testing.T) {
 		for name, in := range map[string][2]string{
 			"network error": {"rum", event(source, "error", `"error":{"id":"e","source":"network","message":"GET `+u+`","resource":{"method":"GET","url":"`+u+`","status_code":0}}`)},
 			"exception":     {"rum", event(source, "error", `"error":{"id":"e","source":"source","message":"bad `+u+`","stack":"X: `+u+`\n at a","causes":[{"message":"`+u+`"}]}`)},
-			"custom":        {"rum", event(source, "action", `"action":{"type":"custom","target":{"name":"`+u+`"}},"context":{"link":"shop://pay?token=SECRET"}`)},
+			"custom":        {"rum", event(source, "action", `"action":{"type":"custom","target":{"name":"`+u+`"}},"context":{"link":"shop://pay?token=SECRET","url.full":"`+u+`","request_url.full":"`+u+`"}`)},
 			"log":           {"logs", fmt.Sprintf(`{"date":%d,"message":"GET %s","status":"error","link":%q,"error":{"message":%q,"stack":%q}}`, at, u, u, u, u)},
-			"span":          {"spans", `{"spans":[{"trace_id":"1","span_id":"2","name":"a","resource":"GET ` + u + `","start":1,"meta":{"http.url":"` + u + `","link":"` + u + `"}}]}`},
+			"span":          {"spans", `{"spans":[{"trace_id":"1","span_id":"2","name":"GET ` + u + `","resource":"GET ` + u + `","start":1,"meta":{"http.url":"` + u + `","link":"` + u + `"}}]}`},
 		} {
 			out := newTestTranslator().translate(job{project: testProject(), target: target{track: in[0]}, source: source, body: []byte(in[1]), receivedAt: testNow})
 			if len(out) == 0 {

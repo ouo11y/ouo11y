@@ -720,7 +720,7 @@ func seal(a pcommon.Map) (size int) {
 	for k, v := range a.All() {
 		size += len(k) + 8
 		if v.Type() == pcommon.ValueTypeStr {
-			if !strings.HasSuffix(k, "url.full") && strings.Contains(v.Str(), "://") { // those went through sanitizeURL
+			if k != "url.full" && k != "browser.document.url.full" && strings.Contains(v.Str(), "://") { // those went through sanitizeURL
 				v.SetStr(sanitizeText(v.Str()))
 			}
 			size += len(v.Str())

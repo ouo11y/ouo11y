@@ -368,7 +368,6 @@ func TestCutAnswerStaysCut(t *testing.T) {
 	}
 }
 
-// A page that unloads hangs up right after its beacon.
 // An answer whose body stops coming holds neither the SDK nor the translation.
 func TestStalledAnswer(t *testing.T) {
 	release := make(chan struct{})
@@ -394,6 +393,7 @@ func TestStalledAnswer(t *testing.T) {
 	}
 }
 
+// A page that unloads hangs up right after its beacon.
 func TestClientHangUpDoesNotCancelTheForward(t *testing.T) {
 	arrived, done := make(chan struct{}), make(chan error, 1)
 	up := newUpstream(t, func(w http.ResponseWriter, req *http.Request) {

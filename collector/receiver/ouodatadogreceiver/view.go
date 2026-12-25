@@ -118,6 +118,9 @@ func (t *translator) view(r *record, line []byte, start float64, leaving bool) (
 	if v.version > 0 && version <= v.version && (version < v.version || !full || v.full) {
 		return nil // a state the bridge already has, or a later one
 	}
+	if version > v.version || version == 0 {
+		v.reported = false
+	}
 	v.version, v.full = version, full
 	if v.data == nil || full {
 		v.data = &viewData{partial: !full}
@@ -317,13 +320,11 @@ func (t *translator) vitals(v *view, out *output) {
 // finish reports a view's last state as one datadog.view record. A view that
 // goes on after all (a laptop that slept) reports again, with a higher version.
 func (t *translator) finish(v *view, out *output) {
-	if v.data == nil || v.reported == v.version && v.version > 0 {
+	if v.data == nil || v.reported {
 		return
 	}
 	t.vitals(v, out)
-	if !v.data.partial {
-		v.reported = v.version
-	}
+	v.reported = !v.data.partial
 	d := &v.data.View
 	a := out.event(v.about, v.sess, "datadog.view", v.end(out.observed), plog.SeverityNumberInfo).Attributes()
 	a.PutBool("ouo.event.custom", true)

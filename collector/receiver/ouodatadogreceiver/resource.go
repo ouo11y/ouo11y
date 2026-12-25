@@ -265,7 +265,7 @@ func (t *translator) span(j job, raw []byte, env string, out *output) bool {
 	sp.SetTraceID(traceID)
 	sp.SetSpanID(spanID)
 	sp.SetParentSpanID(parentID)
-	sp.SetName(firstString(truncate(string(s.Name), maxNameBytes*2), "span"))
+	sp.SetName(firstString(sanitizeText(truncate(string(s.Name), maxNameBytes*2)), "span"))
 	sp.SetKind(ptrace.SpanKindInternal)
 	if s.meta["span.kind"] == "client" && s.meta["http.url"] != "" {
 		sp.SetKind(ptrace.SpanKindClient)
