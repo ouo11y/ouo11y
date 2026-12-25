@@ -134,3 +134,16 @@ test("the demo backend's server span is a child of the caller's, with the sessio
   assert.equal(attr(second.attributes, "http.response.status_code").intValue, "500");
   assert.equal(got[0].headers.authorization, SECRET);
 });
+
+test("an app that dies before its answer: the request arrived, and the proxy goes on", async (t) => {
+  const { url, got, log, post, mode } = await setup(t);
+  await mode("slow");
+  const req = http.request(`${url}/v1/logs`, { method: "POST" });
+  req.on("error", () => {});
+  req.end("last words");
+  setTimeout(() => req.destroy(), 30);
+  while (log.length < 1) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(got.length, 1);
+  assert.equal(log[0].status, 200);
+  assert.equal((await post("next")).status, 200);
+});

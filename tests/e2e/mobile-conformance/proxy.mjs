@@ -73,16 +73,20 @@ export function createProxy({ target, run, auth, log, slowMs = 3000 }) {
 
   async function forward(req, res, body) {
     const { host, connection, "transfer-encoding": _, ...headers } = req.headers;
+    let up;
     try {
-      const up = await send(target.replace(/\/$/, "") + req.url, req.method, { ...headers, "content-length": body.length }, body);
-      const { connection: _c, "keep-alive": _k, "transfer-encoding": _t, ...back } = up.headers;
-      res.writeHead(up.statusCode, back);
-      pipeline(up, res, () => {}); // a side that goes away ends both
-      return up.statusCode;
+      up = await send(target.replace(/\/$/, "") + req.url, req.method, { ...headers, "content-length": body.length }, body);
     } catch {
       res.writeHead(502).end();
       return 502;
     }
+    if (res.destroyed) up.resume(); // the app died meanwhile (a crash scenario): its request arrived all the same
+    else {
+      const { connection: _c, "keep-alive": _k, "transfer-encoding": _t, ...back } = up.headers;
+      res.writeHead(up.statusCode, back);
+      pipeline(up, res, () => {}); // a side that goes away ends both
+    }
+    return up.statusCode;
   }
 
   /** The demo backend: answers, and sends its server span as a child of the caller's. */
