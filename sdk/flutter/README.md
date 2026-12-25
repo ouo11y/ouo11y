@@ -46,7 +46,7 @@ Call `init` first thing in `main`. It returns at once; do not wait for it. For a
 | Native | iOS signals, Mach and Objective-C exceptions, Android JVM exceptions, main-thread hangs of 2 s and more, terminations with their cause. Sent at the next launch, with the session, screen and last steps of the run that died |
 | Vitals | App start (process start to first frame), time to initial and full display per screen, slow and frozen frames |
 | HTTP | Everything on `dart:io`: `package:http`, Dio, `Image.network`, WebSocket upgrades. One span and one step each. `traceparent` only to `propagateTo` |
-| Taps | Tap, long press, swipe, with the name of the widget. Text on the screen is never read |
+| Taps | Tap, long press, swipe, with the name of the widget. Text on the screen is never read. Rage taps (four in a second on one control) and taps followed by an unhandled error within two seconds |
 
 ## Screens
 

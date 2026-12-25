@@ -557,6 +557,33 @@ void main() {
     expect(rig.native.of('attach').last.arguments, isEmpty);
   });
 
+  testWidgets('a control tapped again and again, then an error', (tester) async {
+    await tester.runAsync(() => rig.start(config(rig.collector.url)));
+    var taps = 0;
+    await tester.pumpWidget(
+      OuoRoot(
+        child: MaterialApp(
+          home: StatefulBuilder(
+            builder: (_, set) => ElevatedButton(key: const ValueKey('pay'), onPressed: () => set(() => taps++), child: Text('$taps')),
+          ),
+        ),
+      ),
+    );
+    final button = tester.getRect(find.byType(ElevatedButton));
+    // On the label, on the padding: one control.
+    for (final p in [button.center, button.topLeft + const Offset(20, 10), button.center, button.center]) {
+      await tester.tapAt(p);
+      await tester.pump();
+    }
+    expect(taps, 4);
+    Ouo.engine!.unhandledError(StateError('x'), null);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1200)));
+    await tester.runAsync(Ouo.flush);
+    final [error, rage] = rig.collector.named('ouo.user_action.frustration');
+    expect((error['ouo.user_action.frustration.type'], error['ouo.ui.target']), ('error', 'pay'));
+    expect((rage['ouo.user_action.frustration.type'], rage['ouo.user_action.frustration.click_count'], rage['ouo.ui.view_type']), ('rage', 4, 'button'));
+  });
+
   // A navigation cancels the touch that caused it, and that event has no position.
   testWidgets('a long press that navigates is a long press', (tester) async {
     await tester.runAsync(() => rig.start(config(rig.collector.url)));

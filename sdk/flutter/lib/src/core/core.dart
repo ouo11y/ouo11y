@@ -486,6 +486,8 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   void _exception(Object? error, Map<String, Object> own, {int? at}) {
     final link = error == null ? null : _linker.find(error, _telemetry.activeSpan);
     final time = at ?? _clock.now();
+    // [at]: a report from native code, also of the run before.
+    if (own['ouo.exception.handled'] == false && at == null) _frustration.error();
     _when(() {
       if (own['ouo.exception.handled'] == false) _replay?.trigger(own['ouo.exception.kind'] == 'hang' ? 'hang' : 'error');
       final a = {..._screenContext(), if (_locale case final l?) 'ouo.device.locale': l, ...own, if (link != null) 'ouo.exception.trace_link': link.link};
@@ -581,6 +583,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   ({int pointer, Offset at, int time, Touched touched, String screen})? _touch;
   Offset _touchedLast = Offset.zero;
   final _down = <int>{};
+  late final _frustration = Frustration(_clock, (a, at) => _guard.run('frustration', () => _emit('ouo.user_action.frustration', a, at: at)));
 
   @override
   void pointer(PointerEvent e, Element root) {
@@ -603,31 +606,37 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
           final t = _touch;
           if (t == null || t.pointer != e.pointer) return;
           _touch = null;
+          // A cancel has no position: a navigation cancels the touch that caused it.
+          final gesture = gestureOf(_clock.now() - t.time, (e is PointerUpEvent ? e.position : _touchedLast) - t.at);
+          // Taken away before it became more than a touch: nobody tapped.
+          if (e is PointerCancelEvent && gesture == OuoGesture.tap) return;
           final label = config.timeline.tapLabels ? t.touched.label : null;
           _tap(
             label ?? t.touched.viewType,
             config.timeline.tapLabels ? t.touched.path : null,
-            // A cancel has no position: a navigation cancels the touch that caused it.
-            gestureOf(_clock.now() - t.time, (e is PointerUpEvent ? e.position : _touchedLast) - t.at),
+            gesture,
             t.touched.viewType,
             t.time,
             t.screen,
+            control: t.touched.target,
           );
       }
     });
   }
 
-  void _tap(String target, String? path, OuoGesture gesture, String? viewType, int at, String screen) {
+  void _tap(String target, String? path, OuoGesture gesture, String? viewType, int at, String screen, {Object? control}) {
     if (!config.timeline.taps || target.isEmpty) return;
+    final attributes = <String, Object>{
+      'ouo.ui.target': target,
+      'ouo.ui.gesture': gesture.wire,
+      'ouo.ui.path': ?path,
+      'ouo.ui.view_type': ?viewType,
+      if (screen.isNotEmpty) 'app.screen.name': screen,
+    };
+    if (control != null && gesture == OuoGesture.tap) _frustration.tap(control, attributes, at);
     _emit(
       'ui.tap',
-      {
-        'ouo.ui.target': target,
-        'ouo.ui.gesture': gesture.wire,
-        'ouo.ui.path': ?path,
-        'ouo.ui.view_type': ?viewType,
-        if (screen.isNotEmpty) 'app.screen.name': screen,
-      },
+      attributes,
       at: at,
       body: '${gesture.words} $target${viewType != null && viewType != target ? ' ($viewType)' : ''}${screen.isEmpty ? '' : ' on $screen'}',
     );
@@ -920,6 +929,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     _session.stopTimer();
     _contextTimer?.cancel();
     _dropsTimer?.cancel();
+    _frustration.stop();
     _pending.clear();
     _sender.close();
     _finishReady();

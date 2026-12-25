@@ -4,11 +4,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 import 'package:ouo11y_flutter/src/core/taps.dart';
 
+import 'support.dart';
+
 void main() {
   test('gestures', () {
     expect(gestureOf(100, const Offset(2, 2)), OuoGesture.tap);
     expect(gestureOf(600, Offset.zero), OuoGesture.longPress);
     expect(gestureOf(900, const Offset(0, 30)), OuoGesture.swipe);
+  });
+
+  test('frustration: four taps in a second on one control, or an error within two', () {
+    final clock = FakeClock();
+    final got = <(Object?, Object?, Object?)>[];
+    final f = Frustration(clock, (a, at) => got.add((a['ouo.user_action.frustration.type'], a['ouo.user_action.frustration.click_count'], a['ouo.ui.target'])));
+    final a = Object(), b = Object();
+    void taps(Object on, int n, int everyMs) {
+      for (var i = 0; i < n; i++) {
+        f.tap(on, {'ouo.ui.target': identical(on, a) ? 'a' : 'b'}, clock.now());
+        clock.advance(Duration(milliseconds: everyMs));
+      }
+    }
+
+    taps(a, 3, 100);
+    taps(b, 3, 100);
+    taps(a, 6, 400);
+    clock.advance(const Duration(seconds: 2));
+    expect(got, isEmpty);
+    taps(a, 5, 150);
+    clock.advance(const Duration(seconds: 2));
+    expect(got, [('rage', 5, 'a')]);
+    got.clear();
+    taps(a, 4, 50);
+    taps(b, 1, 50);
+    f
+      ..error()
+      ..error();
+    expect(got, [('rage', 4, 'a'), ('error', null, 'b')]);
+    clock.advance(const Duration(seconds: 3));
+    f.error();
+    taps(a, 4, 10);
+    f.stop();
+    clock.advance(const Duration(seconds: 3));
+    f.error();
+    expect(got, hasLength(2));
   });
 
   Future<Touched> touch(WidgetTester tester, Widget child, Finder at) async {
@@ -29,7 +67,7 @@ void main() {
       ),
       find.text('Pay 4111'),
     );
-    expect(t, (label: 'pay', path: 'pay > checkout', viewType: 'button'));
+    expect((t.label, t.path, t.viewType), ('pay', 'pay > checkout', 'button'));
     final s = await touch(
       tester,
       Semantics(
@@ -41,7 +79,7 @@ void main() {
     );
     expect((s.label, s.viewType), ('Close', 'button'));
     final none = await touch(tester, const Center(child: Text('Mona Hassan')), find.text('Mona Hassan'));
-    expect(none, (label: null, path: null, viewType: 'View'));
+    expect((none.label, none.path, none.viewType), (null, null, 'View'));
   });
 
   testWidgets('kinds of control', (tester) async {
