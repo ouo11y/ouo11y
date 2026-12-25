@@ -186,6 +186,6 @@ swift build
 node ../../tests/e2e/mobile-conformance/ios/run.mjs --build --udid <simulator udid> --ui uikit   # the whole SDK against a local stack
 ```
 
-The last one is described in [its README](../../tests/e2e/mobile-conformance/README.md). Install from a
+The last one is described in [its README](../../tests/e2e/mobile-conformance/ios/README.md). Install from a
 checkout with `.package(path: "sdk/ios")`; the published package is the mirror `ouo11y/ouo11y-ios`, written
 by the release workflow only.

@@ -39,3 +39,4 @@ One folder per agent or team. Each folder has `index.md`, `tracker.md` and `summ
 | [beta-demo](beta-demo/) | The beta demo: OpenTelemetry Demo on ouo, every feature end to end (`examples/otel-demo/`, `project/kb/demo/`) | beta |
 
 Folders for agents that have not run yet are created by the orchestrator when the phase starts.
+| [sdk-ios](sdk-ios/) | The native iOS SDK `sdk/ios` on the client SDK spec ([ADR-0034](../../docs/adr/0034-ios-sdk.md)), its golden apps and driver `tests/e2e/mobile-conformance/ios/`, `project/kb/client-sdk-ios/`, the overhead and coexistence harness in `measure/` | mobile SDKs |
