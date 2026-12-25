@@ -181,7 +181,7 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         }
     }
 
-    private static func installCrash(_ session: String, _ startedAt: Double) -> Bool {
+    private static func installCrash(_ session: String, _ startedAt: EpochMillis) -> Bool {
         let ok = OuoCrash.install()
         if !session.isEmpty { OuoCrash.setSession(session, startedAtMs: startedAt) }
         return ok
