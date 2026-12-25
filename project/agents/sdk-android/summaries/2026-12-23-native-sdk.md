@@ -39,6 +39,10 @@ The reviewer broke the first version with probes; each is now a test (`MovedView
 - Runs of one process overlapped: a start right after a `shutdown` waits, on the worker, until the run before it has ended. An old run's denial deleted the new run's crash report.
 - A crash the app's own handler swallowed was reported as the end of the process.
 - Nulls from Java threw, or counted as internal errors.
+- Masks were rounded to the nearest frame pixel and used the width's scale down the screen too: a row of glyph tops showed while a list scrolled. They round outwards now, with one scale per axis.
+- `url.full` of spans the app or an OpenTelemetry instrumentation makes was not sanitised (the React Native SDK leaves it to the app; the spec's PRV-10 does not).
+- Baggage was sent while the user's consent was pending. `traceparent` still is, as in the browser SDK: its ids are random per request and are stored nowhere.
+- A `start` that failed half way left its hooks.
 
 ## Not verified
 

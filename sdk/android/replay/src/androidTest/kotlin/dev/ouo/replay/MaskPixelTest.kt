@@ -3,6 +3,7 @@ package dev.ouo.replay
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -117,6 +118,23 @@ class MaskPixelTest {
     val loc = IntArray(2)
     v.getLocationInWindow(loc)
     return intArrayOf(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+  }
+
+  /** A mask covers every frame pixel its box touches, wherever the scale puts its edges, down to the end of a tall narrow window. */
+  @Test
+  fun aMaskLeavesNoEdge() {
+    val capturer = ScreenCapturer(1000, 50)
+    for ((w, h) in listOf(1080 to 1920, 1080 to 2400, 101 to 2399)) {
+      val scale = capturer.scale(w, h)
+      val bmp = capturer.layerBitmap(w, h, scale)
+      val boxes = (0 until h - 40 step 37).map { y -> Box(y % 7f, y.toFloat(), w - y % 5f, y + 20f) }
+      val canvas = Canvas(bmp)
+      canvas.scale(bmp.width.toFloat() / w, bmp.height.toFloat() / h)
+      val secret = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.MAGENTA }
+      for (b in boxes) canvas.drawRect(b.left, b.top, b.right, b.bottom, secret)
+      capturer.paintMasks(bmp, boxes, bmp.width.toFloat() / w, bmp.height.toFloat() / h)
+      for (y in 0 until bmp.height) for (x in 0 until bmp.width) assertEquals("$w x $h at $x, $y", 0, Color.red(bmp.getPixel(x, y)))
+    }
   }
 
   @Test

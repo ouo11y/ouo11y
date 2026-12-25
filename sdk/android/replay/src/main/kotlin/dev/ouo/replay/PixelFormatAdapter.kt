@@ -20,10 +20,12 @@ internal class PixelLayer(
   val bitmap: Bitmap?,
   /** In pixels of this window. */
   val rects: List<Box>,
-  /** Bitmap pixels per window pixel. */
+  /** Bitmap pixels per window pixel, across. */
   val scale: Float,
   /** Where the window is, in window pixels of the frame's window. */
   val at: Box,
+  /** The same down: each side of the bitmap is rounded to whole pixels, which shifts the masks of a tall window. */
+  val scaleY: Float = scale,
 )
 
 /**
@@ -40,6 +42,8 @@ internal class PixelLook(
   val scale: Double,
   val reason: FrameReason,
   val layers: List<PixelLayer> = emptyList(),
+  /** [windowScale] down: each side of the bitmap is rounded to whole pixels. */
+  val windowScaleY: Float = windowScale,
 ) : ReplayLook
 
 /**

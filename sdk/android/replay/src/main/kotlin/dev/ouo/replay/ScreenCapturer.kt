@@ -14,6 +14,8 @@ import dev.ouo.replay.core.Patch
 import dev.ouo.replay.core.PixelFrames
 import dev.ouo.replay.core.TileDiffer
 import java.io.ByteArrayOutputStream
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -143,30 +145,32 @@ internal class ScreenCapturer(maxLongestSide: Int, jpegQuality: Int) {
    * under a dialog does not hide the dialog. A window without a copy is a black rectangle.
    */
   fun flatten(look: PixelLook) {
-    paintMasks(look.bitmap, look.rects, look.windowScale)
+    paintMasks(look.bitmap, look.rects, look.windowScale, look.windowScaleY)
     if (look.layers.isEmpty()) return
     val canvas = Canvas(look.bitmap)
-    val s = look.windowScale
+    val sx = look.windowScale
+    val sy = look.windowScaleY
     for (layer in look.layers) {
-      val at = RectF(layer.at.left * s, layer.at.top * s, layer.at.right * s, layer.at.bottom * s)
+      val at = RectF(layer.at.left * sx, layer.at.top * sy, layer.at.right * sx, layer.at.bottom * sy)
       val bmp = layer.bitmap
       if (bmp == null) {
-        canvas.drawRect(at, black)
+        canvas.drawRect(floor(at.left), floor(at.top), ceil(at.right), ceil(at.bottom), black)
         continue
       }
-      paintMasks(bmp, layer.rects, layer.scale)
+      paintMasks(bmp, layer.rects, layer.scale, layer.scaleY)
       canvas.drawBitmap(bmp, null, at, smooth)
     }
   }
 
   /**
-   * Paints [rects] (window pixels) black on [bmp] at [scale] frame pixels per window pixel. Every
+   * Paints [rects] (window pixels) black on [bmp] at [scale] frame pixels per window pixel across and [scaleY] down. Every
    * pixel recorder masks with this, so `pixel/frames` and `pixel/video` hide the same pixels.
+   * Outwards to whole pixels: what is masked shows in every frame pixel it touches.
    */
-  fun paintMasks(bmp: Bitmap, rects: List<Box>, scale: Float) {
+  fun paintMasks(bmp: Bitmap, rects: List<Box>, scale: Float, scaleY: Float = scale) {
     if (rects.isEmpty()) return
     val canvas = Canvas(bmp)
-    for (r in rects) canvas.drawRect(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale, black)
+    for (r in rects) canvas.drawRect(floor(r.left * scale), floor(r.top * scaleY), ceil(r.right * scale), ceil(r.bottom * scaleY), black)
   }
 
   private fun jpeg(bmp: Bitmap): ByteArray? {

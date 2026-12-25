@@ -541,9 +541,9 @@ internal class ReplayRecorder(private val app: Application, private val config: 
         pacer.spent(c.spent, t1)
         val density = app.resources.displayMetrics.density.let { if (it.isFinite() && it > 0f) it else 1f }
         val layers = (1 until bitmaps.size).map { i ->
-          PixelLayer(bitmaps[i], c.masks[i] ?: emptyList(), bitmaps[i]?.let { it.width / places[i].width } ?: scale, places[i].offset(-origin.left, -origin.top))
+          PixelLayer(bitmaps[i], c.masks[i] ?: emptyList(), bitmaps[i]?.let { it.width / places[i].width } ?: scale, places[i].offset(-origin.left, -origin.top), bitmaps[i]?.let { it.height / places[i].height } ?: scale)
         }
-        compose(PixelLook(bitmap, before, scale, scale * density.toDouble(), c.reason, layers), ts)
+        compose(PixelLook(bitmap, before, scale, scale * density.toDouble(), c.reason, layers, bitmap.height.toFloat() / h), ts)
       }
     }
     for (i in bitmaps.indices) {

@@ -207,6 +207,9 @@ class MovedViewsTest {
     repeat(60) { y += 20f; ins.sendPointerSync(MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 500f, y, 0)); Thread.sleep(16) }
     Thread.sleep(8_000)
     ins.sendPointerSync(MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 500f, y, 0))
-    assertHidden(lab.finish())
+    val shots = lab.finish()
+    // A progress bar that turns keeps Android 7 from ever being idle, and the activity from closing.
+    ins.runOnMainSync { a.root.removeAllViews() }
+    assertHidden(shots)
   }
 }
