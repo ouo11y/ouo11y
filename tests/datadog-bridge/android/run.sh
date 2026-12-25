@@ -51,9 +51,9 @@ until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
   sleep 2
 done
 
-# press <text> [times]: taps the view with that text or hint, waiting up to 40 s for it.
+# press <text> [times]: taps the view with that text or hint, waiting up to 90 s for it.
 press() {
-  local xy end=$((SECONDS + 40))
+  local xy end=$((SECONDS + 90))
   while :; do
     xy=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | tr '>' '\n' | grep -F "=\"$1\"" |
       sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1 | awk '{print int(($1+$3)/2), int(($2+$4)/2)}') || true

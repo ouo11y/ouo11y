@@ -1,0 +1,18 @@
+{
+  "status": 500,
+  "header": {
+    "Access-Control-Allow-Origin": [
+      "*"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "Cross-Origin-Resource-Policy": [
+      "cross-origin"
+    ]
+  },
+  "body": "{\"errors\":[\"datadogtap sink configured to fail\"]}",
+  "body_len": 49,
+  "body_sha256": "82faecf237bbc3c776161d6fd1a8af78c5368acf6cc00288e49480513bc320da",
+  "duration_ms": 0.812
+}

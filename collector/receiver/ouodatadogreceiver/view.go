@@ -98,33 +98,36 @@ func keepSmall[V any](m map[string]V, ok func(string, V) bool) {
 func hiddenView(name string) bool { return name == "ApplicationLaunch" || name == "Background" }
 
 // view takes in one state of a view (spec section 7.1). start is the earliest
-// view of the session in this request.
-func (t *translator) view(r *record, line []byte, start float64, leaving bool) {
+// view of the session in this request. ended is the view when this was its end.
+func (t *translator) view(r *record, line []byte, start float64, leaving bool) (ended *view) {
 	if r.sess == nil {
-		return
+		return nil
 	}
 	v := t.sessions.view(r.sess, string(r.ev.View.ID))
 	if v == nil {
-		return
+		return nil
 	}
 	r.id = string(r.ev.View.ID)
 	version := 0.0
 	if r.ev.DD.DocumentVersion != nil {
 		version = *r.ev.DD.DocumentVersion
 	}
-	if v.version > 0 && version <= v.version {
-		return // a state the bridge already has a later one of
+	full := r.ev.Type == "view"
+	// Android sends some states twice, as an update and then in full; only the
+	// full one says that the session is over.
+	if v.version > 0 && version <= v.version && (version < v.version || !full || v.full) {
+		return nil // a state the bridge already has, or a later one
 	}
-	v.version = version
-	if v.data == nil || r.ev.Type == "view" {
-		v.data = &viewData{partial: r.ev.Type != "view"}
+	v.version, v.full = version, full
+	if v.data == nil || full {
+		v.data = &viewData{partial: !full}
 	}
 	_ = decode(line, v.data) // the line was read before
 	size := v.data.bound()
 	if v.start.IsZero() {
 		v.start = r.at
 	}
-	if r.ev.Type == "view_update" {
+	if !full {
 		// It names neither the app nor the view again.
 		if known := r.sess.res; known.platform != "" {
 			r.res = known
@@ -147,17 +150,16 @@ func (t *translator) view(r *record, line []byte, start float64, leaving bool) {
 	if v.start.After(r.sess.lastActive) {
 		r.sess.lastActive = v.start
 	}
-	ended := string(rawField(line, "is_active")) == "false"
-	if leaving || ended {
+	if active := r.ev.Session.IsActive; active != nil && !*active {
+		r.endSession(v.end(r.out.observed), "")
+	}
+	if string(rawField(line, "is_active")) == "false" {
+		return v
+	}
+	if leaving {
 		t.vitals(v, r.out)
 	}
-	end := v.end(r.out.observed)
-	if ended {
-		t.finish(v, r.out)
-	}
-	if active := r.ev.Session.IsActive; active != nil && !*active {
-		r.endSession(end, "")
-	}
+	return nil
 }
 
 // rawField is one member of the event's view object.

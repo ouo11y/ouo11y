@@ -315,6 +315,22 @@ func TestSessionEnd(t *testing.T) {
 	}
 }
 
+// Android writes a state as an update and then, with the same version, in full.
+func TestUpdateThenFullView(t *testing.T) {
+	full := strings.Replace(viewEvent("android", 7, `,"is_active":false`, ""), `"`+sid+`"`, `"`+sid+`","is_active":false`, 1)
+	update := strings.Replace(viewEvent("android", 7, `,"is_active":false`, ""), `"view"`, `"view_update"`, 1)
+	for name, batches := range map[string][]string{"one request": {update + "\n" + full}, "two requests": {update, full}} {
+		tr, names := newTestTranslator(), []string{}
+		for _, b := range batches {
+			names = append(names, tr.send("rum", b).names())
+		}
+		all := strings.Join(names, ",")
+		if strings.Count(all, "session.end") != 1 || strings.Count(all, "datadog.view") != 1 {
+			t.Errorf("%s: %s", name, all)
+		}
+	}
+}
+
 func TestPreviousSession(t *testing.T) {
 	user := `,"usr":{"anonymous_id":"dev-1"}`
 	next := strings.NewReplacer(sid, "00000000-0000-4000-8000-000000000001", fmt.Sprint(at), fmt.Sprint(at+1000)).Replace(viewEvent("browser", 1, "", user))

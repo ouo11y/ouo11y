@@ -1,6 +1,6 @@
 # Golden fixtures
 
-What the real Datadog SDKs sent, recorded on 2026-12-23 with [tests/datadog-bridge](../../../../../tests/datadog-bridge/README.md). `golden_test.go` reads every `<sdk>-<version>/<scenario>/` folder; the scenarios are described in that README.
+What the real Datadog SDKs sent, recorded on 2026-12-23 (web) and 2026-12-25 (iOS, Android) with [tests/datadog-bridge](../../../../../tests/datadog-bridge/README.md). `golden_test.go` reads every `<sdk>-<version>/<scenario>/` folder; the scenarios are described in that README.
 
 One folder per request, numbered in the order they arrived:
 

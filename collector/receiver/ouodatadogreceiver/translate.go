@@ -247,11 +247,17 @@ func (t *translator) rum(j job, body []byte, out *output) error {
 	}
 	skew := requestSkew(j)
 	beacon, _ := rawParam(j.target.rawQuery, "_dd.api")
+	var ended []*view
 	for _, line := range views {
 		if r := t.record(j, line, skew, out); r != nil {
-			t.view(r, line, starts[r.ev.Session.ID], beacon == "beacon")
+			if v := t.view(r, line, starts[r.ev.Session.ID], beacon == "beacon"); v != nil {
+				ended = append(ended, v)
+			}
 			t.count(j.project, string(r.ev.Type), true)
 		}
+	}
+	for _, v := range ended {
+		t.finish(v, out)
 	}
 	for _, line := range others {
 		r := t.record(j, line, skew, out)

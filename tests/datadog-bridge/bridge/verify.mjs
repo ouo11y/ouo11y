@@ -127,7 +127,9 @@ function expected(requests) {
         x.sessions.add(session);
         const v = x.views.get(hex(ev.view.id)) ?? { session, web, version: 0, state: {}, at };
         x.views.set(hex(ev.view.id), v);
-        if (ev._dd.document_version <= v.version) continue;
+        const full = ev.type === "view";
+        if (ev._dd.document_version < v.version || (ev._dd.document_version === v.version && (!full || v.full))) continue; // Android sends an update, then the same state in full
+        v.full = full;
         v.version = ev._dd.document_version;
         v.at = at;
         v.state = ev.type === "view" ? ev : merge(v.state, ev);

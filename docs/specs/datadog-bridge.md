@@ -87,7 +87,7 @@ An event without a session is translated with `ouo.datadog.session_match = none`
 
 ## 6. Sessions
 
-- **`session.start`** with the session's first view (the earliest `date` in the request). `device.id` = `usr.anonymous_id`; `session.previous_id` = the session before it on that device, when known; `ouo.datadog.session_sample_rate` as configured in the app.
+- **`session.start`** with the session's first view (the earliest `date` in the request). `device.id` = `usr.anonymous_id`; `session.previous_id` = the session before it on that device, when known (iOS names the device only from the second view on; the bridge learns it from there); `ouo.datadog.session_sample_rate` as configured in the app.
 - **`session.end`** once, on a crash (`crash`) or when a view says `session.is_active: false`: `max_duration` from 4 h, `inactivity` when the last view or action is 14 minutes or more old, else `manual`. Datadog does not name the reason. Readers fold a session without an end by its last activity.
 - **Sampling** is the SDK's: what it does not send reaches neither side.
 - State: an LRU of `max_sessions` (100 000), TTL 4 h, on average at most 4 views each.
@@ -98,7 +98,7 @@ Every event is counted in `ouo_datadog_events_total{event, translated}`.
 
 ### 7.1 `view`, `view_update`
 
-A state is taken in when its `_dd.document_version` is higher than the known one. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. When the bridge does not have that state (after a restart, or when the view goes on after it was reported) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view.
+A state is taken in when its `_dd.document_version` is higher than the known one, or the same and it is a full `view` where the known one is an update: Android sends every tenth state and the last one twice, first as an update, and only the full one says that the session is over. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. When the bridge does not have that state (after a restart, or when the view goes on after it was reported) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view.
 
 | When | Record |
 |---|---|
