@@ -13,10 +13,10 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 
 - `flutter analyze` clean; 195 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
 - Conformance: 21 of 21 on an Android emulator, 20 of 21 on an iOS simulator. The one failure, C8.3 (the replay of a crashed session), needs the replay core of the Swift pull request.
-- Masking: 0 readable pixels in 55 pictures on Android, 74 on Android with Skia, 69 on iOS; the control finds all four colours in a plain screenshot.
+- Masking: 0 readable pixels in 61 pictures on Android and 79 on iOS, and in 74 on Android with Skia before the review; the control finds all four colours in a plain screenshot.
 - No leak: 22 minutes of replay with a forced collection every minute stay at 82 to 84 MB.
 - Release builds: Android with AGP 9 (both Kotlin plugins, R8, obfuscated), iOS with SwiftPM and with CocoaPods. The example compiles for web and macOS.
-- Next to `sentry_flutter` and `firebase_crashlytics` on Android: 20 of 20, whichever starts first.
+- Next to `sentry_flutter` and `firebase_crashlytics` on Android: 20 of 20, whichever starts first (before the review). Next to `sentry_flutter` on iOS: native crashes in both orders, with consent taken back and given again.
 
 ## What the device runs found, that unit tests had not
 
@@ -34,13 +34,18 @@ Second round of the review:
 - An excluded page is now looked for in each picture's own walk over the tree (`pages.dart`), not only by the name of the screen: transitions of any length, a swipe back, nested navigators and see-through pages are one rule. The gesture callbacks of the first round are gone.
 - With Sentry installed after ouo, taking the iOS crash handlers out and putting them back made both SDKs call each other for ever: the app froze where it should crash. The handlers go in once per process now. ouo11y/ouo11y#256 changes `OuoCrash.uninstall` to do the same; once it is merged, `stopCrash` can be one call to it.
 
+The last conformance runs failed twice through the golden app, not the SDK, and passed before by luck:
+
+- C2.3: on Android the app noted the crash time when it asked for the crash; the main thread, busy with the first frame, threw 0.3 to 0.6 s later. The SDK's time was within 27 ms of the throw.
+- C8.3: the moving square had two colours. Two pictures a second apart could be the same, which replay does not record, so the replay ended early in 3 of 10 crashes (one of them before the first picture was ready, just after the emulator's boot). It has six greys now; the replay then ended with the last picture in 9 of 9.
+
 Two conformance runs on one Mac must not share the proxy's port: another suite's mode changes looked like a delivery bug here. The driver takes a random port.
 
 Once I ran my emulator for some minutes without holding a device slot, over the machine's limit; the start script now refuses that.
 
 ## Not verified
 
-The list is at the end of the report. In short: no phone, Flutter 3.35 with AGP 8.9 in CI only, Sentry and Crashlytics next to ouo on iOS, an iOS release build running.
+The list is at the end of the report. In short: no phone, Flutter 3.35 with AGP 8.9 in CI only, Crashlytics next to ouo on iOS, an iOS release build running.
 
 ## For the next session
 
