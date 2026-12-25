@@ -63,6 +63,7 @@ svg text{fill:var(--fg);font:13px system-ui,sans-serif}svg rect{fill:var(--panel
 <li>Android <code>crash</code>: the SDK logged "Some events could be lost" while the app died, and never sent the crash.</li>
 </ul>
 <p>These runs passed the checks on what they did send, so <code>verify</code> now also fails a run that lacks a kind of event its golden fixture has (column "Complete"). In Android <code>journey</code>, the last request came while the script was stopping the intake: the bridge answered <code>503</code>, as it should, and it is not among the requests at the intake.</p>
+<p>"Complete" compares kinds of events, not how many: web <code>journey-chromium</code> has 5 views and its fixture 6. The missing one, after the session renewal, is missing in tap A too, so the bridge did not lose it.</p>
 <h2>Not verified</h2>
 <ul>
 <li>A real Datadog intake: there is no account, the upstream was a recording fake.</li>

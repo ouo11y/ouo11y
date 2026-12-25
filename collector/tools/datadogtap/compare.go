@@ -105,7 +105,7 @@ func compare(args []string, w io.Writer) int {
 	for _, ca := range a {
 		list := byKey[key(ca)]
 		if len(list) == 0 {
-			if ca.resp.Status == 0 || ca.resp.Status == http.StatusServiceUnavailable && ca.resp.Body == unreachable { // the SDK sends it again
+			if ca.resp.Status == 0 || ca.resp.Status == http.StatusServiceUnavailable && ca.resp.Body == unreachable { // the SDK should send it again, which compare does not check
 				dropped++
 				continue
 			}
