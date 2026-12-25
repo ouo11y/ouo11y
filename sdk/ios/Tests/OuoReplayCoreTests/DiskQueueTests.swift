@@ -171,7 +171,7 @@ import Testing
             for _ in 0..<150 { #expect(DiskQueue.list(d).count == 500) }
             return Self.footprintMiB() - before
         }
-        // Without its own pool: about 1000. Other tests run beside this one.
+        // Without its own pool: about 750. Other tests run beside this one.
         #expect(grown < 300, "\(grown) MiB")
     }
 }

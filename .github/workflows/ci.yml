@@ -339,7 +339,18 @@ jobs:
         working-directory: sdk/ios
         run: |
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
-          sh test.sh --uikit "$udid"
+          echo "udid=$udid" >> "$GITHUB_ENV"
+          sh test.sh --uikit "$udid" > uikit.log 2>&1 || { grep -E "✘|↳|error:|Test run with" uikit.log; exit 1; }
+          grep "Test run with" uikit.log
+      # Screens of UIKit and SwiftUI controls, still and moving, masked and read with OCR.
+      - name: No masked text is readable in the replay
+        if: ${{ !cancelled() && env.udid != '' }}
+        run: |
+          run=project/agents/sdk-ios/measure/masking/run.sh
+          sh $run "$PWD/sdk/ios/.build/masking" build
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" > /dev/null
+          sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP/masking/log.txt"; exit 1; }
 
   # Android (roadmap W9): the replay-core and signals-core unit tests on the JVM, the Android libraries and the
   # instrumented tests compiled. ubuntu-latest ships the Android SDK (ANDROID_HOME) and JDK 17 as the default java.

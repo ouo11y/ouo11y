@@ -148,12 +148,19 @@ import UIKit
         let planner = ReplayMaskPlanner(rules: RedactionRules())
         w.rootViewController = UIHostingController(rootView: Sliding())
         w.layoutIfNeeded()
+        func text(_ l: CALayer) -> CALayer? {
+            NSStringFromClass(type(of: l)).contains("CGDrawingLayer") ? l : (l.sublayers ?? []).lazy.compactMap(text).first
+        }
         var dropped = 0
+        var seen: [String] = []
         for _ in 0..<6 {
             try await Task.sleep(nanoseconds: 100_000_000)
-            if case .drop = planner.plan(w) { dropped += 1 }
+            let plan = planner.plan(w)
+            if case .drop = plan { dropped += 1 }
+            let t = text(w.layer)
+            seen.append("model \(t?.position.y ?? -1) shown \(t?.presentation()?.position.y ?? -1) \(t?.animationKeys() ?? []) \(plan)")
         }
-        #expect(dropped >= 3, "\(dropped) of 6")
+        #expect(dropped >= 3, "\(dropped) of 6: \(seen.joined(separator: "; "))")
         try await Task.sleep(nanoseconds: 1_200_000_000)
         CATransaction.flush()
         #expect(!rects(planner.plan(w)).isEmpty, "still again: masked, not dropped")

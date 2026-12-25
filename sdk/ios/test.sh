@@ -12,7 +12,8 @@
 set -eu
 cd "$(dirname "$0")"
 if [ "${1:-}" = "--uikit" ]; then
-  exec xcodebuild test -quiet -scheme ouo11y-ios-Package -destination "id=${2:?usage: test.sh --uikit <simulator udid>}" \
+  # Not -quiet: that hides which expectation failed.
+  exec xcodebuild test -scheme ouo11y-ios-Package -destination "id=${2:?usage: test.sh --uikit <simulator udid>}" \
     -derivedDataPath .build/xcode-uikit -only-testing:OuoReplayUIKitTests
 fi
 if [ "${1:-}" = "--swift6" ]; then

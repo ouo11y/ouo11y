@@ -25,6 +25,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - SwiftUI text and images were readable in the replay of an app built with the SDK of iOS 26 or later. **`@ouo11y/react-native` 0.4.0 has this leak** for SwiftUI content and needs a release.
 - A crash lost the last seconds of its replay.
 - What a crash left was not sent when the next session does not record.
+- With 500 requests waiting, every write and every send left up to 7 MB in the autorelease pool: 1.37 GiB in a soak on a starved Mac. See the [kb](../../../kb/client-sdk-ios/platform/dispatch-autorelease.md). **`@ouo11y/react-native` 0.4.0 compiles the same file.**
 - Feedback chose its screenshot flag before the session could change (N84).
 
 ## What the review found, all fixed
@@ -34,6 +35,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - A record held in `beforeSend` while consent was withdrawn was still sent.
 - A kill in the middle of a triggered replay lost its trigger.
 - Images in layer contents, snapshot copies and layers added without their view were not masked; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- SwiftUI text that moves or fades in was readable: SwiftUI animates it in the render tree only; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
 - C8.3 failed one run in eight because of the golden app's own [pulse](../../../kb/client-sdk-ios/testing/golden-app-pulse.md).
 
 ## Choices

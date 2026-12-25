@@ -167,12 +167,19 @@ final class Runner {
 
     func scroll(_ v: UIView) -> UIScrollView? { (v as? UIScrollView) ?? v.subviews.lazy.compactMap { self.scroll($0) }.first }
 
+    /// Where the first SwiftUI text is and how opaque, by the model and on the screen.
+    func text(_ l: CALayer) -> String? {
+        guard NSStringFromClass(type(of: l)).contains("CGDrawingLayer") else { return (l.sublayers ?? []).lazy.compactMap { self.text($0) }.first }
+        let p = l.presentation()
+        return String(format: "y %.1f shown %.1f, opacity %.3f shown %.3f, keys %@", l.position.y, p?.position.y ?? -1, l.opacity, p?.opacity ?? -1, (l.animationKeys() ?? []).joined(separator: ","))
+    }
+
     @MainActor func shoot(_ name: String) {
         var rects: [CGRect] = []
         switch planner.plan(window) {
         case .mask(let r): rects = r
         case .wait: log.append("\(name) wait"); return
-        case .drop: log.append("\(name) drop"); return
+        case .drop: log.append("\(name) drop \(text(window.layer) ?? "")"); return
         @unknown default: return
         }
         guard let s = capturer.snapshot(window: window, tree: ViewNode(className: "", frameInWindow: .zero), rects: rects) else { return }
@@ -183,7 +190,7 @@ final class Runner {
         }
         try? masked.pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-masked.png"))
         try? UIImage(cgImage: s.image).pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-raw.png"))
-        log.append("\(name) mask \(rects.count)")
+        log.append("\(name) mask \(rects.count) \(text(window.layer) ?? "")")
 
     }
 }
