@@ -187,6 +187,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     linker: _linker,
     sanitizeUrl: _sanitize,
     sessionId: () => _running ? _session.active()?.id : null,
+    mayPropagate: () => _telemetryConsent == true,
     ownUrls: [for (final s in Signal.values) '$_endpoint/v1/${s.path}'],
     endSpan: _endSpan,
     emit: (name, a, {body, severity = OuoLogLevel.info, span}) => _emit(name, a, body: body, severity: severity, span: span),
@@ -307,7 +308,12 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     _unawaited(_guard.runAsync('attach', _attach));
   }
 
+  /// The queue on disk belongs to one core at a time: an `init` right after a `shutdown` waits for its end.
+  static Future<void> _lastShutdown = Future.value();
+
   Future<void> _attach() async {
+    await _lastShutdown;
+    if (_off) return;
     final startsAt = _waiting ? _clock.now() : _initAt;
     final answer = await _native.call<Map<Object?, Object?>>('attach', {
       // For a crash before the session below exists: it becomes the first session's (`SessionManager.start`).
@@ -657,14 +663,21 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   @override
   void removeAttribute(String key) => _api('removeAttribute', () => _telemetry.appAttrs.remove(key), state: true);
 
+  /// Attributes from the app. A URL in the standard attribute is cleaned like the SDK's own.
+  Map<String, Object> _given(Attributes? attributes, {Set<String> allow = const {}}) {
+    final a = appAttributes(attributes, _drops, allow: allow);
+    if (a['url.full'] case final String url) a['url.full'] = _sanitize(url);
+    return a;
+  }
+
   @override
-  void setGlobalAttributes(Attributes attributes) => _api('setGlobalAttributes', () => _telemetry.globals = appAttributes(attributes, _drops), state: true);
+  void setGlobalAttributes(Attributes attributes) => _api('setGlobalAttributes', () => _telemetry.globals = _given(attributes), state: true);
 
   @override
   void recordEvent(String name, Attributes? attributes, String? body) => _guard.run('api.recordEvent', () {
     if (name.isEmpty) return _drops.count('log', 'invalid');
     if (isReservedName(name)) return _drops.count('log', 'reserved_name');
-    _emit(name, {...appAttributes(attributes, _drops), 'ouo.event.custom': true}, body: body);
+    _emit(name, {..._given(attributes), 'ouo.event.custom': true}, body: body);
   });
 
   @override
@@ -673,7 +686,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     _exception(error, {
       ...exceptionAttributes(error, stackTrace, handled: true, kind: 'captured'),
       'ouo.exception.source': 'manual',
-      ...appAttributes(attributes, _drops, allow: const {'ouo.exception.fingerprint'}),
+      ..._given(attributes, allow: const {'ouo.exception.fingerprint'}),
     });
   });
 
@@ -687,7 +700,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     if (to == _path) return;
     final from = _path;
     _path = to;
-    final own = appAttributes(attributes, _drops);
+    final own = _given(attributes);
     // First: a hidden screen stops the pictures before anything else runs for it.
     _replay?.setScreen(to);
     _emit('navigation', {'url.path': to, 'ouo.navigation.from': from, ...own, 'ouo.navigation.kind': 'screen'});
@@ -715,10 +728,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     if (_off) return const NoopSpan();
     return _guard.run<OuoSpan>(
           'api.startSpan',
-          () => _Span(
-            this,
-            _telemetry.startSpan(name, kind: kind, parent: parent is _Span ? parent._data.context : null, attributes: appAttributes(attributes, _drops)),
-          ),
+          () => _Span(this, _telemetry.startSpan(name, kind: kind, parent: parent is _Span ? parent._data.context : null, attributes: _given(attributes))),
         ) ??
         const NoopSpan();
   }
@@ -751,7 +761,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   void log(OuoLogLevel level, String message, Attributes? attributes, OuoSpan? span) => _guard.run('api.log', () {
     _emit(
       'log',
-      {...appAttributes(attributes, _drops), 'message': message.length > 1024 ? message.substring(0, 1024) : message},
+      {..._given(attributes), 'message': message.length > 1024 ? message.substring(0, 1024) : message},
       body: message,
       severity: level,
       span: span is _Span ? span._data.context : null,
@@ -818,7 +828,9 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   void setConsent({bool? telemetry, bool? replay}) => _api('setConsent', () {
     _replayConsent = replay ?? _replayConsent;
     if (telemetry == false) {
+      final hadReplay = _replay?.allowed ?? false;
       _denied();
+      if (!hadReplay) _discardReplay();
       _consent(() async {
         // Again: a grant before this one may have run in between.
         _denied();
@@ -843,8 +855,13 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
         _replay?.setAllowed(_replayAllowed);
       });
     }
+    final hadReplay = _replay?.allowed ?? false;
     _replay?.setAllowed(_replayAllowed);
+    if (replay == false && telemetry != false && !hadReplay) _discardReplay();
   }, state: true);
+
+  /// A no is also about what an earlier run left, when this one was never allowed to record.
+  void _discardReplay() => _unawaited(_native.call<Object>('replayDiscard'));
 
   /// Stops at once; what is stored goes right after.
   void _denied() {
@@ -862,7 +879,13 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   // ---- the end ----
 
   @override
-  Future<void> shutdown() async {
+  Future<void> shutdown() {
+    final done = _shutdown();
+    _lastShutdown = done.catchError((_) {});
+    return done;
+  }
+
+  Future<void> _shutdown() async {
     if (_closed) return;
     final flushed = Completer<void>();
     if (_running && !_guard.disabled) {
@@ -942,7 +965,7 @@ class _Span implements OuoSpan {
 
   @override
   void setAttributes(Attributes attributes) {
-    if (!_ended) _data.attributes.addAll(appAttributes(attributes, _core._drops));
+    if (!_ended) _data.attributes.addAll(_core._given(attributes));
   }
 
   @override
@@ -950,7 +973,7 @@ class _Span implements OuoSpan {
     if (_ended) return;
     _data
       ..error = true
-      ..statusMessage = message;
+      ..statusMessage = message == null ? null : _core._guard.run('span.setError', () => _core._sanitize.inText(message));
   }
 
   @override
@@ -965,7 +988,7 @@ class _Span implements OuoSpan {
 
   /// An error left `withSpan`: recorded with this span's ids. The app may still catch it.
   void _fail(Object error, StackTrace stack) => _core._guard.run('withSpan', () {
-    setError(_core._sanitize.inText(errorMessage(error)));
+    setError(errorMessage(error));
     _core._linker.remember(error, _data.context);
     if (_core._reported.add(error)) _core._exception(error, exceptionAttributes(error, stack, handled: true, kind: 'captured'));
     end();

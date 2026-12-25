@@ -163,7 +163,9 @@ class OuoTracing {
   /// Record requests made through `dart:io` (`package:http`, Dio, `Image.network`).
   final bool enabled;
 
-  /// URLs that get a `traceparent` header: a prefix or a [RegExp]. None by default.
+  /// URLs that get a `traceparent` header: an origin with an optional path prefix
+  /// (`https://api.shop.com/v2`), or a [RegExp] on the whole URL. None by default, and none
+  /// before consent.
   final List<Pattern> propagateTo;
 
   /// URLs that are not recorded.

@@ -348,6 +348,15 @@ void main() {
       expect(rig.collector.named('session.start'), hasLength(1));
       expect(rig.native.of('installCrash'), hasLength(1));
     });
+    test('a no first: what an earlier run recorded goes too, with replay off as well', () async {
+      await rig.start(config(rig.collector.url, consentRequired: true));
+      Ouo.setConsent(telemetry: true, replay: false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(rig.native.of('replayDiscard'), hasLength(1));
+      Ouo.setConsent(telemetry: false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(rig.native.of('replayDiscard'), hasLength(2));
+    });
     test('withdrawn: deleted, silent, and a new session after a new yes', () async {
       await rig.start(config(rig.collector.url));
       Ouo.setUser('u1');
@@ -413,6 +422,23 @@ void main() {
       await Ouo.flush();
       expect(rig.collector.named('again'), hasLength(1));
       expect(rig.collector.named('session.start').last['session.previous_id'], isNotNull);
+    });
+    test('init right after shutdown: each record once, each session ended once', () async {
+      await rig.start(config(rig.collector.url));
+      for (var i = 0; i < 20; i++) {
+        Ouo.recordEvent('e$i');
+      }
+      final closing = Ouo.shutdown();
+      await rig.start(config(rig.collector.url));
+      await closing;
+      Ouo.recordEvent('next');
+      await Ouo.flush();
+      expect([for (var i = 0; i < 20; i++) rig.collector.named('e$i').length], everyElement(1));
+      expect(rig.collector.named('session.end'), hasLength(1));
+      expect(rig.collector.named('session.start'), hasLength(2));
+      expect(rig.collector.named('next'), hasLength(1));
+      final order = [for (final c in rig.native.calls) c.method];
+      expect(order.indexOf('detach'), lessThan(order.lastIndexOf('attach')));
     });
     test('shutdown does not wait for a Collector that does not answer', () async {
       final hole = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -499,6 +525,17 @@ void main() {
       (id, 'It is slow', 'me@x.y', false),
     );
     expect(f['ouo.last_events'], contains('Tap buy'));
+  });
+
+  test("URLs in the app's own spans, events and error texts are cleaned", () async {
+    await rig.start(config(rig.collector.url));
+    const url = 'https://shop.test/pay?card=4111';
+    Ouo.startSpan('x', attributes: {'url.full': url})
+      ..setError('GET $url failed')
+      ..end();
+    Ouo.recordEvent('e', attributes: {'url.full': url});
+    await Ouo.flush();
+    expect(jsonEncode([rig.collector.spans, rig.collector.logs]), allOf(contains('card=REDACTED'), isNot(contains('4111'))));
   });
 
   test('feedback right after an error knows that error', () async {

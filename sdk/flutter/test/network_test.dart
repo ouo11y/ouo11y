@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
+import 'package:ouo11y_flutter/src/core/util.dart' show propagatesTo;
 
 import 'support.dart';
 
@@ -68,6 +69,33 @@ void main() {
     final steps = rig.collector.named('http.request');
     expect(steps.map((s) => s['body']), ['POST $url/api/pay?card=REDACTED', 'GET $url/other']);
     expect(steps[1]['spanId'], other['spanId']);
+  });
+
+  test('propagateTo: the origin as a whole', () {
+    bool to(String url, Pattern p) => propagatesTo(Uri.parse(url), [p]);
+    for (final p in ['https://api.shop', 'https://api.shop/', 'https://API.shop:443']) {
+      expect(to('https://api.shop/a?b', p), isTrue, reason: p);
+      for (final other in ['https://api.shop.evil.example/', 'https://api.shop:x@evil.example/', 'https://api.shop:8443/', 'http://api.shop/']) {
+        expect(to(other, p), isFalse, reason: '$other for $p');
+      }
+    }
+    expect(to('https://api.shop/v2/x', 'https://api.shop/v2'), isTrue);
+    expect(to('https://api.shop/v1/x', 'https://api.shop/v2'), isFalse);
+    for (final p in ['', '/', 'api.shop', 'https://', '%%%']) {
+      expect(to('https://api.shop/', p), isFalse, reason: p);
+    }
+    expect(to('https://api.shop/', RegExp('shop')), isTrue);
+  });
+
+  test('no trace headers before consent', () async {
+    await rig.start(config(rig.collector.url, consentRequired: true, tracing: OuoTracing(propagateTo: [url], sessionBaggage: true)));
+    await send(HttpClient(), 'GET', '/');
+    expect(seen.single['traceparent'], isNull);
+    expect(seen.single['baggage'], isNull);
+    Ouo.setConsent(telemetry: true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await send(HttpClient(), 'GET', '/');
+    expect(seen.last['traceparent'], isNotNull);
   });
 
   test("the app's own traceparent stays, also when it is set after the request was opened", () async {

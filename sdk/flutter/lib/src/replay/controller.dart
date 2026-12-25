@@ -260,6 +260,8 @@ class ReplayController implements OuoReplayEngine {
     _stop('session_end');
   }
 
+  bool get allowed => _allowed;
+
   void setAllowed(bool allowed) {
     if (allowed == _allowed) return;
     _allowed = allowed;

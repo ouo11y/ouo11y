@@ -86,6 +86,19 @@ String safeString(Object? v) {
   }
 }
 
+/// A String is an origin with an optional path prefix. The origin is compared as a whole:
+/// `https://api.shop` is not `https://api.shop.evil.example`.
+bool propagatesTo(Uri url, List<Pattern> patterns) => patterns.any((p) {
+  if (p is! String) return matchesAny('$url', [p]);
+  final to = Uri.tryParse(p);
+  return to != null &&
+      to.host.isNotEmpty &&
+      to.scheme == url.scheme &&
+      to.host == url.host &&
+      to.port == url.port &&
+      (to.path == '/' || url.path.startsWith(to.path));
+});
+
 bool matchesAny(String url, List<Pattern> patterns) {
   for (final p in patterns) {
     try {

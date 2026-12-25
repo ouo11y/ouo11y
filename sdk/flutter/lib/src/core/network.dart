@@ -20,6 +20,7 @@ class RequestTracer {
     required this.linker,
     required this.sanitizeUrl,
     required this.sessionId,
+    required this.mayPropagate,
     required List<String> ownUrls,
     required this.endSpan,
     required this.emit,
@@ -30,6 +31,9 @@ class RequestTracer {
   final TraceLinker linker;
   final UrlSanitizer sanitizeUrl;
   final String? Function() sessionId;
+
+  /// Consent was given: ids go to other servers too.
+  final bool Function() mayPropagate;
   final void Function(SpanData span) endSpan;
   final void Function(String name, Map<String, Object> attributes, {String? body, OuoLogLevel severity, SpanContext? span}) emit;
   final List<String> _own;
@@ -59,7 +63,7 @@ class RequestTracer {
         },
       );
       final headers = <String, String>{};
-      if (matchesAny(url, config.tracing.propagateTo)) {
+      if (mayPropagate() && propagatesTo(uri, config.tracing.propagateTo)) {
         headers['traceparent'] = traceparent(span.context);
         if (config.tracing.sessionBaggage) {
           if (sessionId() case final id?) headers['baggage'] = 'session.id=$id';
