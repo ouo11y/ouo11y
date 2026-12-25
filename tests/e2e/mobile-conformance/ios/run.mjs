@@ -82,7 +82,9 @@ const SCENARIOS = {
   },
   async crash() {
     launch("crash", "-reset", "YES");
-    await sleep(6);
+    // 2.5 s after Home appears: a busy simulator takes seconds to show it.
+    for (let i = 0; i < 30 && !existsSync(path.join(OUT, "crash_at_crash")); i++) await sleep(1);
+    await sleep(3);
     await relaunch("crash");
   },
   async "early-crash"() {

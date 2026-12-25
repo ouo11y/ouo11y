@@ -41,7 +41,7 @@ enum Golden {
 
     private static func play() {
         switch scenario {
-        case "crash": after(3, crash)
+        case "crash": break // `homeShown`: with nothing on screen yet there is no replay to look for.
         case "early-crash": after(0.2, crash)
         case "hang":
             after(0.5) { showCart() }
@@ -63,7 +63,10 @@ enum Golden {
         UnsafeMutablePointer<Int>(bitPattern: 0x10)!.pointee = 1
     }
 
-    static func homeShown() { after(0.3) { Ouo.reportFullyDisplayed() } }
+    static func homeShown() {
+        after(0.3) { Ouo.reportFullyDisplayed() }
+        if scenario == "crash", !relaunch { after(2.5, crash) }
+    }
 
     struct GoldenError: LocalizedError, CustomStringConvertible {
         var description: String { "golden handled error" }
