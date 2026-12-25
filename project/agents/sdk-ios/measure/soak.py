@@ -3,7 +3,8 @@
     python3 soak.py <udid> <build dir> <results.json> [minutes, 20]
 The collector goes away for two minutes in every six, and the app is sent to the background for ten seconds in every
 five minutes. At the end `leaks` reads the process, which must still be the one that was launched. Every leak counts,
-whatever its name: run it with STEP5_VARIANT=base (the same app without the SDK) to see which are the system's."""
+whatever its name: run it with STEP5_VARIANT=base (the same app without the SDK) to see which are the system's.
+One block of 64 KiB is no leak: the signal stack of the crash handler, made once, whose address only the kernel holds."""
 import atexit, collections, json, os, re, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))

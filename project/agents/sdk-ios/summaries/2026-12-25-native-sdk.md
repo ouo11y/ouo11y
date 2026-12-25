@@ -13,7 +13,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 
 | What | Where |
 |---|---|
-| All test bundles; thread and address sanitizer | macOS |
+| All test bundles; the address sanitizer (`ASAN_OPTIONS=quarantine_size_mb=1:handle_segv=0:handle_sigbus=0`: the crash tests need their signals, one test measures memory) | macOS |
 | All test bundles, also with the thread sanitizer | iOS 27.0 simulator |
 | Conformance, 21 of 21 checks for each app | Release, env `sdk-swift` |
 | Masking read by OCR; ouo with Sentry, Firebase and opentelemetry-swift; soak; overhead | iOS 27.0 simulator |
@@ -46,6 +46,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - The measuring apps were stamped with the iOS 15 and 16 SDK, so they showed only SwiftUI's old drawing. `measure/stamp.sh` sets it, and the gallery runs in both forms. Masks reach out to whole pixels (the Android session's finding).
 - A still screen was captured every second. It is drawn every 4 s now, and looked at every second.
 - An error or a feedback in the moment the launch delivers the records that waited could overtake the steps before it (CI found it).
+- A replay test failed 2 of 5 runs on the strict thread pool: its uploader "that always fails" ran out of failures after 500. It fails for good now.
 - C8.3 failed one run in eight because of the golden app's own [pulse](../../../kb/client-sdk-ios/testing/golden-app-pulse.md).
 
 ## Choices
@@ -56,13 +57,13 @@ Numbers are in the [report](../reports/ios-sdk.html).
 
 ## Over the proposed budgets
 
-App size (+667 KiB zipped, 500 proposed), CPU on an idle screen (354 ms a minute, 300 proposed; 1202 with replay, 1000 proposed) and requests (39 a minute, 24 proposed). Idle CPU and requests are as in 0.3; the size grew with the features.
+App size (+670 KiB zipped, 500 proposed), CPU on an idle screen (355 ms a minute, 300 proposed; 1236 with replay, 1000 proposed) and requests (39 a minute, 24 proposed). Idle CPU and requests are as in 0.3; the size grew with the features.
 
 ## Not verified
 
 - No physical iPhone (N51, battery). This Mac has iOS 27.0; CI runs the UIKit masking tests and the OCR gallery on iOS 26; no older iOS was run.
 - Conformance, coexistence, soak and overhead run by hand.
-- C8.3 alone: 4 of 4 repeats on the final code and 7 of 7 on the head before, plus one void run (the shared test proxy crashed, reported to its owner). Before that, two of 22 on a loaded Mac had no replay. In the second one (load 160) `session.start` was missing too: 2.5 s after the first screen the SDK's background queues had not run. What is in memory at a crash is lost; the crash was reported.
+- C8.3 alone: 4 of 4 repeats on the final code and 11 of 11 on the two heads before, plus one void run (the shared test proxy crashed, reported to its owner). Before that, two of 22 on a loaded Mac had no replay. In the second one (load 160) `session.start` was missing too: 2.5 s after the first screen the SDK's background queues had not run. What is in memory at a crash is lost; the crash was reported.
 - The end of the background time (`BackgroundTask`) has no automated test.
 - A text shadow that falls outside its text is not masked (README).
 

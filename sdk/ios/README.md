@@ -163,9 +163,8 @@ Not recognised, so mask the view yourself: what a view, a layer or its delegate 
 a `CAShapeLayer` path, the copies of a `CAReplicatorLayer`, and a text shadow that falls outside its text.
 
 Masking fails closed: rectangles are painted before the frame leaves the capture. A frame is dropped, not
-guessed, while a masked view moves or a screen slides in: one is drawn once the screen has been at rest for 50 ms. So masked text that never stops moving (a ticker, a
-title that breathes)
-leaves the replay without frames as long as it is on screen: unmask it if it is no secret. A view fading out
+guessed, while a masked view moves or a screen slides in: one is drawn once the screen has been at rest for
+50 ms. So masked text that never stops moving (a ticker, a title that breathes) leaves the replay without frames as long as it is on screen: unmask it if it is no secret. A view fading out
 stays masked until it is gone; a subtree deeper than the walk's limit is masked whole.
 
 A screen nobody touches and where nothing changes is drawn every 4 s instead of every second. A new text or image
