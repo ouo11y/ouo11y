@@ -83,6 +83,24 @@ class LeavingTextTest {
     recorder.javaClass.getDeclaredMethod("captureIfDue").apply { isAccessible = true }.invoke(recorder)
   }
 
+  /**
+   * [test] on an activity that is on screen. On Android 7 the main thread draws the spinner: it is
+   * never idle, and the scenario waits for that to close. So the spinner goes first, pass or fail.
+   */
+  private fun onScreen(test: (Activity) -> Unit) {
+    ComposeIntegration.install()
+    ActivityScenario.launch(ComposeActivity::class.java).use { s ->
+      lateinit var a: Activity
+      s.onActivity { a = it; it.setContentView(View(it)) }
+      try {
+        ReplayLab.awaitShown(a)
+        test(a)
+      } finally {
+        onMain { a.setContentView(View(a)) }
+      }
+    }
+  }
+
   private fun afterDraw(root: View, then: () -> Unit) {
     val o = root.viewTreeObserver
     lateinit var l: ViewTreeObserver.OnDrawListener
@@ -97,11 +115,7 @@ class LeavingTextTest {
   }
 
   private fun leaves(tries: Int, make: (Activity) -> View, beforeDraw: Boolean = false, leave: () -> Unit) {
-    ComposeIntegration.install()
-    ActivityScenario.launch(ComposeActivity::class.java).use { s ->
-      lateinit var a: Activity
-      s.onActivity { a = it; show(it, make(it)) }
-      ReplayLab.awaitShown(a)
+    onScreen { a ->
       val lab = ReplayLab { it.copy(frameInterval = 60.0) }
       lab.start(a)
       Thread.sleep(500)
@@ -180,10 +194,8 @@ class LeavingTextTest {
   @Test fun aScreenWithAComposeSpinnerGetsItsFrames() = getsFrames { a -> ComposeView(a).apply { setContent { CircularProgressIndicator() } } }
 
   private fun getsFrames(make: (Activity) -> View) {
-    ComposeIntegration.install()
-    ActivityScenario.launch(ComposeActivity::class.java).use { s ->
-      lateinit var a: Activity
-      s.onActivity { a = it; show(it, make(it)) }
+    onScreen { a ->
+      onMain { show(a, make(a)) }
       Thread.sleep(1000)
       val lab = ReplayLab { it.copy(frameInterval = 1.0) }
       lab.start(a)

@@ -120,7 +120,7 @@ class SessionManager(
       user = initialUser
       userTouched = true
     }
-    if (foreground && current == null) create(emit = false)
+    if (foreground && current == null) create()
   }
 
   /**
@@ -226,7 +226,7 @@ class SessionManager(
   @Synchronized
   fun touch() {
     if (suspended) return
-    val s = active() ?: create(emit = true)
+    val s = active() ?: create()
     s.monoActivity = clock.mono()
     s.lastActivity = clock.now()
     if (s.monoActivity - lastPersist >= PERSIST_THROTTLE_MS) queuePersist(s)
@@ -260,7 +260,7 @@ class SessionManager(
     // Before `resolve` this run's session has only just started.
     if (suspended || !resolved) return
     current?.let { end(it, EndReason.MANUAL, clock.now()) }
-    create(emit = true)
+    create()
   }
 
   @Synchronized
@@ -287,12 +287,12 @@ class SessionManager(
   fun resume(foreground: Boolean) {
     if (!suspended) return
     suspended = false
-    if (foreground && current == null) create(emit = true)
+    if (foreground && current == null) create()
   }
 
   // ---- internals, under the lock ----
 
-  private fun create(emit: Boolean): Session {
+  private fun create(): Session {
     val now = clock.now()
     val id = newId()
     val s = Session(id, now, serviceVersion(), Sampling.sampled(id, sampleRate, Sampling.SESSION))
@@ -304,7 +304,7 @@ class SessionManager(
     // Before `resolve` it is written and announced there, after the previous run's record was read.
     if (resolved) {
       queuePersist(s)
-      if (emit) emitStart(s)
+      emitStart(s)
     }
     schedule()
     onChange(s)
@@ -334,7 +334,7 @@ class SessionManager(
   private fun expire(s: Session, reason: EndReason) {
     val deadline = deadlines(s).first { it.first == reason }.second
     end(s, reason, maxOf(s.startedAt, clock.now() - (clock.mono() - deadline)))
-    if (reason == EndReason.MAX_DURATION && s.monoBackground == null) create(emit = true)
+    if (reason == EndReason.MAX_DURATION && s.monoBackground == null) create()
   }
 
   private fun end(s: Session, reason: EndReason, at: Long) {

@@ -40,6 +40,15 @@ class SessionTest {
     r.kill()
   }
 
+  /** The main thread was held up while the SDK started. */
+  @Test
+  fun aSessionStartedAfterTheWorkerResolvedIsOnRecord() {
+    val r = Rig(tmp.root).launch(foreground = false)
+    r.sessions.start(true)
+    assertEquals(listOf("session.start"), r.sent().map { it.name })
+    r.kill()
+  }
+
   @Test
   fun inactivityBackgroundAndDurationEndIt() {
     val r = Rig(tmp.root).launch()

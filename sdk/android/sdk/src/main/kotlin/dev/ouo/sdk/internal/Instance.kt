@@ -128,9 +128,10 @@ internal class Instance(
     // Before the worker has anything to do: it loads what these say where to find.
     Signals.writes = !settings.consentRequired
     Signals.prepare(app, File(directory, "signals"))
+    // Before `boot`, which puts it on the record, and its user on the disk.
+    sessions.start(foreground = inFront(), initialUser = settings.userId?.let { User(it) })
     // First in the queue: records made from here on wait behind it.
     worker.post { boot() }
-    sessions.start(foreground = inFront(), initialUser = settings.userId?.let { User(it) })
 
     if (settings.crashes) {
       Signals.onCrash = ::crashed
