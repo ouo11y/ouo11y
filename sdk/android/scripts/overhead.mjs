@@ -20,7 +20,7 @@ const { values: args } = parseArgs({ options: { serial: { type: "string" }, star
 if (!args.serial) throw new Error("--serial is needed");
 const apks = path.join(path.dirname(fileURLToPath(import.meta.url)), "../sample/build/outputs/apk");
 const ADB = process.env.ANDROID_HOME ? path.join(process.env.ANDROID_HOME, "platform-tools/adb") : "adb";
-const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "utf8", timeout: 60_000, maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] });
 const sh = (c) => adb("shell", c);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (v) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };

@@ -15,7 +15,7 @@ if (!args.serial) throw new Error("--serial is needed");
 const APP = "dev.ouo.sample";
 const PORT = 18330;
 const ADB = process.env.ANDROID_HOME ? path.join(process.env.ANDROID_HOME, "platform-tools/adb") : "adb";
-const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "utf8", timeout: 60_000, maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] });
 const sh = (c) => adb("shell", c);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,7 +75,7 @@ sample();
 server.close();
 server.closeAllConnections();
 const same = sh(`pidof ${APP}`).trim() === pid;
-const errors = sh("logcat -d -b crash,main").split("\n").filter((l) => /FATAL EXCEPTION|ANR in dev\.ouo/.test(l));
+const errors = sh("logcat -d -b crash,main,system | grep -E 'FATAL EXCEPTION|ANR in dev.ouo' || true").split("\n").filter((l) => /FATAL EXCEPTION|ANR in dev\.ouo/.test(l));
 const third = Math.max(1, Math.floor(samples.length / 3));
 const mean = (v, k) => v.reduce((s, x) => s + x[k], 0) / v.length;
 const middle = samples.slice(third, 2 * third);
