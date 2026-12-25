@@ -57,6 +57,11 @@ internal class ScreenCapturer(maxLongestSide: Int, jpegQuality: Int) {
     return Bitmap.createBitmap(fw, fh, Bitmap.Config.RGB_565).also { bitmap = it }
   }
 
+  /** The next frame gets a bitmap of its own: the last one may still be written to. */
+  fun forgetBitmap() {
+    bitmap = null
+  }
+
   /** A bitmap for a window above the frame's, at the frame's [scale]. It keeps its transparency. */
   fun layerBitmap(w: Int, h: Int, scale: Float): Bitmap =
     Bitmap.createBitmap(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()), Bitmap.Config.ARGB_8888)

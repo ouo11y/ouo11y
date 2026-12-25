@@ -86,8 +86,10 @@ class ReplayLab(recorder: ReplayRecorderMode = ReplayRecorderMode.PIXEL_FRAMES, 
   /** The gzip body inside each request, as lines of JSON. */
   fun lines(): List<JSONObject> = requests.mapNotNull(::gunzip).flatMap { it.trim().lines() }.map(::JSONObject)
 
-  fun shots(): List<Shot> {
-    val out = ArrayList<Shot>()
+  fun shots(): List<Shot> = decoded().toList()
+
+  /** One at a time: a long recording has too many frames to hold. */
+  fun decoded(): Sequence<Shot> = sequence {
     var screen: Bitmap? = null
     for (e in lines().filter { it.optString("type") == "frame" || it.optString("type") == "patch" }.sortedBy { it.getLong("t") }) {
       if (e.getString("type") == "frame") {
@@ -101,9 +103,8 @@ class ReplayLab(recorder: ReplayRecorderMode = ReplayRecorderMode.PIXEL_FRAMES, 
         }
         screen = next
       }
-      out += Shot(e.getLong("t"), screen)
+      yield(Shot(e.getLong("t"), screen))
     }
-    return out
   }
 
   private fun decode(jpeg: String): Bitmap = Base64.decode(jpeg, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -125,7 +126,7 @@ class ReplayLab(recorder: ReplayRecorderMode = ReplayRecorderMode.PIXEL_FRAMES, 
       while (!shown && System.nanoTime() < end) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
           val root = WindowSpy.captureTarget(activity)?.root
-          shown = root === activity.window.peekDecorView() && root != null && ReplayRecorder.isSettled(root)
+          shown = root === activity.window.peekDecorView() && root != null && (!root.isLayoutRequested && !root.isDirty)
         }
         if (!shown) Thread.sleep(100)
       }

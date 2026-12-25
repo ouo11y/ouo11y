@@ -5,14 +5,16 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.FrameMetrics
 import android.view.View
 import android.view.ViewTreeObserver
-import android.view.animation.AnimationUtils
+import android.view.Window
 import dev.ouo.replay.core.Box
 import dev.ouo.replay.core.CapturePacer
 import dev.ouo.replay.core.FrameReason
@@ -40,9 +42,13 @@ import kotlin.math.abs
  * - A frame is every visible window of the app ([WindowSpy.targets]): the activity, and the dialogs,
  *   sheets, popups and menus over it, each with the masks of its own view tree.
  * - On the main thread: the walks and their masks, the `PixelCopy` requests, and when the copies
- *   are done a second walk. **Masking fails closed**: a frame whose masks differ between the two
- *   walks (a masked view moved or scrolled while the GPU copied) is dropped, and a window over the
- *   activity that cannot be read or copied is a black rectangle.
+ *   are done one more walk. The copy reads the window's surface, which can be behind the view tree:
+ *   the RenderThread draws a frame later when it already drew an animation (a spinner) for the same
+ *   vsync. So every capture asks its windows for a draw, takes the masks in it, and copies once
+ *   that frame is on the surface ([Capture]).
+ * - **Masking fails closed**: a frame is dropped when the masks differ in any draw from that one
+ *   until the copy is done (a masked view moved, left or scrolled), or when its draw is not shown in
+ *   time; a window over the activity that cannot be read or copied is a black rectangle.
  * - On the compose thread: masks painted black, then the [OtlpPipeline]: the format adapter, the
  *   segments and chunks of the client SDK spec and the disk queue. One capture in flight.
  * - Background (no started activity): capture stops and the chunk is closed; foreground resumes
@@ -128,7 +134,12 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     } catch (e: Throwable) {
       try {
         fault(seam, e)
-        abandon()
+        // A copy or the compose thread may still be at work on this frame's bitmap: the next one
+        // gets its own.
+        main.removeCallbacks(shownTimeout)
+        capture = null
+        capturer.forgetBitmap()
+        abandoned++
         inFlight = false
         dirty = true
         // Posted: a draw listener cannot be removed from inside the draw it is called in.
@@ -206,7 +217,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
       val root = a.window?.peekDecorView()
       if (root != null) observe(observed.keys.filter { it !== root })
       if (current.get() === a) current = WeakReference(null)
-      pendingCapture?.let { if (it.targets.any { t -> t.root === root }) abandon() }
+      capture?.let { if (it.targets.any { t -> t.root === root }) abandon() }
     }
   }
 
@@ -349,11 +360,11 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     touches.detach()
   }
 
-  /** Drops a capture that waits for a draw; one already handed to the GPU ends on its own. */
+  /** Drops a capture that waits for its frame; one already handed to the GPU ends on its own. */
   private fun abandon() {
-    main.removeCallbacks(drawTimeout)
-    if (pendingCapture == null) return
-    pendingCapture = null
+    main.removeCallbacks(shownTimeout)
+    if (capture?.copying != false) return
+    capture = null
     inFlight = false
   }
 
@@ -362,27 +373,30 @@ internal class ReplayRecorder(private val app: Application, private val config: 
   }
 
   private fun onDraw(root: View) {
-    // A capture waiting for this draw walks the tree now: dispatchOnDraw runs after layout and
-    // before the frame is recorded, so the walk sees what this frame shows. The copy is requested
-    // first thing after the draw, so the RenderThread copies this frame.
-    pendingCapture?.let { c ->
+    // dispatchOnDraw runs after layout and before the frame is recorded: the walk sees what this
+    // frame shows.
+    val c = capture
+    val i = c?.targets?.indexOfFirst { it.root === root } ?: -1
+    if (c != null && i >= 0) {
       val start = now()
-      val frame = AnimationUtils.currentAnimationTimeMillis()
-      val i = c.targets.indexOfFirst { it.root === root }
-      if (i >= 0) {
+      val masks = c.masks[i]
+      if (!c.drawn[i]) {
+        c.drawn[i] = true
         c.masks[i] = plan(root)
-        c.layoutLater[i] = walker.readCompose
-        c.drawnAt[i] = frame
+        // Compose may lay out again inside the draw (a scroll does): the tree is read again right
+        // after it. No layout is forced on the app.
+        if (walker.readCompose) main.postAtFrontOfQueue { safely("walk") { if (capture === c && !c.copying) c.masks[i] = plan(root) } }
+        if (!commitCallback) main.postAtFrontOfQueue { safely("shown") { awaitShown(c, i) } }
+        c.spent += now() - start
+        return
       }
-      // The windows of one frame draw one after the other: the last one takes the capture.
-      if (c.targets.indices.all { c.drawnAt[it] == frame || isSettled(c.targets[it].root) }) {
-        for (j in c.targets.indices) if (c.drawnAt[j] != frame) c.masks[j] = plan(c.targets[j].root)
-        pendingCapture = null
-        main.removeCallbacks(drawTimeout)
-        main.postAtFrontOfQueue { safely("copy") { afterDraw(c) } }
-      }
+      // The copy may show this later frame instead.
+      if (masks != null && !c.moved) c.moved = plan(root)?.let { same(masks, it) } != true
       c.spent += now() - start
-      return
+      if (c.redraws[i] > 0) {
+        c.redraws[i]--
+        return
+      }
     }
     if (dirty) return
     dirty = true
@@ -432,67 +446,98 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     }
     dirty = false
     inFlight = true
-    // The copy shows the last frame drawn, the walk the views as they are now: they must be the
-    // same. With a layout or an invalidation not drawn yet (a setText from a plain Handler message,
-    // a spinner's next frame) the masks would be where the new content is and the old content
-    // unmasked: the walk and the copy wait for the next draw instead.
     val c = Capture(targets, reason)
-    if (targets.all { isSettled(it.root) }) {
-      for (i in targets.indices) c.masks[i] = plan(targets[i].root)
-      c.spent = now() - start
-      return copyAndCompose(c)
+    capture = c
+    main.postDelayed(shownTimeout, SHOWN_TIMEOUT_MS)
+    for ((i, t) in targets.withIndex()) {
+      // Before the draw is asked for: the callback is for the next one.
+      if (commitCallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) t.root.viewTreeObserver.registerFrameCommitCallback { main.post { shown(c, i) } }
+      t.root.invalidate()
     }
     c.spent = now() - start
-    pendingCapture = c
-    main.postDelayed(drawTimeout, DRAW_TIMEOUT_MS)
   }
 
   /**
-   * The draw a pending capture waits for did not come. The frame's own window stopped drawing: drop
-   * it. A window above it did: that one is covered, or it would keep every frame from being taken.
+   * One frame being taken: its windows, the frame's own first. Each is asked for a draw, its masks
+   * are taken in that draw, and the copy is requested once every one of those draws is on its
+   * surface.
    */
-  private val drawTimeout = Runnable {
-    safely("drawTimeout") {
-      val c = pendingCapture ?: return@safely
-      pendingCapture = null
-      if (!isSettled(c.targets[0].root)) {
-        inFlight = false
-        pacer.dropped(c.reason, now())
-        dirty = true
-        return@safely schedule()
-      }
-      val start = now()
-      for (i in c.targets.indices) c.masks[i] = if (isSettled(c.targets[i].root)) plan(c.targets[i].root) else null
-      c.spent += now() - start
-      copyAndCompose(c)
-    }
-  }
-
-  /** One frame being taken: its windows (the frame's own first) and, for each, the masks of its tree at its last draw; null when they are not known. */
   private class Capture(val targets: List<WindowSpy.Target>, val reason: FrameReason) {
+    /** The masks of each window's tree in its draw; null when they are not known. */
     val masks = arrayOfNulls<List<Box>>(targets.size)
+    val drawn = BooleanArray(targets.size)
+    val shown = BooleanArray(targets.size)
 
-    /** The animation time of the frame each window's masks were taken in, 0 when it did not draw since. */
-    val drawnAt = LongArray(targets.size)
+    /** Draws [awaitShown] asked for: they are not a change of the screen. */
+    val redraws = IntArray(targets.size)
 
-    /** A Compose view may lay out again inside the draw, after the draw listener's walk. */
-    val layoutLater = BooleanArray(targets.size)
+    /** A later draw had other masks. */
+    var moved = false
+
+    /** The copies are requested. */
+    var copying = false
     var spent = 0.0
   }
 
-  /**
-   * The first message after the draw. Where Compose laid out during it (a scroll does), the walk of
-   * the draw listener saw the frame before; the tree is now what was drawn, so it is read again. No
-   * layout is forced on the app.
-   */
-  private fun afterDraw(c: Capture) {
-    val start = now()
-    for (i in c.targets.indices) if (c.layoutLater[i]) c.masks[i] = plan(c.targets[i].root)
-    c.spent += now() - start
-    copyAndCompose(c)
+  private var capture: Capture? = null
+
+  /** Captures given up after an error. What still ends for one of them must not end a later one. */
+  private var abandoned = 0
+
+  /** The surface of window [i] now holds the draw its masks were taken in, or a later one. */
+  private fun shown(c: Capture, i: Int) = safely("shown") {
+    // Without a draw there are no masks: the timeout decides.
+    if (capture !== c || c.copying || !c.drawn[i]) return@safely
+    c.shown[i] = true
+    if (c.shown.all { it }) copyAndCompose(c)
   }
 
-  private var pendingCapture: Capture? = null
+  /**
+   * Before Android 10, right after window [i]'s draw. A copy of the surface waits until the system
+   * reports a drawn frame whose vsync is after that draw: whatever thread drew it, it had the tree of
+   * the draw. Reports of older frames can still arrive, so frames are asked for until one is new.
+   */
+  private fun awaitShown(c: Capture, i: Int) {
+    val t = c.targets[i]
+    val window = t.window
+    // The capturer draws the tree itself: there is no surface to wait for.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || window == null) {
+      main.post { shown(c, i) }
+      return
+    }
+    val drawn = System.nanoTime()
+    val redraw = {
+      c.redraws[i]++
+      t.root.invalidate()
+    }
+    window.addOnFrameMetricsAvailableListener(object : Window.OnFrameMetricsAvailableListener {
+      private var over = false
+
+      override fun onFrameMetricsAvailable(w: Window, m: FrameMetrics, dropped: Int) = safely("metrics") {
+        // Reports already on their way still come after the listener is removed.
+        if (over) return@safely
+        val new = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) > drawn
+        over = new || capture !== c || c.copying
+        if (over) w.removeOnFrameMetricsAvailableListener(this)
+        if (new) shown(c, i) else if (!over) redraw()
+      }
+    }, main)
+    redraw()
+  }
+
+  /**
+   * A window's draw was not shown in time. The frame's own window: drop it. A window above it: that
+   * one is covered, or it would keep every frame from being taken.
+   */
+  private val shownTimeout = Runnable {
+    safely("shownTimeout") {
+      val c = capture ?: return@safely
+      if (c.copying) return@safely
+      if (!c.shown[0]) return@safely drop(c, now(), "not shown in time")
+      for (i in c.targets.indices) if (!c.shown[i]) c.masks[i] = null
+      copyAndCompose(c)
+    }
+  }
 
   /** Masks of the tree as it is, in window pixels; null when the walk failed. */
   private fun plan(root: View): List<Box>? =
@@ -507,6 +552,8 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
   /** Main thread, `inFlight` set: copies the windows, walks again, and hands the frame to the compose thread. */
   private fun copyAndCompose(c: Capture) {
+    main.removeCallbacks(shownTimeout)
+    c.copying = true
     val root = c.targets[0].root
     val t0 = now()
     val before = c.masks[0]
@@ -515,6 +562,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     val h = root.height
     val bitmap = capturer.bitmapFor(w, h)
     val scale = bitmap.width.toFloat() / w
+    if (c.moved) return moved(c, t0)
     val ts = System.currentTimeMillis()
     val origin = WindowSpy.bounds(root)
     val places = c.targets.map { WindowSpy.bounds(it.root) }
@@ -524,20 +572,21 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     bitmaps[0] = bitmap
     var waiting = bitmaps.count { it != null }
     var copied = true
-    val done = {
+    val done = done@{
+      // Given up after an error: another capture may be running.
+      if (capture !== c) return@done bitmaps.drop(1).forEach { it?.recycle() }
       val t1 = now()
       // Not when capture stopped meanwhile: the host may have hidden this very screen.
-      val still = copied && isRecording && c.targets.indices.all { i ->
+      val still = copied && !c.moved && isRecording && c.targets.indices.all { i ->
         val r = c.targets[i].root
         bitmaps[i] == null || r.isAttachedToWindow && WindowSpy.bounds(r) == places[i] && plan(r)?.let { same(c.masks[i]!!, it) } == true
       }
       c.spent += now() - t1
       if (!still) {
         for (i in 1 until bitmaps.size) bitmaps[i]?.recycle()
-        maskDrops.incrementAndGet()
-        pacer.motion(t1)
-        drop(c, t1, if (copied) "a masked view moved" else "copy failed")
+        moved(c, t1, if (copied) "a masked view moved" else "copy failed")
       } else {
+        capture = null
         pacer.spent(c.spent, t1)
         val density = app.resources.displayMetrics.density.let { if (it.isFinite() && it > 0f) it else 1f }
         val layers = (1 until bitmaps.size).map { i ->
@@ -564,7 +613,14 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     c.spent += now() - t0
   }
 
+  private fun moved(c: Capture, now: Double, why: String = "a masked view moved") {
+    maskDrops.incrementAndGet()
+    pacer.motion(now)
+    drop(c, now, why)
+  }
+
   private fun drop(c: Capture, now: Double, why: String) {
+    if (capture === c) capture = null
     logger.log("frame ${c.reason.wire} dropped: $why")
     inFlight = false
     pacer.spent(c.spent, now)
@@ -573,7 +629,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     schedule()
   }
 
-  private fun compose(look: PixelLook, ts: Long) = onCompose("compose.frame") {
+  private fun compose(look: PixelLook, ts: Long, errors: Int = abandoned) = onCompose("compose.frame") {
     // Anything that throws here (the encoder, the disk, the adapter) drops this frame only.
     var taken = false
     try {
@@ -583,6 +639,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
       val dropped = !taken
       main.post {
         safely("composed") {
+          if (abandoned != errors) return@safely
           inFlight = false
           if (dropped) pacer.dropped(look.reason, now())
           schedule()
@@ -597,8 +654,11 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     }
 
   companion object {
-    /** How long a capture waits for the draw of a changed tree before it is dropped. */
-    const val DRAW_TIMEOUT_MS = 1000L
+    /** How long a capture waits for its draw to be on the surface before it is dropped. */
+    const val SHOWN_TIMEOUT_MS = 1000L
+
+    /** Android 10 tells when a draw is on the surface; before it, see [awaitShown]. Changed only by tests. */
+    @JvmStatic var commitCallback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     /** How long after a touch a list can still be stretched: a fling that reaches its end, and the way back. */
     const val STRETCH_MS = 5_000L
@@ -613,9 +673,6 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     val compose = Executors.newSingleThreadExecutor { r -> Thread(r, "ouo-replay-compose").apply { isDaemon = true } }
 
     fun now(): Double = SystemClock.uptimeMillis() / 1000.0
-
-    /** The window shows its view tree as it is: no layout and no invalidation waits for a draw. */
-    fun isSettled(root: View): Boolean = !root.isLayoutRequested && !root.isDirty
 
     private fun isVisible(): Boolean =
       runCatching {
