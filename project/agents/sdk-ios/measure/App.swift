@@ -95,10 +95,28 @@ enum Bench {
         }.resume()
     }
 
+    /// The soak: a screen, a request and a call of each kind about twice a second, until killed (soak.py).
+    static func soak(_ nav: UINavigationController, _ i: Int) {
+        if i % 3 == 2 { nav.popToRootViewController(animated: true) } else { nav.pushViewController(i % 3 == 0 ? Products.controller() : CartViewController(), animated: true) }
+        request("/api/soak/\(i % 50)")
+        #if OUO
+        Ouo.setUser("user-\(i % 5)", attributes: ["plan": "p\(i % 3)"])
+        Ouo.log(.info, "soak \(i)", attributes: ["i": i])
+        Ouo.recordEvent("soak", attributes: ["i": i])
+        Ouo.withSpan("soak") { $0.setAttribute("i", value: i) }
+        if i % 20 == 0 { captureError(NSError(domain: "Soak", code: i % 7)) }
+        if i % 60 == 30 { _ = Ouo.feedback("soak \(i)", screenshot: true) }
+        if i % 100 == 50 { Ouo.replay.pause() }
+        if i % 100 == 60 { Ouo.replay.resume() }
+        #endif
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { soak(nav, i + 1) }
+    }
+
     /// The journey, from launch: 20 s idle, then 60 s of screens and requests, then idle until killed.
     /// Every 6 s: push Products (+ GET /api/products), +2 s push Cart (+ GET /api/cart),
     /// +4 s POST /api/checkout and pop to root. One handled error at the first cycle.
     static func run(_ nav: UINavigationController) {
+        if env["STEP5_ACTION"] == "soak" { return soak(nav, 0) }
         guard env["STEP5_ACTION"] == "journey" else { return }
         let start = 20.0
         DispatchQueue.main.asyncAfter(deadline: .now() + start) {

@@ -25,7 +25,7 @@ final class Seen: @unchecked Sendable {
 
 struct Spans: SpanProcessor {
     let isStartRequired = false, isEndRequired = true
-    func onStart(parentContext: SpanContext?, span: any ReadableSpan) {}
+    func onStart(parentContext: OpenTelemetryApi.SpanContext?, span: any ReadableSpan) {}
     func onEnd(span: any ReadableSpan) { Seen.shared.add("otel", span.toSpanData().attributes["url.full"]?.description ?? span.toSpanData().attributes["http.url"]?.description ?? "?") }
     func shutdown(explicitTimeout: TimeInterval?) {}
     func forceFlush(timeout: TimeInterval?) {}
