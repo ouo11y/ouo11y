@@ -172,13 +172,15 @@ enum ViewTreeBuilder {
         var children: [ViewNode] = []
         var truncated = false
         if !invisible {
+            // `subviews` also has a view whose layer was added without it. It does not know where it is: below.
+            let subviews = view.subviews.filter { $0.superview === view }
             if maxDepth > 0 {
-                children = view.subviews.map { node(for: $0, maxDepth: maxDepth - 1, animations: &animations, detail: detail) }
+                children = subviews.map { node(for: $0, maxDepth: maxDepth - 1, animations: &animations, detail: detail) }
             } else {
-                truncated = !view.subviews.isEmpty
+                truncated = !subviews.isEmpty
             }
             // Layers without a view, when there are more than the subviews' own.
-            if let layers = layer.sublayers, layers.count > view.subviews.count {
+            if let layers = layer.sublayers, layers.count > subviews.count {
                 children += layers.compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
             }
         }

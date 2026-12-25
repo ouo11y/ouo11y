@@ -21,6 +21,6 @@ Found by the review of the pull request: three kinds of content that are in no t
 
 - An image set as `contents`, on a layer of its own or on a plain view's. Masked as an image. One with a `contentsCenter` is stretched decoration and is not: React Native draws every border with a radius that way, and masking it would paint whole cards black.
 - `snapshotView(afterScreenUpdates:)` returns a `_UIReplicantView`: a picture of anything, text too. Masked while any rule is on.
-- `other.layer` added as a sublayer without `other`. The walk goes by views, so it is reached from the layer and treated by its view's class, subviews included.
+- `other.layer` added as a sublayer without `other`. The walk goes by views, so it is reached from the layer and treated by its view's class, subviews included. `subviews` lists such a view too, but its `superview` is nil and `convert(_:to: nil)` gives a place it is not at: the walk skips it there, or the mask lands in the corner of the screen and the text stays readable.
 
 What an app draws itself (`draw(_:)`, `draw(in:)`) is not masked, as in Sentry: nothing says whether it is text. The README tells the app to mask such a view.

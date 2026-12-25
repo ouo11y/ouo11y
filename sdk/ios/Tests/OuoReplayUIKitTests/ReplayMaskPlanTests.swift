@@ -126,6 +126,7 @@ import UIKit
         #expect(covers(r, lone.frame), "label's layer: \(r)")
         #expect(covers(r, CGRect(x: 10, y: 500, width: 200, height: 20)), "label inside a lone view: \(r)")
         #expect(covers(r, copy.frame), "copy of a view: \(r)")
+        #expect(!r.contains { $0.minY < 90 }, "nothing is up there: \(r)")
         // Images shown, text masked: the copy holds text.
         let open = rects(ReplayMaskPlanner(rules: RedactionRules(maskImages: false)).plan(w))
         #expect(!covers(open, bare.frame) && covers(open, copy.frame), "\(open)")

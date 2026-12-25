@@ -8,3 +8,4 @@ A chunk is up to 5 s of replay and lived in memory until it closed, so a crash l
 - Withdrawn consent deletes the files with the state (`clear`).
 - A kill between "sent" and "the store heard of it" is safe: a chunk below the next sequence is skipped.
 - React Native and Flutter get this through the shared source. The replay of the crash ends 0.3 to 0.5 s from it in the golden apps.
+- A frame that is still being encoded is lost. It is done on the `utility` queue, and on a Mac at load 100 to 260 the first frame took 2 s there (33 ms on the main thread), and 2 of 14 launches that crashed 2.5 s after their first screen had no frame on disk. The queue stays at `utility`: raising it would take that CPU from the app. On an overloaded machine C8.3 can therefore fail with "0 replays"; run it alone.
