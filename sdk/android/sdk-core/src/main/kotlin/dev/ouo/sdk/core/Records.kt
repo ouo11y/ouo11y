@@ -40,7 +40,7 @@ class SpanRecord(
   val attributes: MutableMap<String, Any>,
   /** 0 unset, 1 ok, 2 error. */
   val statusCode: Int = 0,
-  val statusMessage: String = "",
+  var statusMessage: String = "",
 )
 
 /**

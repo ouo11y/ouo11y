@@ -70,6 +70,12 @@ object Signals {
   /** Runs in the uncaught exception handler, after the report was written and before the previous handler. Must be bounded. */
   @Volatile var onCrash: (() -> Unit)? = null
 
+  /**
+   * The handler before ours returned, so the process lives on: gets the report instead of the next
+   * launch. Without it the report stays for the next launch.
+   */
+  @Volatile var onSurvived: ((String) -> Unit)? = null
+
   @Volatile private var run: RunState = RunState(Process.myPid())
   private var handler: CrashHandler? = null
   private var watchdog: Watchdog? = null
@@ -77,7 +83,10 @@ object Signals {
 
   private val frames = FrameCounter()
   /** Started activities whose `onStart` was seen (main thread only). */
-  private val started = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
+  @Volatile private var started = activities()
+
+  private fun activities(): MutableSet<Activity> = Collections.newSetFromMap(IdentityHashMap<Activity, Boolean>())
+
   /**
    * Seeded at [init] from the process importance, since an activity may have started before the
    * lifecycle callbacks were registered; from then on each `onStart` / `onStop` sets it from
@@ -186,13 +195,14 @@ object Signals {
     watchdog = null
     onHang = null
     onCrash = null
+    onSurvived = null
     app.unregisterActivityLifecycleCallbacks(lifecycle)
     app.unregisterComponentCallbacks(memory)
-    main.post {
-      for ((w, l) in frameListeners) runCatching { w.removeOnFrameMetricsAvailableListener(l) }
-      frameListeners.clear()
-      started.clear()
-    }
+    // This run's own: the host may start again before the main thread gets to it.
+    val listeners = frameListeners
+    frameListeners = HashMap()
+    started = activities()
+    main.post { for ((w, l) in listeners) runCatching { w.removeOnFrameMetricsAvailableListener(l) } }
     initialized = false
     // What happens to the process from here on is not this session's end.
     io.execute { File(dir, RUN).delete() }
@@ -218,6 +228,14 @@ object Signals {
       if (previous != null) previous.uncaughtException(thread, error) else {
         Process.killProcess(Process.myPid())
         System.exit(10)
+      }
+      // The system's handler does not come back; one of the app's may.
+      if (first) {
+        try {
+          if (active) survived()
+        } catch (ignored: Throwable) {
+        }
+        synchronized(this) { handling = false }
       }
     }
   }
@@ -270,6 +288,14 @@ object Signals {
     val tmp = File(dir, "$file.tmp")
     tmp.writeText(report.toJson())
     tmp.renameTo(File(dir, file))
+  }
+
+  private fun survived() {
+    val tell = onSurvived ?: return
+    val file = File(dir, CRASH)
+    val report = file.takeIf { loaded && it.exists() }?.readText() ?: return
+    file.delete()
+    tell(report)
   }
 
   // ---- run state and terminations ----
@@ -423,7 +449,7 @@ object Signals {
 
   private val frameThread by lazy { HandlerThread("ouo-frames").apply { start() } }
   private val frameHandler by lazy { Handler(frameThread.looper) }
-  private val frameListeners = HashMap<Window, Window.OnFrameMetricsAvailableListener>()
+  @Volatile private var frameListeners = HashMap<Window, Window.OnFrameMetricsAvailableListener>()
 
   private val lifecycle = object : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(a: Activity) {

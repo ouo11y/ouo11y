@@ -24,7 +24,14 @@ class ValuesTest {
     val m = UrlMatcher.of(listOf("https://api.shop.test", Regex("/graphql$"), " ", 3))
     assertEquals(2, m.size)
     for (u in listOf("https://api.shop.test", "https://API.shop.test/x", "https://api.shop.test:8443/x", "http://z/graphql")) assertTrue(u, m.matches(u))
-    for (u in listOf("https://api.shop.test.evil.example/", "http://api.shop.test/")) assertFalse(u, m.matches(u))
+    val others = listOf(
+      "https://api.shop.test.evil.example/", "http://api.shop.test/", "https://api.shop.test:x@evil.example/a", "https://api.shop.test@evil.example",
+      "https://evil.example/?u=https://api.shop.test/", "https://evil.example\\@api.shop.test/", "https://api.shop.test\\@evil.example/",
+    )
+    for (u in others) assertFalse(u, m.matches(u))
+    val narrow = UrlMatcher.of(listOf("https://a.test:443/v1", "http://[::1]:80"))
+    for (u in listOf("https://a.test/v1/x", "https://u:p@A.test:443/v1?x", "http://[::1]/x")) assertTrue(u, narrow.matches(u))
+    for (u in listOf("https://a.test/V1", "https://a.test:8443/v1", "http://[::2]/")) assertFalse(u, narrow.matches(u))
   }
 
   @Test
@@ -96,6 +103,10 @@ class ValuesTest {
     val constructor = OuoConfig::class.java.constructors.first()
     val nulls = runCatching { constructor.newInstance(null, null, null, null) as OuoConfig }.getOrNull()
     if (nulls != null) assertNull(Settings.of(nulls).first)
+    // An option it set to null has its default, and the SDK starts.
+    val some = OuoConfig("https://a.test", "p", "t", "s")
+    for (f in OuoConfig::class.java.fields) if (!f.type.isPrimitive && !java.lang.reflect.Modifier.isStatic(f.modifiers)) f.set(some, null)
+    assertEquals("production", Settings.of(some).first!!.environment)
   }
 
   @Test

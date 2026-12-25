@@ -44,6 +44,8 @@ android {
   }
   kotlinOptions {
     jvmTarget = "17"
+    // A null from Java must not throw in the app's code: the guard inside deals with it.
+    freeCompilerArgs += listOf("-Xno-param-assertions")
   }
   publishing {
     singleVariant("release") { withSourcesJar() }
@@ -77,6 +79,7 @@ dependencies {
   androidTestImplementation("androidx.activity:activity-compose:1.9.3")
   androidTestImplementation("androidx.compose.foundation:foundation:1.7.6")
   androidTestImplementation("androidx.compose.material3:material3:1.3.1")
+  androidTestImplementation("com.google.android.material:material:1.12.0")
 }
 
 // The tests have composables; the SDK has none, so its own code is compiled without the plugin.

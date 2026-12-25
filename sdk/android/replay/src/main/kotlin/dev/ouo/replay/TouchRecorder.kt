@@ -1,5 +1,6 @@
 package dev.ouo.replay
 
+import android.os.SystemClock
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
 import android.view.MotionEvent
@@ -21,6 +22,12 @@ internal class TouchRecorder(private val density: () -> Float, private val onTou
   private var frame = WeakReference<View>(null)
   private var lastMoveAt = 0L
   private val moveIntervalMs = 50L
+
+  /** When a finger was last seen (uptime ms), and whether one on [root] would be. */
+  var touchedAt = Long.MIN_VALUE / 2
+    private set
+
+  fun sees(root: View): Boolean = attached.keys.any { it.peekDecorView() === root }
 
   /** Observes [windows] and stops observing every other one. [root] is the root view of the frame. */
   fun attach(windows: List<Window>, root: View) {
@@ -68,6 +75,7 @@ internal class TouchRecorder(private val density: () -> Float, private val onTou
   }
 
   private fun record(window: Window, e: MotionEvent) {
+    touchedAt = SystemClock.uptimeMillis()
     val phase = when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> TouchPhase.BEGAN
       MotionEvent.ACTION_MOVE -> TouchPhase.MOVED

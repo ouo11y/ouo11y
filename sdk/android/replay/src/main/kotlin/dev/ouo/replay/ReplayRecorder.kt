@@ -57,7 +57,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
   private val logger = logger(config.debug)
   private val main = Handler(Looper.getMainLooper())
   private val planner = RedactionPlanner(config.redactionRules)
-  private val walker = ViewWalker(maskTagId = config.maskTagId)
+  private val walker = ViewWalker(maskTagId = config.maskTagId, coverOwnDrawing = config.coverOwnDrawing)
   private val capturer = ScreenCapturer(config.maxLongestSide, config.jpegQuality)
   private val faults = AtomicInteger()
   private val maskDrops = AtomicInteger()
@@ -497,6 +497,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
   /** Masks of the tree as it is, in window pixels; null when the walk failed. */
   private fun plan(root: View): List<Box>? =
     try {
+      walker.mayStretch = SystemClock.uptimeMillis() - touches.touchedAt < STRETCH_MS || !touches.sees(root)
       planner.rects(walker.walk(root), Box(0f, 0f, root.width.toFloat(), root.height.toFloat()))
     } catch (e: Throwable) {
       // PRV-8: the masked state of this window is not known.
@@ -598,6 +599,9 @@ internal class ReplayRecorder(private val app: Application, private val config: 
   companion object {
     /** How long a capture waits for the draw of a changed tree before it is dropped. */
     const val DRAW_TIMEOUT_MS = 1000L
+
+    /** How long after a touch a list can still be stretched: a fling that reaches its end, and the way back. */
+    const val STRETCH_MS = 5_000L
 
     /** Windows above the frame's own that are copied; any more are covered. */
     const val MAX_LAYERS = 8

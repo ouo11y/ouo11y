@@ -2,6 +2,8 @@ package dev.ouo.sdk.core
 
 import dev.ouo.sdk.OuoConfig
 import dev.ouo.sdk.OuoRecord
+import dev.ouo.sdk.OuoReplayCadence
+import dev.ouo.sdk.OuoReplayMode
 import java.net.URI
 
 /** [OuoConfig] checked and copied: what the SDK runs on. */
@@ -10,7 +12,7 @@ class Settings private constructor(c: OuoConfig, val endpoint: String, val probl
   val projectToken = c.projectToken.trim()
   val serviceName = c.serviceName.trim()
   val serviceVersion = c.serviceVersion?.trim()?.ifEmpty { null }
-  val environment = c.environment.trim().ifEmpty { "unknown" }
+  val environment = given(c.environment, "production").trim().ifEmpty { "unknown" }
   val resource = Attributes.fromApp(c.resourceAttributes, null)
   val debug = c.debug
 
@@ -33,8 +35,8 @@ class Settings private constructor(c: OuoConfig, val endpoint: String, val probl
 
   val tracesUrl = "$endpoint/v1/traces"
   val logsUrl = "$endpoint/v1/logs"
-  val propagateTo = UrlMatcher.of(c.propagateTo.toList())
-  val ignoreUrls = UrlMatcher.of(c.ignoreUrls.toList() + tracesUrl + logsUrl)
+  val propagateTo = UrlMatcher.of(given(c.propagateTo, emptyList()).toList())
+  val ignoreUrls = UrlMatcher.of(given(c.ignoreUrls, emptyList()).toList() + tracesUrl + logsUrl)
   val sessionBaggage = c.sessionBaggage
 
   val consentRequired = c.consentRequired
@@ -43,7 +45,7 @@ class Settings private constructor(c: OuoConfig, val endpoint: String, val probl
     { r -> h.beforeSend(OuoRecord(r.type, r.name, r.body, r.attributes))?.let { HookRecord(r.type, it.name, it.body, it.attributes) } }
   }
   private val urlHook = c.urlSanitizer
-  private val queryAllow = c.urlQueryAllow.toSet()
+  private val queryAllow = given(c.urlQueryAllow, emptySet()).toSet()
   private val keepFragment = c.keepUrlFragment
 
   fun sanitizer(guard: Guard) = UrlSanitizer(queryAllow, keepFragment, urlHook?.let { h -> { url -> h.sanitize(url) } }, guard)
@@ -52,14 +54,14 @@ class Settings private constructor(c: OuoConfig, val endpoint: String, val probl
   val replayOnErrorSampleRate = rate(c.replayOnErrorSampleRate, 0.0)
   val replayEnabled = replaySampleRate > 0 || replayOnErrorSampleRate > 0
   val replayBufferSeconds = c.replayBufferSeconds.takeIf { it.isFinite() }?.coerceIn(5.0, 600.0) ?: 60.0
-  val replayMode = c.replayMode
-  val replayCadence = c.replayCadence
+  val replayMode = given(c.replayMode, OuoReplayMode.FRAMES)
+  val replayCadence = given(c.replayCadence, OuoReplayCadence.AUTO)
   val replayFrameInterval = c.replayFrameInterval.takeIf { it.isFinite() }?.coerceIn(0.1, 60.0) ?: 1.0
   val replayMaskText = c.replayMaskText
   val replayMaskInputs = c.replayMaskInputs
   val replayMaskImages = c.replayMaskImages
   val replayMaskWebViews = c.replayMaskWebViews
-  val replayExcludeScreens = c.replayExcludeScreens.toSet()
+  val replayExcludeScreens = given(c.replayExcludeScreens, emptySet()).filterNotNull().toSet()
 
   val maxOfflineBytes = c.maxOfflineBytes.coerceIn(64 * 1024L, 100L * 1024 * 1024)
   val maxRequestBytes = c.maxRequestBytes.coerceIn(1024, 16 * 1024 * 1024)
@@ -68,6 +70,9 @@ class Settings private constructor(c: OuoConfig, val endpoint: String, val probl
 
   companion object {
     private const val MINUTE = 60_000L
+
+    /** An option that Java set to null has its default. */
+    private fun <T : Any> given(v: T?, default: T): T = v ?: default
 
     private fun rate(v: Double, fallback: Double) = if (v.isNaN()) fallback else v.coerceIn(0.0, 1.0)
 

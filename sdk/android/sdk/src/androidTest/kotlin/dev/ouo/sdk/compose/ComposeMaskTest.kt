@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,14 +17,15 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
@@ -42,12 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -98,6 +100,16 @@ private val style = TextStyle(color = Secret, fontSize = 32.sp)
 
 @Composable
 private fun SecretText(modifier: Modifier = Modifier) = Text(BLOCKS, modifier, style = style)
+
+class MaterialActivity : android.app.Activity() {
+  lateinit var root: android.widget.FrameLayout
+
+  override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    super.onCreate(savedInstanceState)
+    root = android.widget.FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLUE) }
+    setContentView(root)
+  }
+}
 
 /**
  * What the replay shows of a Compose screen, pixel by pixel: every secret is magenta, so one magenta
@@ -308,5 +320,43 @@ class ComposeMaskTest {
       assertTrue((0..3).none { at(it).toString().contains("secret") })
       assertNull(composeTapTarget(a.window.decorView, 10f, 10f))
     }
+  }
+
+  /** An item that `animateItem` fades out is drawn after it left the layout. */
+  @Test
+  fun aRemovedLazyItem() {
+    val list = mutableStateOf(listOf(1, 2, 3))
+    screen({
+      LazyColumn(Modifier.fillMaxSize()) {
+        items(list.value, key = { it }) { Row(Modifier.animateItem(fadeOutSpec = tween(4_000))) { SecretText() } }
+        item { Box(Modifier.size(80.dp).background(Color.Green)) }
+      }
+    }) { a ->
+      val lab = ReplayLab()
+      lab.start(a)
+      Thread.sleep(700)
+      instrumentation.runOnMainSync { list.value = listOf(3) }
+      Thread.sleep(5_500)
+      val s = lab.finish(ReplayLab.showing(android.graphics.Color.GREEN))
+      assertHidden(s)
+      assertSeen(s, android.graphics.Color.GREEN, "the list at rest")
+    }
+  }
+
+  /** The text of a Material chip is laid out by a drawable, not by the view. */
+  @Test
+  fun aMaterialChip() = ActivityScenario.launch(MaterialActivity::class.java).use { s ->
+    lateinit var a: MaterialActivity
+    s.onActivity {
+      a = it
+      val chip = com.google.android.material.chip.Chip(it).apply {
+        text = ReplayLab.BLOCKS
+        textSize = 40f
+        setTextColor(ReplayLab.SECRET)
+      }
+      it.root.addView(chip, android.widget.FrameLayout.LayoutParams(-2, -2))
+    }
+    ReplayLab.awaitShown(a)
+    assertHidden(ReplayLab().record(a, 800))
   }
 }

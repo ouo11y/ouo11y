@@ -1,6 +1,7 @@
 package dev.ouo.sdk.compose
 
 import android.graphics.Matrix
+import android.os.Build
 import android.view.View
 import androidx.compose.runtime.collection.MutableVector
 import androidx.compose.ui.Modifier
@@ -16,14 +17,17 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import dev.ouo.replay.ComposeWalker
+import dev.ouo.replay.Slack
 import dev.ouo.replay.core.Box
 import dev.ouo.replay.core.RedactionRules
 import dev.ouo.replay.core.ViewNode
@@ -60,7 +64,7 @@ internal class ComposeMasks : ComposeWalker {
     val semantics = HashMap<Int, SemanticsConfiguration>()
     collect(top, semantics)
     val out = ArrayList<ViewNode>()
-    visit(top.layoutInfo, semantics, scope, out, inInput = false, depth = 0)
+    visit(top.layoutInfo, semantics, scope, out, inInput = false, depth = 0, Slack.NONE)
     return out
   }
 
@@ -69,7 +73,7 @@ internal class ComposeMasks : ComposeWalker {
     for (c in node.children) collect(c, into)
   }
 
-  private fun visit(info: LayoutInfo, semantics: Map<Int, SemanticsConfiguration>, scope: ComposeWalker.Scope, out: MutableList<ViewNode>, inInput: Boolean, depth: Int) {
+  private fun visit(info: LayoutInfo, semantics: Map<Int, SemanticsConfiguration>, scope: ComposeWalker.Scope, out: MutableList<ViewNode>, inInput: Boolean, depth: Int, slack: Slack) {
     if (!info.isPlaced) return
     check(depth < MAX_DEPTH) { "too deep" }
     val config = semantics[info.semanticsId]
@@ -81,30 +85,38 @@ internal class ComposeMasks : ComposeWalker {
 
     val input = config != null && isInput(config)
     if (input || config != null && isSecret(info, config)) {
-      nodes += ViewNode(EDIT_TEXT, frame = scope.box(outer), secure = isSecret(info, config!!))
+      nodes += ViewNode(EDIT_TEXT, frame = scope.box(outer, slack), secure = isSecret(info, config!!))
     }
     val text = config?.getOrNull(SemanticsProperties.Text)
     if (text != null && !input && text.any { it.text.isNotEmpty() }) {
-      nodes += ViewNode(TEXT_VIEW, frame = EVERYWHERE, textLines = lines(info, config, scope) ?: listOf(scope.box(outer)))
+      nodes += ViewNode(TEXT_VIEW, frame = EVERYWHERE, textLines = lines(info, config, scope, slack) ?: listOf(scope.box(outer, slack)))
     }
-    if (config?.getOrNull(SemanticsProperties.Role) == Role.Image) nodes += ViewNode(IMAGE_VIEW, frame = scope.box(outer))
+    if (config?.getOrNull(SemanticsProperties.Role) == Role.Image) nodes += ViewNode(IMAGE_VIEW, frame = scope.box(outer, slack))
     val ours = modifiers.mapNotNull { it.modifier as? OuoElement }
     if (hosted != null) {
-      nodes += scope.view(hosted, placement(info.coordinates))
+      nodes += scope.view(hosted, placement(info.coordinates), slack.dx, slack.dy)
     } else {
       val leaf = children.none { it.isPlaced }
       val decoration = ours.any { it.decoration }
       for (m in modifiers) {
         if (m.modifier is OuoElement) continue
         val name = drawing(m.modifier, leaf, hasText = text != null, inInput = inInput || input, decoration = decoration) ?: continue
-        nodes += ViewNode(name, frame = scope.box(m.coordinates))
+        nodes += ViewNode(name, frame = scope.box(m.coordinates, slack))
       }
-      for (c in children) visit(c, semantics, scope, nodes, inInput || input, depth + 1)
+      val inside = if (scope.mayStretch && config != null) slack.inside(info.width, info.height, atEnd(config, SemanticsProperties.HorizontalScrollAxisRange), atEnd(config, SemanticsProperties.VerticalScrollAxisRange)) else slack
+      for (c in children) visit(c, semantics, scope, nodes, inInput || input, depth + 1, inside)
     }
     // Of a mask and an unmask on one element, the mask wins.
     val masked = ours.mapNotNull { it.masked }.takeIf { it.isNotEmpty() }?.contains(true)
     if (masked == null) out += nodes
-    else out += ViewNode(NEUTRAL, frame = scope.box(outer), tag = if (masked) RedactionRules.MASK_TAG else RedactionRules.UNMASK_TAG, children = nodes)
+    else out += ViewNode(NEUTRAL, frame = scope.box(outer, slack), tag = if (masked) RedactionRules.MASK_TAG else RedactionRules.UNMASK_TAG, children = nodes)
+  }
+
+  /** A list at one of its ends can be pulled past it, and Android 12 stretches what is in it. */
+  private fun atEnd(config: SemanticsConfiguration, axis: SemanticsPropertyKey<ScrollAxisRange>): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    val range = config.getOrNull(axis) ?: return false
+    return range.value() <= 0f || range.value() >= range.maxValue()
   }
 
   private fun isInput(config: SemanticsConfiguration): Boolean =
@@ -120,6 +132,7 @@ internal class ComposeMasks : ComposeWalker {
     val name = m.javaClass.name
     if (name == PAINTER) return IMAGE_VIEW
     val own = name.startsWith("androidx.compose.")
+    if (own && name.contains(DISAPPEARING)) return if (hasDisappearing(m)) RedactionRules.UNKNOWN_DRAWING else null
     if (own && (DECORATION.any { name.contains(it) } || INVISIBLE.any { name.contains(it) }) || !draws(m)) return null
     // Whose code draws: a lambda's own class says so, whatever modifier it is given to. It is never
     // run to find out what it draws: it is the app's, and may crash or change something.
@@ -138,6 +151,15 @@ internal class ComposeMasks : ComposeWalker {
       else -> if (leaf && !decoration) RedactionRules.UNKNOWN_DRAWING else null
     }
   }
+
+  /** Whether a lazy list draws items that left it (`animateItem` fades them out): the layout has them no more. */
+  private fun hasDisappearing(m: Modifier): Boolean =
+    try {
+      val animator = m.javaClass.declaredFields.first { it.type.name.endsWith(".LazyLayoutItemAnimator") }.apply { isAccessible = true }.get(m)!!
+      (animator.javaClass.getDeclaredField("disappearingItems").apply { isAccessible = true }.get(animator) as Collection<*>).isNotEmpty()
+    } catch (e: Exception) {
+      true
+    }
 
   private fun draws(m: Modifier): Boolean = when (m) {
     is DrawModifier -> true
@@ -160,7 +182,7 @@ internal class ComposeMasks : ComposeWalker {
   }
 
   /** The box of every line of the text, in window pixels; null when its layout is not known. */
-  private fun lines(info: LayoutInfo, config: SemanticsConfiguration, scope: ComposeWalker.Scope): List<Box>? {
+  private fun lines(info: LayoutInfo, config: SemanticsConfiguration, scope: ComposeWalker.Scope, slack: Slack): List<Box>? {
     val results = ArrayList<TextLayoutResult>(1)
     if (config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) != true) return null
     val layout = results.firstOrNull() ?: return null
@@ -175,7 +197,7 @@ internal class ComposeMasks : ComposeWalker {
       // Slanted and swashed glyphs reach out of their line's box.
       val slop = SLOP + (bottom - top) * 0.1f
       val r = at.inRoot(Rect(minOf(layout.getLineLeft(i), layout.getLineRight(i)) - slop, top - SLOP, maxOf(layout.getLineLeft(i), layout.getLineRight(i)) + slop, bottom + SLOP))
-      (if (clip == null) r else r.intersect(clip)).let { if (it.width <= 0 || it.height <= 0) Box(0f, 0f, 0f, 0f) else scope.box(it) }
+      (if (clip == null) r else r.intersect(clip)).let { if (it.width <= 0 || it.height <= 0) Box(0f, 0f, 0f, 0f) else scope.box(it, slack) }
     }
   }
 
@@ -194,9 +216,9 @@ internal class ComposeMasks : ComposeWalker {
     }
   }
 
-  private fun ComposeWalker.Scope.box(at: LayoutCoordinates): Box = box(at.boundsInRoot())
+  private fun ComposeWalker.Scope.box(at: LayoutCoordinates, slack: Slack): Box = box(at.boundsInRoot(), slack)
 
-  private fun ComposeWalker.Scope.box(r: Rect): Box = box(r.left, r.top, r.right, r.bottom)
+  private fun ComposeWalker.Scope.box(r: Rect, slack: Slack): Box = box(r.left - slack.dx, r.top - slack.dy, r.right + slack.dx, r.bottom + slack.dy)
 
   private companion object {
     const val EDIT_TEXT = "android.widget.EditText"
@@ -217,8 +239,10 @@ internal class ComposeMasks : ComposeWalker {
     val INVISIBLE = listOf(
       "Semantics", "PointerInput", "PointerHover", "KeyInput", "RotaryInput", "Focus", "GraphicsLayer", "Layout", "Padding", "Size", "Offset", "Fill",
       "Weight", "Align", "WrapContent", "AspectRatio", "Intrinsic", "Insets", "TestTag", "ZIndex", "OnPlaced", "OnGloballyPositioned", "Placement",
-      "Prefetch", "Magnifier", "Transformable", "CompositionLocal", "DragAndDrop", "DropTarget", "SystemGesture", "KeepClear", "AnimateItem", "DisappearingItems",
+      "Prefetch", "Magnifier", "Transformable", "CompositionLocal", "DragAndDrop", "DropTarget", "SystemGesture", "KeepClear", "AnimateItem",
     )
+
+    const val DISAPPEARING = "DisappearingItems"
 
     /** The lines are clipped already. */
     val EVERYWHERE = Box(-1e9f, -1e9f, 1e9f, 1e9f)

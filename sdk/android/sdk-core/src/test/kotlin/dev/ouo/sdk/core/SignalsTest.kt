@@ -197,6 +197,9 @@ class SignalsTest {
     p.session(Session("d", 1, "1", true))
     p.allow(false)
     assertEquals(listOf("start", "discard"), rec.take())
+    // The user says no before replay ever ran: what an earlier run left goes too.
+    ReplayPlan(rec, worker, 1.0, 0.0, emptySet()) {}.allow(false)
+    assertEquals(listOf("discard"), rec.take())
     p.session(Session("e", 1, "1", true))
     assertEquals(emptyList<String>(), rec.take())
   }

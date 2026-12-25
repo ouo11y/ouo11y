@@ -48,6 +48,12 @@ data class ViewNode(
    * its subtree, null follows the rules. Mask wins.
    */
   val maskOverride: Boolean? = null,
+  /**
+   * Set when the view is drawn somewhere [frame] does not say (a running `Animation`, a view that
+   * left the tree and is still drawn): the area it can be drawn in. If anything in it is masked,
+   * all of that area is.
+   */
+  val adrift: Box? = null,
 )
 
 /** What a view is to the masking rules. */
@@ -91,7 +97,14 @@ data class RedactionRules(
      * walk cannot explain. It may hold text, an input or an image, so it is masked whole while any
      * of those is masked (fails closed).
      */
-    val unreadableClasses = setOf(COMPOSE_VIEW, UNKNOWN_DRAWING)
+    val unreadableClasses = setOf(
+      COMPOSE_VIEW, UNKNOWN_DRAWING,
+      // Views of Android and Material that draw text or strokes themselves: wheels, calendars and
+      // clocks (a date of birth), keyboards, signatures, a field's label, a collapsing title.
+      "android.widget.NumberPicker", "android.widget.SimpleMonthView", "android.widget.RadialTimePickerView",
+      "android.widget.CalendarViewLegacyDelegate\$WeekView", "android.inputmethodservice.KeyboardView", "android.gesture.GestureOverlayView",
+      "com.google.android.material.textfield.TextInputLayout", "com.google.android.material.appbar.CollapsingToolbarLayout",
+    )
 
     /**
      * `ImageView` covers React Native's `ReactImageView` (Fresco's `DraweeView` extends it).
@@ -118,6 +131,12 @@ class RedactionPlanner(val rules: RedactionRules = RedactionRules()) {
 
   private fun visit(node: ViewNode, window: Box, out: MutableList<Box>, unmasked: Boolean) {
     if (node.hidden || node.alpha <= 0.01f) return
+    if (node.adrift != null) {
+      val inside = mutableListOf<Box>()
+      visit(node.copy(adrift = null), EVERYWHERE, inside, unmasked)
+      if (inside.isNotEmpty()) node.adrift.intersect(window).takeUnless { it.isEmpty }?.let(out::add)
+      return
+    }
     val clipped = node.frame.intersect(window)
     val visible = !clipped.isEmpty
     // Mask wins over unmask, and under `strict` a secure input is masked whatever anything says (PRV-7).
@@ -160,6 +179,8 @@ class RedactionPlanner(val rules: RedactionRules = RedactionRules()) {
   }
 
   companion object {
+    private val EVERYWHERE = Box(-1e9f, -1e9f, 1e9f, 1e9f)
+
     /** The class rules, shared with the structure format so both formats mask the same views. */
     fun kind(node: ViewNode, rules: RedactionRules): ViewKind {
       fun isA(classes: Set<String>) = node.className in classes || node.superclassNames.any { it in classes }

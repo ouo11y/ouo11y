@@ -1,6 +1,10 @@
 package dev.ouo.sdk.core
 
+import dev.ouo.replay.core.Logger
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -249,6 +253,65 @@ class PipelineTest {
     val c = ScreenContext.parse(File(tmp.root, "state/context.json").readText())!!
     assertEquals("Home", c.screen)
     assertTrue(c.events!!.contains("Tap buy"))
+    r.kill()
+  }
+
+  /** A timer ends the session on the worker while the app's hook takes its time: the main thread must not wait for either. */
+  @Test
+  fun theAppsHookNeverRunsUnderTheSessionLock() {
+    val guard = Guard()
+    val worker = ThreadWorker(guard)
+    val clock = object : Clock {
+      override fun now() = System.currentTimeMillis()
+
+      override fun mono() = System.nanoTime() / 1_000_000
+    }
+    val inHook = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val store = Store(File(tmp.root, "s"))
+    val drops = DropCounter()
+    lateinit var p: Pipeline
+    val sessions = SessionManager(
+      store, worker, clock, SessionManager.Limits(400, 60_000, 60_000), 1.0, { "1" },
+      { e -> p.event(e.name, e.attributes, timeMs = e.timeMs, about = e.session) }, {},
+    )
+    val hook = { r: HookRecord ->
+      if (r.name == "session.end") {
+        inHook.countDown()
+        release.await(5, TimeUnit.SECONDS)
+      }
+      r
+    }
+    p = Pipeline({ sessions }, worker, clock, drops, guard, store, UrlSanitizer(), hook, 10, 1 shl 20, Logger.NONE) { "" }
+    p.encoder = OtlpEncoder(emptyMap(), "a", "0", "s")
+    p.outbox = Outbox(File(tmp.root, "o"), "http://c/t", "http://c/l", "", FakeCollector(), drops, 1 shl 20, Logger.NONE)
+    sessions.start(true)
+    worker.post { for (e in sessions.resolve(null)) p.event(e.name, e.attributes, timeMs = e.timeMs, about = e.session, now = true) }
+    assertTrue(inHook.await(5, TimeUnit.SECONDS))
+    val main = Thread { sessions.user() }.also { it.start() }
+    main.join(1_000)
+    val waited = main.isAlive
+    release.countDown()
+    main.join()
+    p.outbox.close()
+    worker.close()
+    assertFalse("the app's thread waited for the hook", waited)
+  }
+
+  @Test
+  fun aSpansErrorIsSanitisedAndTheHookSeesIt() {
+    val seen = ArrayList<String>()
+    val r = Rig(tmp.root, beforeSend = { r -> r.also { if (it.type == "span") seen.add(it.body) } }).launch()
+    val t = Tracer(r.pipeline, r.clock) { it }
+    t.start("x").apply {
+      status(2, "failed https://a.test/p?token=canary1")
+      end()
+    }
+    r.sent()
+    assertEquals(listOf("failed https://a.test/p?token=REDACTED"), seen)
+    val raw = r.collector.requests.joinToString { GZIPInputStream(it.body.inputStream()).readBytes().toString(Charsets.ISO_8859_1) }
+    assertTrue(raw.contains("token=REDACTED"))
+    assertFalse(raw.contains("canary1"))
     r.kill()
   }
 }

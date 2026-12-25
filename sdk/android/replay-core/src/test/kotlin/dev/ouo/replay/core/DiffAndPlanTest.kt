@@ -119,4 +119,17 @@ class DiffAndPlanTest {
     // Overlapping rectangles are merged.
     assertEquals(listOf(Box(0f, 0f, 20f, 20f)), RedactionPlanner.merge(listOf(Box(0f, 0f, 10f, 10f), Box(5f, 5f, 20f, 20f))))
   }
+
+  @Test
+  fun whatIsDrawnElsewhereCoversWhereItCanBe() {
+    val area = Box(0f, 0f, 500f, 500f)
+    val label = node("android.widget.TextView", Box(0f, -900f, 100f, -850f), lines = listOf(Box(0f, -900f, 80f, -850f)))
+    val moving = node("android.view.ViewGroup", Box(0f, -900f, 100f, -850f), children = listOf(label)).copy(adrift = area)
+    fun rects(n: ViewNode) = RedactionPlanner(RedactionRules(strict = true)).rects(node("android.view.ViewGroup", window, children = listOf(n)), window)
+    assertEquals(listOf(area), rects(moving))
+    // Nothing in it is masked: nothing to cover.
+    assertEquals(emptyList<Box>(), rects(moving.copy(children = emptyList())))
+    assertEquals(emptyList<Box>(), rects(moving.copy(tag = "ouo-unmask")))
+    assertEquals(listOf(area), rects(moving.copy(tag = "ouo-unmask", children = listOf(label.copy(secure = true)))))
+  }
 }

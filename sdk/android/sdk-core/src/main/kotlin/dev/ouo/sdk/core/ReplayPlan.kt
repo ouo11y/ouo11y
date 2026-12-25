@@ -70,9 +70,9 @@ class ReplayPlan(
     start()
   }
 
+  /** False is the user's no: also what an earlier run left is deleted. While nobody was asked, it is not called. */
   @Synchronized
   fun allow(value: Boolean) {
-    if (value == allowed) return
     allowed = value
     if (value) return start()
     active = null

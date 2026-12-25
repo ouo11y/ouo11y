@@ -303,4 +303,62 @@ class SdkTest {
     println("start us: $times")
     assertTrue("start took $times us", times.sorted()[2] < 50_000)
   }
+
+  /** `shutdown` with consent pending must send nothing an earlier run left. */
+  @Test
+  fun shutdownWhilePendingSendsNothing() {
+    b.status = 503
+    Ouo.start(app, config(b))
+    Ouo.addEvent("earlier")
+    flush()
+    shutdown()
+    b.status = 200
+    Ouo.start(app, config(b) { consentRequired = true })
+    Thread.sleep(1_500)
+    assertEquals(0, b.telemetry.size)
+    shutdown()
+    Thread.sleep(500)
+    assertEquals("requests sent without consent", 0, b.telemetry.size)
+  }
+
+  /** `start` works again right away. */
+  @Test
+  fun restartEndsEachSessionOnceAndSendsEachRecordOnce() {
+    val rounds = 25
+    repeat(rounds) {
+      Ouo.start(app, config(b))
+      Ouo.addEvent("round$it")
+      Thread.sleep(40L + it * 7)
+      Ouo.shutdown()
+    }
+    Ouo.start(app, config(b))
+    Thread.sleep(3_000)
+    flush()
+    val r = b.records()
+    val ends = r.filter { it.name == "session.end" }.groupBy { it.attributes["session.id"] }.filterValues { it.size > 1 }
+      .values.map { e -> e.map { it.attributes["ouo.session.end_reason"] } }
+    val twice = r.filter { it.name.startsWith("round") }.groupingBy { it.name }.eachCount().filterValues { it > 1 }
+    assertTrue("ended twice: $ends; sent twice: $twice", ends.isEmpty() && twice.isEmpty())
+  }
+
+  /** The user says no before replay ever ran: what an earlier run left of it goes. */
+  @Test
+  fun denyDeletesAnEarlierRunsReplay() {
+    val a = launch<FirstActivity>()
+    b.status = 503
+    Ouo.start(app, config(b) { replaySampleRate = 1.0
+      replayFrameInterval = 0.2 })
+    Thread.sleep(4_000)
+    flush()
+    shutdown()
+    fun left() = File(app.applicationInfo.dataDir, "no_backup/ouo").walk().filter { it.isFile && it.path.contains("/replay/") }.map { it.name }.toList()
+    assertTrue("nothing recorded to begin with", left().isNotEmpty())
+    Ouo.start(app, config(b) { replaySampleRate = 1.0
+      consentRequired = true })
+    Thread.sleep(1_000)
+    Ouo.setConsent(false)
+    Thread.sleep(2_000)
+    finish(a)
+    assertEquals("replay kept after the user said no", emptyList<String>(), left())
+  }
 }

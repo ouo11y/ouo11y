@@ -51,6 +51,7 @@ internal class AndroidRecorder(
       maskInputs = s.replayMaskInputs,
       maskImages = s.replayMaskImages,
       maskWebViews = s.replayMaskWebViews,
+      coverOwnDrawing = true,
       debug = s.debug,
       otlp = parsed.options,
       directory = directory,

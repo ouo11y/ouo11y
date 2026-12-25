@@ -202,7 +202,9 @@ class Pipeline(
 
   /**
    * Records an event. [about]: the session it names when that is not the current one. [complete]
-   * adds what only the worker should gather (the last events, memory, network).
+   * adds what only the worker should gather (the last events, memory, network). [now]: on the
+   * worker, written before this returns, to keep an order. The app's `beforeSend` runs in it, so
+   * never with a lock held that the app's threads take; without it the record is only queued.
    */
   fun event(
     name: String,
@@ -213,6 +215,7 @@ class Pipeline(
     span: SpanIds? = null,
     about: Session? = null,
     previousRun: Boolean = false,
+    now: Boolean = false,
     complete: ((MutableMap<String, Any>) -> Unit)? = null,
   ) {
     if (!recording) {
@@ -225,8 +228,7 @@ class Pipeline(
     val skipHook = inHook && worker.isCurrent
     val observed = clock.now()
     val task = { write(name, attributes, severity, timeMs, observed, body, span, stamp, app, skipHook, complete) }
-    // What the worker makes itself (a session's end, the drop report) keeps its order: written now.
-    if (worker.isCurrent && !skipHook) {
+    if (now && worker.isCurrent && !skipHook) {
       guard.run("pipeline", task)
       return
     }
@@ -323,10 +325,13 @@ class Pipeline(
       a["session.id"] = s.id
       s.previousId?.let { a["session.previous_id"] = it }
       common(a, stamp.user ?: if (stamp.early) sessions().user() else null, emptyMap())
+      // An error's message, as on an `exception`.
+      record.statusMessage = sanitizer.sanitizeText(record.statusMessage)
       if (!s.sampled) return@post drops.count("span", "sampling")
       if (!skipHook) {
-        val out = hook("span", record.name, "", a) ?: return@post drops.count("span", "before_send")
+        val out = hook("span", record.name, record.statusMessage, a) ?: return@post drops.count("span", "before_send")
         if (out.name.isNotEmpty()) record.name = out.name
+        record.statusMessage = out.body
         replace(a, out.attributes)
       }
       finish(a)
@@ -458,7 +463,7 @@ class Pipeline(
   fun reportDrops() {
     if (!recording || sessions().active() == null) return
     for (d in drops.take()) {
-      event(DropCounter.EVENT, mapOf("ouo.sdk.drop.signal" to d.signal, "ouo.sdk.drop.reason" to d.reason, "ouo.sdk.drop.count" to d.count))
+      event(DropCounter.EVENT, mapOf("ouo.sdk.drop.signal" to d.signal, "ouo.sdk.drop.reason" to d.reason, "ouo.sdk.drop.count" to d.count), now = true)
     }
   }
 

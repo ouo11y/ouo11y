@@ -23,12 +23,25 @@ import java.util.concurrent.CancellationException
 object Ouo {
   @Volatile private var current: Instance? = null
 
+  /** The newest one, running or not: the next waits until it let go of its files. */
+  private var last: Instance? = null
+
   /** The OpenTelemetry API's active span, when the app uses it ([dev.ouo.sdk.otel.OuoOpenTelemetry]). */
   @Volatile internal var externalSpan: (() -> dev.ouo.sdk.core.SpanIds?)? = null
 
   internal val instance: Instance? get() = current?.takeIf { !it.guard.disabled }
 
-  private inline fun <T> on(name: String, block: Instance.() -> T): T? = instance?.let { i -> i.guard.run(name) { i.block() } }
+  private inline fun <T> on(name: String, block: Instance.() -> T): T? = instance?.let { i ->
+    i.guard.run(name) {
+      try {
+        i.block()
+      } catch (e: NullPointerException) {
+        // Java gave null for something that has to be there: the call does nothing.
+        i.guard.hostFailed(name, e)
+        null
+      }
+    }
+  }
 
   /** Starts the SDK. False when it stays off: the configuration cannot work, or something failed. True when it runs already. */
   @JvmStatic
@@ -43,10 +56,11 @@ object Ouo {
         return false
       }
       val app = context.applicationContext ?: context
-      val i = Instance(app as android.app.Application, settings)
+      val i = Instance(app as android.app.Application, settings, last)
       i.tracer.external = { externalSpan?.invoke() }
       i.start { gone -> synchronized(this) { if (current === gone) current = null } }
       current = i
+      last = i
       true
     } catch (t: Throwable) {
       runCatching { Log.w("ouo", "not started: ${t.javaClass.name}") }

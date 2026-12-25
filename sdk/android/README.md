@@ -109,19 +109,21 @@ It is never made global. Another OpenTelemetry SDK in the same app keeps working
 
 ## Privacy
 
-- **Replay is masked** before a frame leaves memory: text, inputs, images and web views by default. If the SDK cannot tell what a region shows, it covers it. Password fields are covered whatever you set.
+- **Replay is masked** before a frame leaves memory: text, inputs, images and web views by default. If the SDK cannot tell what a view shows, it covers it. Password fields are covered whatever you set.
 
   | | Views | Compose |
   |---|---|---|
   | Cover | `Ouo.replay.mask(view)` or `android:tag="ouo-mask"` | `Modifier.ouoMask()` |
   | Show | `Ouo.replay.unmask(view)` or `android:tag="ouo-unmask"` | `Modifier.ouoUnmask()` |
-  | Your own drawing (`Canvas`, `drawBehind`), covered because it may be a signature | as any view | show it with `Modifier.ouoDecoration()` |
+  | Your own drawing (a `View` with `onDraw`, a `Canvas`, `drawBehind`), covered because it may be a signature | show it with `Ouo.replay.unmask(view)` | show it with `Modifier.ouoDecoration()` |
   | Never record a screen | `replayExcludeScreens = setOf("Payment*")` | the same |
   | Stop for a moment | `Ouo.replay.hideScreen()`, `showScreen()` | the same |
 
+  Not covered, because the SDK cannot see it: what a view that *contains* other views draws itself, a custom `Drawable` set as a background, and the picture of a leaving screen that some transitions fade out (`androidx.transition`, `MaterialContainerTransform`, shared elements). Use `mask` or `hideScreen()` there.
+
 - **URLs** lose credentials, fragments and every query value before they are recorded. Keep some with `urlQueryAllow`.
 - **Consent**: with `consentRequired = true` nothing is written or sent until `Ouo.setConsent(true)`. `setConsent(false)` deletes what was not sent.
-- **`beforeSend`** sees every record last and can change or drop it.
+- **`beforeSend`** sees every record last (a failed span's error message is its `body`) and can change or drop it.
 
 ## Safety
 

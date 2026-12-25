@@ -6,5 +6,6 @@
     <activity android:name="dev.ouo.sdk.OtherProcessActivity" android:exported="false" android:process=":other" />
     <activity android:name="dev.ouo.sdk.FragmentsActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault" />
     <activity android:name="dev.ouo.sdk.compose.ComposeActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    <activity android:name="dev.ouo.sdk.compose.MaterialActivity" android:exported="false" android:theme="@style/Theme.MaterialComponents.Light.NoActionBar" />
   </application>
 </manifest>

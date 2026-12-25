@@ -6,7 +6,7 @@ class OuoRecord internal constructor(
   val type: String,
   /** The event's or span's name. A span can be renamed. */
   var name: String,
-  /** The log body; empty on a span. */
+  /** The log body; on a span, the message of its error. */
   var body: String,
   val attributes: MutableMap<String, Any>,
 )

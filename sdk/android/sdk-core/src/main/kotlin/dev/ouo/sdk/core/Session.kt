@@ -85,7 +85,7 @@ class SessionManager(
   private val sampleRate: Double,
   /** Read when a session starts: the app's version may be resolved after `start`. */
   private val serviceVersion: () -> String,
-  /** `session.start` / `session.end`. Called under the lock: it only queues. */
+  /** `session.start` / `session.end`. Called under the lock, which the app's threads wait for: it must only queue. */
   private val onEvent: (Event) -> Unit,
   /** The current session changed; null when it ended and none replaced it. Must not call back. */
   private val onChange: (Session?) -> Unit,

@@ -43,8 +43,11 @@ import dev.ouo.sdk.core.User
 import dev.ouo.sdk.core.UserAttributes
 import dev.ouo.sdk.core.Vitals
 import dev.ouo.sdk.core.newId
+import dev.ouo.replay.OuoReplay
 import dev.ouo.signals.Signals
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -52,7 +55,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * thread (usually the main one, in `Application.onCreate`): they touch no file and do no IPC beyond
  * the process's own importance. Everything else is [boot], on the worker.
  */
-internal class Instance(val app: Application, val settings: Settings) {
+internal class Instance(
+  val app: Application,
+  val settings: Settings,
+  /** The run before this one in the same process, which may still be sending what is in the same folder. */
+  private var previous: Instance? = null,
+) {
   private val logger: Logger = if (settings.debug) LogcatLogger else Logger.NONE
   val guard = Guard(settings.selfDisableThreshold, logger)
   val clock = AndroidClock
@@ -91,7 +99,8 @@ internal class Instance(val app: Application, val settings: Settings) {
   val screens: Screens = Screens(settings.screens, settings.screenNamer, guard, clock, ::screenChanged)
   val taps = Touches(guard, clock, settings.taps, settings.tapLabels, { screens.current }, { sessions.touch() }, { a, body, at -> pipeline.event("ui.tap", a, timeMs = at, body = body) }, frustration)
 
-  private val recorder: AndroidRecorder? = if (settings.replayEnabled) AndroidRecorder(app, settings, File(directory, "replay"), transport(), { device.resource(settings) }) else null
+  private val replayDirectory = File(directory, "replay")
+  private val recorder: AndroidRecorder? = if (settings.replayEnabled) AndroidRecorder(app, settings, replayDirectory, transport(), { device.resource(settings) }) else null
   val replay: ReplayPlan? = recorder?.let { r ->
     ReplayPlan(r, worker, settings.replaySampleRate, settings.replayOnErrorSampleRate, settings.replayExcludeScreens) { reason ->
       pipeline.event("ouo.replay.hidden", mapOf("ouo.replay.hidden_reason" to reason))
@@ -101,6 +110,8 @@ internal class Instance(val app: Application, val settings: Settings) {
   private var stopNetwork: () -> Unit = {}
   private val booted = AtomicBoolean()
   private val stopped = AtomicBoolean()
+  /** Nothing of this run touches its files any more. */
+  private val ended = CountDownLatch(1)
   private var replayConsent = !settings.consentRequired
   private val attributeLock = Any()
   private var session: Attrs = emptyMap()
@@ -123,7 +134,10 @@ internal class Instance(val app: Application, val settings: Settings) {
     worker.post { boot() }
     sessions.start(foreground = inFront(), initialUser = settings.userId?.let { User(it) })
 
-    if (settings.crashes) Signals.onCrash = ::crashed
+    if (settings.crashes) {
+      Signals.onCrash = ::crashed
+      Signals.onSurvived = ::survived
+    }
     val s = sessions.last()
     Signals.install(s?.id ?: "", s?.startedAt ?: clock.now(), settings.crashes, if (settings.hangs) ::hang else null)
     app.registerActivityLifecycleCallbacks(lifecycle)
@@ -133,6 +147,8 @@ internal class Instance(val app: Application, val settings: Settings) {
 
   /** On the worker, once: the previous run's end, this run's start, then what waited for them. */
   private fun boot() {
+    previous?.let { it.ended.await(it.settings.shutdownTimeoutMs + ENDED_MS, TimeUnit.MILLISECONDS) }
+    previous = null
     Targets.installCompose()
     pipeline.serviceVersion = settings.serviceVersion ?: device.version.first ?: "unknown"
     pipeline.encoder = OtlpEncoder(device.resource(settings), SDK_NAME, BuildConfig.SDK_VERSION, SCHEMA_URL)
@@ -145,11 +161,11 @@ internal class Instance(val app: Application, val settings: Settings) {
     Signals.awaitExitRecord(EXIT_RECORD_MS)
     Signals.load()
     val reports = generateSequence { Signals.takePendingReport() }.mapNotNull(CrashReport::parse).filter { settings.crashes }.toList()
-    for (e in sessions.resolve(reports.firstOrNull()?.marker)) pipeline.event(e.name, e.attributes, timeMs = e.timeMs, about = e.session)
+    for (e in sessions.resolve(reports.firstOrNull()?.marker)) pipeline.event(e.name, e.attributes, timeMs = e.timeMs, about = e.session, now = true)
     for (r in reports) previousRun(r, context)
     recorder?.previousExit = if (reports.isEmpty()) null else "crash"
     replay?.session(sessions.active())
-    replay?.allow(replayAllowed())
+    if (replayAllowed()) replay?.allow(true)
     stopNetwork = device.watchNetwork { worker.post { sendNow() } }
     sendNow()
   }
@@ -162,7 +178,7 @@ internal class Instance(val app: Application, val settings: Settings) {
       if (context.screen.isNotEmpty()) a["app.screen.name"] = context.screen
       context.events?.let { a["ouo.last_events"] = it }
     }
-    pipeline.event("exception", a, Severity.ERROR, r.timestampMs, previousRun = true)
+    pipeline.event("exception", a, Severity.ERROR, r.timestampMs, previousRun = true, now = true)
   }
 
   private fun transport(): Transport = Transport { request ->
@@ -347,11 +363,21 @@ internal class Instance(val app: Application, val settings: Settings) {
         pipeline.persist()
       }
       // An app that crashes on every start would never live long enough to report it.
-      if (booted.get() && android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis() < EARLY_CRASH_MS) {
-        val sent = java.util.concurrent.CountDownLatch(1)
+      if (booted.get() && pipeline.consent == Consent.GRANTED && android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis() < EARLY_CRASH_MS) {
+        val sent = CountDownLatch(1)
         pipeline.outbox.drain { sent.countDown() }
-        sent.await(CRASH_SEND_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        sent.await(CRASH_SEND_MS, TimeUnit.MILLISECONDS)
       }
+    }
+  }
+
+  /** The app's own handler kept the process: an error like any other, not the session's end. */
+  private fun survived(json: String) {
+    guard.run("survived") {
+      val r = CrashReport.parse(json) ?: return@run
+      val screen = screens.current
+      val a = r.attributes() + mapOf("ouo.exception.kind" to "uncaught", "ouo.exception.fatal" to false)
+      pipeline.event("exception", a, Severity.ERROR, r.timestampMs) { errorContext(it, screen) }
     }
   }
 
@@ -436,7 +462,7 @@ internal class Instance(val app: Application, val settings: Settings) {
         store.hold()
         store.clear(listOf(SessionManager.SESSION, SessionManager.USER, ScreenContext.FILE))
         File(directory, "signals").listFiles()?.forEach { it.delete() }
-        replay?.allow(false)
+        denyReplay()
       }
       return
     }
@@ -448,9 +474,14 @@ internal class Instance(val app: Application, val settings: Settings) {
       store.allow()
       pipeline.persist()
       replay?.session(sessions.active())
-      replay?.allow(this.replayAllowed())
+      if (this.replayAllowed()) replay?.allow(true) else denyReplay()
       if (before != Consent.GRANTED) sendNow()
     }
+  }
+
+  /** Also when this run records no replay: an earlier one may have. */
+  private fun denyReplay() {
+    if (replay != null) replay.allow(false) else OuoReplay.discardPending(app, replayDirectory)
   }
 
   // ---- delivery and the end ----
@@ -501,6 +532,7 @@ internal class Instance(val app: Application, val settings: Settings) {
       pipeline.open = false
       // `boot` may still be waiting in the queue: then the outbox is closed behind it.
       if (booted.get()) runCatching { pipeline.outbox.close() } else worker.post { pipeline.outbox.close() }
+      worker.post { ended.countDown() }
       worker.close()
       done()
     }
@@ -512,6 +544,8 @@ internal class Instance(val app: Application, val settings: Settings) {
       sessions.shutdown()
     }
     worker.post {
+      // What an earlier run left waits for the user's answer too.
+      if (pipeline.consent != Consent.GRANTED) return@post finish()
       pipeline.reportDrops()
       pipeline.persist()
       if (recorder == null) pipeline.outbox.drain(finish) else recorder.flush { pipeline.outbox.drain(finish) }
@@ -526,6 +560,7 @@ internal class Instance(val app: Application, val settings: Settings) {
     runCatching { unhook() }
     worker.close()
     if (booted.get()) runCatching { pipeline.outbox.close() }
+    ended.countDown()
     onStopped(this)
   }
 
@@ -561,5 +596,6 @@ internal class Instance(val app: Application, val settings: Settings) {
     const val EARLY_CRASH_MS = 10_000L
     const val FLUSH_MS = 10_000L
     const val EXIT_RECORD_MS = 1_000L
+    const val ENDED_MS = 1_000L
   }
 }

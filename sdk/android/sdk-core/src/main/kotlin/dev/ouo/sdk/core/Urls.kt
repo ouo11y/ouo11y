@@ -101,15 +101,32 @@ sealed class UrlMatcher {
   abstract fun matches(url: String): Boolean
 
   /**
-   * [prefix] matches at a boundary: `https://api.shop.test` is not a prefix of
-   * `https://api.shop.test.evil.example`, so a `traceparent` never leaves for another host (PRP-1).
+   * A prefix with a host matches that host alone, whatever the URL looks like
+   * (`https://api.shop.test.evil.example`, `https://api.shop.test:x@evil.example`), so a
+   * `traceparent` never leaves for another one (PRP-1). A prefix without a port matches any port.
    */
   class Prefix(private val prefix: String) : UrlMatcher() {
-    private val hostOnly = prefix.indexOf("://").let { it >= 0 && prefix.indexOf('/', it + 3) < 0 }
+    private class Parts(val scheme: String, val host: String, val port: String, val default: String, val rest: String)
+
+    private val own = parts(prefix)
 
     override fun matches(url: String): Boolean {
-      if (prefix.isEmpty() || !url.startsWith(prefix, ignoreCase = hostOnly)) return false
-      return !hostOnly || url.length == prefix.length || url[prefix.length] in "/?#:"
+      if (own == null) return prefix.isNotEmpty() && url.startsWith(prefix)
+      val u = parts(url) ?: return false
+      return u.host.isNotEmpty() && u.scheme.equals(own.scheme, true) && u.host.equals(own.host, true) &&
+        (own.port.isEmpty() || u.port.ifEmpty { u.default } == own.port) && u.rest.startsWith(own.rest)
+    }
+
+    private companion object {
+      val PARTS = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(?:[^/?#]*@)?(\\[[^]/?#]*]|[^/?#:]*)(?::([^/?#]*))?(.*)$", RegexOption.DOT_MATCHES_ALL)
+
+      fun parts(url: String): Parts? {
+        // Clients disagree on where a host with a backslash ends.
+        if ('\\' in url.substringBefore('?')) return null
+        val (scheme, host, port, rest) = PARTS.find(url)?.destructured ?: return null
+        val default = when (scheme.lowercase()) { "https" -> "443"; "http" -> "80"; else -> "" }
+        return Parts(scheme, host, port, default, if (rest.startsWith("/")) rest else "/$rest")
+      }
     }
   }
 

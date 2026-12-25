@@ -246,4 +246,40 @@ class HarmlessTest {
     assertFalse(Ouo.start(app, OuoConfig("nonsense", "", "", "")))
     assertFalse(Ouo.isRunning)
   }
+
+  /** A handler of the app that lets the process live on after an uncaught exception. */
+  @Test
+  fun anErrorTheAppsHandlerSwallowsIsNoEnd() {
+    val before = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+    try {
+      Ouo.start(app, config(b))
+      Ouo.addEvent("ready")
+      flush()
+      repeat(2) { n -> Thread { error("swallowed $n") }.apply { start() }.join() }
+      flush()
+      val errors = b.records().filter { it.name == "exception" }
+      assertEquals(listOf("swallowed 0", "swallowed 1"), errors.map { it.attributes["exception.message"] })
+      assertEquals(setOf<Any?>("uncaught"), errors.map { it.attributes["ouo.exception.kind"] }.toSet())
+      assertEquals(listOf<Any?>(false, false), errors.map { it.attributes["ouo.exception.fatal"] })
+      assertFalse(File(app.applicationInfo.dataDir, "no_backup/ouo").walk().any { it.name == "crash.json" })
+      shutdown()
+      assertEquals(listOf<Any?>("shutdown"), b.records().filter { it.name == "session.end" }.map { it.attributes["ouo.session.end_reason"] })
+    } finally {
+      Thread.setDefaultUncaughtExceptionHandler(before)
+    }
+  }
+
+  /** Java has no null checks: a call without what it needs does nothing, and never counts against the SDK. */
+  @Test
+  fun nullsFromJavaDoNothing() {
+    Ouo.start(app, config(b) { selfDisableThreshold = 1 })
+    for (m in Ouo::class.java.methods) {
+      if (!java.lang.reflect.Modifier.isStatic(m.modifiers) || m.parameterTypes.isEmpty() || m.name in setOf("start", "withSpan", "shutdown") || '$' in m.name) continue
+      val args = m.parameterTypes.map { if (it == Boolean::class.javaPrimitiveType) true else null }.toTypedArray()
+      runCatching { m.invoke(null, *args) }.exceptionOrNull()?.let { throw AssertionError("${m.name} threw", it.cause ?: it) }
+    }
+    flush()
+    assertTrue(Ouo.isRunning)
+  }
 }

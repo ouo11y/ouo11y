@@ -30,6 +30,11 @@ data class OuoReplayConfig(
    * (`view.setTag(id, …)`), read like the view's own tag, which stays the app's.
    */
   val maskTagId: Int = 0,
+  /**
+   * Covers a view whose class, outside Android's own libraries, draws by itself: it may be text or
+   * a signature. Off for React Native, whose views all do.
+   */
+  val coverOwnDrawing: Boolean = false,
   val debug: Boolean = false,
   /** JPEG quality, 0..100. */
   val jpegQuality: Int = 50,
