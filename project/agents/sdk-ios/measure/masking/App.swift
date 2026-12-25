@@ -4,6 +4,7 @@
 @testable import OuoReplay
 import OuoReplayCore
 import OuoReplaySentryCore
+import AVFoundation
 import MapKit
 import SwiftUI
 import UIKit
@@ -211,7 +212,38 @@ final class Runner {
                 while due != nil { try? await Task.sleep(nanoseconds: 5_000_000) }
             }
         }
+        for (page, kind) in [(14, 12), (15, 3)] { await video(page, kind) }
         try? log.joined(separator: "\n").write(to: Self.docs.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// The `pixel/video` recorder on a page where text comes and goes, and on one that never stops moving.
+    @MainActor func video(_ page: Int, _ kind: Int) async {
+        window.rootViewController = UIHostingController(rootView: Gallery(page: kind))
+        let planner = ReplayMaskPlanner(rules: RedactionRules())
+        let core = SentryCoreRecorder(options: .init(directory: Self.docs.appendingPathComponent("video"), plan: { planner.plan($0) }))
+        var files: [URL] = [], drops = 0
+        core.onDrop = { drops += 1 }
+        core.onSegment = { s in
+            let f = Self.docs.appendingPathComponent("\(page)-\(UUID().uuidString).mp4")
+            try? s.mp4.write(to: f)
+            DispatchQueue.main.async { files.append(f) }
+        }
+        core.start()
+        try? await Task.sleep(nanoseconds: 11_000_000_000)
+        core.stop()
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        var shot = 0
+        for f in files {
+            let asset = AVURLAsset(url: f), g = AVAssetImageGenerator(asset: asset)
+            (g.requestedTimeToleranceBefore, g.requestedTimeToleranceAfter) = (.zero, .zero)
+            for t in stride(from: 0.5, to: CMTimeGetSeconds((try? await asset.load(.duration)) ?? .zero), by: 1) {
+                guard let i = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image else { continue }
+                try? UIImage(cgImage: i).pngData()?.write(to: Self.docs.appendingPathComponent("\(page)-\(shot)-masked.png"))
+                log.append("\(page)-\(shot) mask video")
+                shot += 1
+            }
+        }
+        log.append("\(page)-end drop \(drops) of the video")
     }
 
     func scroll(_ v: UIView) -> UIScrollView? { (v as? UIScrollView) ?? v.subviews.lazy.compactMap { self.scroll($0) }.first }
