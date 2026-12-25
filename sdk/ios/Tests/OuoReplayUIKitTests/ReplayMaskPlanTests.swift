@@ -202,8 +202,7 @@ import UIKit
         #expect(covers(r, playing.frame) && covers(r, lit.frame) && !covers(r, empty.frame), "\(r)")
     }
 
-    /// A queue that always has a next block may never empty its autorelease pool: every frame it decoded stayed
-    /// in memory, 1.3 GiB of them on a starved machine.
+    /// A queue that always has a next block may never empty its autorelease pool.
     @Test func ABacklogKeepsNothingAlive() async {
         final class Token: NSObject {
             nonisolated(unsafe) static var alive = 0

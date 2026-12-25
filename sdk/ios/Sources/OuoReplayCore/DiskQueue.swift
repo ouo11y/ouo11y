@@ -258,10 +258,13 @@ public final class DiskQueue {
         #endif
     }
 
-    /// The folder's entries in queue order.
+    /// The folder's entries in queue order. In a pool of its own: listing 500 files leaves about 7 MB of
+    /// autoreleased objects, on whatever thread asked, and every `put` and every send lists.
     static func list(_ folder: URL) -> [Entry] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return urls.compactMap(Entry.init(url:)).sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
+        autoreleasepool {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return urls.compactMap(Entry.init(url:)).sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
+        }
     }
 
     // MARK: - internals (on `queue`)

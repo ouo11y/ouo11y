@@ -150,6 +150,30 @@ import Testing
         for _ in 0..<50 where t.count == 0 { try? await Task.sleep(nanoseconds: 10_000_000) }
         #expect(t.sent.map { $0.request.url!.lastPathComponent } == ["a"])
     }
+
+    private static func footprintMiB() -> Double {
+        var info = task_vm_info_data_t()
+        var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let size = Int(n)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: size) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return Double(info.phys_footprint) / 1_048_576
+    }
+
+    /// Every `put` and every send lists the folder. On a busy thread, whose autorelease pool nobody empties,
+    /// 500 waiting files cost 7 MB each time.
+    @Test func ListingAFullFolderLeavesNothing() throws {
+        let d = dir()
+        defer { try? FileManager.default.removeItem(at: d) }
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        for i in 0..<500 { try Data("x".utf8).write(to: d.appendingPathComponent("\(DiskQueue.pad(Int64(i), 13))-000001.t")) }
+        let grown: Double = autoreleasepool {
+            let before = Self.footprintMiB()
+            for _ in 0..<150 { #expect(DiskQueue.list(d).count == 500) }
+            return Self.footprintMiB() - before
+        }
+        // Without its own pool: about 1000. Other tests run beside this one.
+        #expect(grown < 300, "\(grown) MiB")
+    }
 }
 
 /// Answers `status` to every request for the entry tagged `poison`, 202 to the others.

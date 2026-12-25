@@ -23,8 +23,8 @@ import OuoReplaySentryCore
 /// `OuoReplayCatch`; a look that fails is dropped and counted; after `faultLimit` faults on the
 /// main thread, or the stream's own limit, capture stops and the stream ends with reason `error`.
 final class OTLPReplayRecorder {
-    /// `.workItem`, as on every queue of the SDK: by default a queue empties its autorelease pool when it runs
-    /// dry. On a starved device it never does, and each frame it decoded (12 MB) stayed.
+    /// `.workItem`, as on every queue of the SDK: by default a queue may keep what its blocks autoreleased for
+    /// as long as another block is waiting.
     static let queue = DispatchQueue(label: "dev.ouo.replay.otlp", qos: .utility, autoreleaseFrequency: .workItem)
     private static let faultLimit = 20
 
