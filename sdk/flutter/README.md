@@ -6,7 +6,7 @@ Real user monitoring for Flutter on iOS and Android, sent as OpenTelemetry (OTLP
 - Handlers you or another SDK installed (Sentry, Crashlytics) keep running.
 - On web and desktop it compiles and does nothing.
 
-Needs Flutter 3.35, iOS 15, Android API 24.
+Needs Flutter 3.35, iOS 15, Android API 24. An app made with an older Flutter template targets iOS 13: set the Runner's iOS deployment target to 15.0 in Xcode, or the build stops with "requires a higher minimum iOS deployment version".
 
 ## Start
 

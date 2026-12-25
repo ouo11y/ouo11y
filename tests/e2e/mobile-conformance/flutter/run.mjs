@@ -38,6 +38,8 @@ if (args.build || args["build-only"]) {
   if (ios) {
     const plist = path.join(appDir, "ios/Runner/Info.plist");
     run("plutil", ["-replace", "NSAppTransportSecurity", "-json", '{"NSAllowsLocalNetworking":true}', plist]);
+    const project = path.join(appDir, "ios/Runner.xcodeproj/project.pbxproj"); // the template of Flutter 3.35 starts at iOS 13
+    writeFileSync(project, readFileSync(project, "utf8").replaceAll("IPHONEOS_DEPLOYMENT_TARGET = 13.0", "IPHONEOS_DEPLOYMENT_TARGET = 15.0"));
     run("flutter", ["build", "ios", "--simulator", "--debug"], appDir);
     run("xcodegen", ["generate", "--quiet"], uiTests);
     run("xcodebuild", ["build-for-testing", "-quiet", "-project", "Journey.xcodeproj", "-scheme", "Journey", "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", "build", "ARCHS=arm64"], uiTests);

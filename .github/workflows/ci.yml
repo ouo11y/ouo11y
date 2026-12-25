@@ -377,6 +377,8 @@ jobs:
         with:
           persist-credentials: false
       - run: .github/scripts/install-flutter.sh ${{ matrix.version }} ${{ matrix.commit }}
+      - name: JDK 17 (the Gradle of Flutter 3.35 does not run on the image's default)
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - name: copy the native sources, analyse, test
         working-directory: sdk/flutter
         run: |
@@ -423,6 +425,7 @@ jobs:
             rm -rf ios build
             flutter config $spm
             flutter create --no-pub --platforms ios --org dev.ouo --project-name golden .
+            sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 13.0/IPHONEOS_DEPLOYMENT_TARGET = 15.0/' ios/Runner.xcodeproj/project.pbxproj # template of 3.35
             flutter build ios --release --no-codesign
           done
 
