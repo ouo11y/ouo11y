@@ -329,9 +329,11 @@ jobs:
       - name: OuoReplayCore tests
         # In parallel; the rules that keep it green on 3 cores: project/kb/client-sdk-ios/testing/parallel-test-races.md
         run: sh sdk/ios/test.sh
-      # The macOS build above compiles the UIKit code to stubs; this compiles every target for iOS
-      # (the Objective-C smoke too) and runs the masking tests on a simulator.
-      - name: iOS simulator (every target built, the masking tests run)
+      # The macOS build above compiles the UIKit code to stubs; this compiles it for iOS.
+      - name: iOS simulator build (every target, with the UIKit code and the Objective-C smoke)
+        working-directory: sdk/ios
+        run: xcodebuild -quiet -scheme ouo11y-ios-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/xcode build
+      - name: Masking tests on a simulator
         working-directory: sdk/ios
         run: |
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
