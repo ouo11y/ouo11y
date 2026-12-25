@@ -17,7 +17,7 @@ final class RunTracker {
     private static var atexitRegistered = false
 
     private let url: URL
-    private let queue = DispatchQueue(label: "ouo.run-state", qos: .utility)
+    private let queue = DispatchQueue(label: "ouo.run-state", qos: .utility, autoreleaseFrequency: .workItem)
     private var state = RunState.current()
     private var timer: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
@@ -45,9 +45,9 @@ final class RunTracker {
         t.resume()
         timer = t
         #if canImport(UIKit)
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
             let active = UIApplication.shared.applicationState == .active
-            self.update { $0.active = active }
+            self?.update { $0.active = active }
         }
         let center = NotificationCenter.default
         let on: (Notification.Name, Bool, @escaping (inout RunState) -> Void) -> Void = { name, sync, change in

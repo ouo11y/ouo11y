@@ -1,0 +1,58 @@
+# xcodegen generates GoldenIOS.xcodeproj from this (brew install xcodegen; run.mjs calls it).
+name: GoldenIOS
+options:
+  bundleIdPrefix: dev.ouo.golden
+  createIntermediateGroups: true
+packages:
+  ouo11y-ios:
+    path: ../../../../sdk/ios
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    GENERATE_INFOPLIST_FILE: "YES"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: "YES"
+targetTemplates:
+  App:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+    info:
+      path: .build/${target_name}-Info.plist
+      properties:
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        CFBundleShortVersionString: "1.0.0"
+    dependencies:
+      - package: ouo11y-ios
+        product: OuoSDK
+targets:
+  GoldenUIKit:
+    templates: [App]
+    sources: [Shared, UIKitApp]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.ouo.golden.uikit } }
+  GoldenSwiftUI:
+    templates: [App]
+    sources: [Shared, SwiftUIApp]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.ouo.golden.swiftui } }
+  GoldenUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [UITests]
+    dependencies:
+      - target: GoldenUIKit
+      - target: GoldenSwiftUI
+    settings: { base: { TEST_TARGET_NAME: GoldenUIKit } }
+schemes:
+  Golden:
+    build:
+      targets: { GoldenUIKit: all, GoldenSwiftUI: all, GoldenUITests: [test] }
+    test:
+      targets: [GoldenUITests]

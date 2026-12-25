@@ -82,21 +82,21 @@ for (const row of lines) {
   }
 }
 
-// 2. Replay schema_version in the doc equals the code.
+// 2. The mobile frames format (`ouo-frames/<n>`) in the doc equals the code.
 const schemaRows = tableAt("schema");
 const extract = (file, re) => {
   const m = re.exec(read(file));
-  if (!m) { fail(`${file}: could not find the schema_version constant (update compat-check.mjs if it moved)`); return undefined; }
+  if (!m) { fail(`${file}: could not find the frames format (update compat-check.mjs if it moved)`); return undefined; }
   return Number(m[1]);
 };
 const code = {
-  "sdk/ios/Sources/OuoReplayCore/Models.swift": extract("sdk/ios/Sources/OuoReplayCore/Models.swift", /static let schemaVersion = (\d+)/),
+  "sdk/ios/Sources/OuoReplayCore/OTLP/PixelFormat.swift": extract("sdk/ios/Sources/OuoReplayCore/OTLP/PixelFormat.swift", /static let format = "ouo-frames\/(\d+)"/),
 };
 for (const row of schemaRows) {
   const src = row.Source.replace(/`/g, "");
   if (!(src in code)) { fail(`docs/compatibility.md schema table: unknown source ${src}`); continue; }
-  if (code[src] !== undefined && Number(row.schema_version) !== code[src]) {
-    fail(`replay schema_version: docs/compatibility.md says ${row.schema_version} for "${row.Where}", ${src} has ${code[src]}`);
+  if (code[src] !== undefined && row.Format !== `ouo-frames/${code[src]}`) {
+    fail(`replay format: docs/compatibility.md says ${row.Format} for "${row.Where}", ${src} has ouo-frames/${code[src]}`);
   }
 }
 for (const src of Object.keys(code)) {
@@ -121,7 +121,7 @@ for (const m of values.matchAll(/repository: ghcr\.io\/ouo11y\/([\w-]+)\s*\n\s*t
 // Report.
 console.log("component versions (manifest):");
 for (const [c, v] of Object.entries(versions)) console.log(`  ${c.padEnd(13)} ${v}`);
-console.log(`replay schema_version in code: ${JSON.stringify(Object.values(code))}`);
+console.log(`replay frames format in code: ouo-frames/${Object.values(code)}`);
 for (const w of warnings) console.log(`::warning title=compatibility matrix::${w}`);
 if (problems.length) {
   console.error(`\n${problems.length} compatibility problem(s):`);

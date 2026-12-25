@@ -15,11 +15,12 @@ extern "C" {
 /// Installs handlers for SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, SIGSYS and SIGTRAP and starts
 /// tracking loaded binary images. The handlers that were installed before (another crash reporter
 /// such as Sentry, or the default action) are kept and called after the report is written.
-/// `report_path` is copied. A second call only updates the path. Returns false when a handler could
+/// `report_path` is copied. The handlers go in once per process and stay: a later call updates the
+/// path and turns recording on again. Returns false when a handler could
 /// not be installed (the others stay installed).
 bool ouo_crash_install(const char *report_path);
 
-/// Restores the previous handlers (tests). Images stay tracked.
+/// Turns recording off: a crash only goes on to the previous handlers. Images stay tracked.
 void ouo_crash_uninstall(void);
 
 bool ouo_crash_is_installed(void);

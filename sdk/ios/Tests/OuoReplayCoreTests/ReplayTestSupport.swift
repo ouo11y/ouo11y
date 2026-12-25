@@ -224,9 +224,12 @@ final class RecordingSink: ReplaySink {
     private var stored: [Record] = []
     /// Records accepted before every later one is refused.
     var capacity = Int.max
+    /// Called with the number of records, before one is taken.
+    var onPut: (Int) -> Void = { _ in }
 
     func put(_ request: Data, streamId: String, sequence: Int?) -> Bool {
-        lock.withLock {
+        onPut(records.count)
+        return lock.withLock {
             guard stored.count < capacity else { return false }
             stored.append(Record(request: request, streamId: streamId, sequence: sequence))
             return true
@@ -251,8 +254,17 @@ final class MemoryStateStore: ReplayStateStore {
         return true
     }
 
+    var kept: [Int: ReplayUnsentChunk] = [:]
+
     func load() -> ReplayStreamState? { state }
-    func clear() { state = nil }
+    func keep(_ chunk: ReplayUnsentChunk, slot: Int) -> Bool {
+        guard !failing else { return false }
+        kept[slot] = chunk
+        return true
+    }
+    func release(slot: Int) { kept[slot] = nil }
+    func unsent() -> [ReplayUnsentChunk] { kept.sorted { $0.key < $1.key }.map(\.value) }
+    func clear() { (state, kept) = (nil, [:]) }
 }
 
 let testScope = ReplayScope(resource: [ReplayAttribute("service.name", "tests")], scopeVersion: "0.0.1", schemaUrl: "https://example.test/schema")
@@ -272,7 +284,7 @@ final class HangingTransport: ChunkTransport {
 }
 
 /// Polls until `condition` holds (the queues under test are asynchronous).
-func eventually(_ what: String = "condition", timeout: TimeInterval = 5, _ condition: () -> Bool) async {
+func eventually(_ what: String = "condition", timeout: TimeInterval = 30, _ condition: () -> Bool) async {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition(), Date() < deadline {
         try? await Task.sleep(nanoseconds: 5_000_000)

@@ -20,7 +20,7 @@ public enum ReplayEndReason: String, Sendable {
 }
 
 /// `ouo.replay.trigger` (spec 11.3).
-public enum ReplayTrigger: String, Sendable, CaseIterable {
+public enum ReplayTrigger: String, Codable, Sendable, CaseIterable {
     case error, crash, anr, hang, manual
 }
 
@@ -78,26 +78,49 @@ public struct ReplayStreamState: Codable, Equatable, Sendable {
     public var lastSequence: Int?
     public var partial: Bool
     public var scope: ReplayScope
+    /// A triggered buffer: its trigger and the last segment sent, for the chunks of the ring that a
+    /// kill in the middle of `capture` left in the store without a number.
+    public var trigger: ReplayTrigger?
+    public var segmentIndex: Int?
+}
+
+/// A chunk that was not handed to the sink yet: the open one, and those the ring holds. A crash runs
+/// no code of ours that could send them, so they are kept as they grow and the next launch sends them.
+public struct ReplayUnsentChunk: Codable, Equatable, Sendable {
+    /// `sequence` and `segmentIndex` are final, except in a buffer without a trigger.
+    public var meta: ReplayChunkMeta
+    public var scope: ReplayScope
+    /// Compressed.
+    public var body: Data
 }
 
 public protocol ReplayStateStore: AnyObject {
     /// False when the state could not be written.
     func save(_ state: ReplayStreamState) -> Bool
     func load() -> ReplayStreamState?
+    /// `slot` rises with every chunk of the stream; the same slot again replaces what it held.
+    func keep(_ chunk: ReplayUnsentChunk, slot: Int) -> Bool
+    func release(slot: Int)
+    /// In the order of their slots.
+    func unsent() -> [ReplayUnsentChunk]
+    /// The state and every chunk.
     func clear()
 }
 
-/// The open stream in one small JSON file, written atomically.
+/// The open stream in one small JSON file, and its unsent chunks in a folder next to it, all written
+/// atomically.
 public final class FileReplayStateStore: ReplayStateStore {
     public let url: URL
+    private let chunks: URL
 
     /// Default file: `Library/Application Support/ouo/replay/open-stream.json`.
     public static var defaultURL: URL {
-        ChunkSpool.defaultURL.deletingLastPathComponent().appendingPathComponent("open-stream.json")
+        ReplayFolder.defaultURL.appendingPathComponent("open-stream.json")
     }
 
     public init(url: URL = FileReplayStateStore.defaultURL) {
         self.url = url
+        chunks = url.deletingPathExtension()
     }
 
     public func save(_ state: ReplayStreamState) -> Bool {
@@ -120,8 +143,33 @@ public final class FileReplayStateStore: ReplayStateStore {
         return state
     }
 
+    private func file(_ slot: Int) -> URL { chunks.appendingPathComponent(DiskQueue.pad(Int64(slot), 9)) }
+
+    public func keep(_ chunk: ReplayUnsentChunk, slot: Int) -> Bool {
+        do {
+            try DiskQueue.prepare(chunks)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            try DiskQueue.write(try encoder.encode(chunk), to: file(slot))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public func release(slot: Int) {
+        try? FileManager.default.removeItem(at: file(slot))
+    }
+
+    public func unsent() -> [ReplayUnsentChunk] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: chunks, includingPropertiesForKeys: nil)) ?? []
+        return files.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { try? PropertyListDecoder().decode(ReplayUnsentChunk.self, from: Data(contentsOf: $0)) }
+    }
+
     public func clear() {
         try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: chunks)
     }
 }
 
@@ -143,7 +191,7 @@ public struct ReplayStreamStats: Equatable, Sendable {
     public var refused = 0
     /// Chunks of this stream the queue lost after taking them (evicted or rejected).
     public var lost = 0
-    /// Open-stream state writes that failed.
+    /// Writes of the open stream's state or unsent chunks that failed.
     public var stateFailures = 0
 }
 
@@ -161,6 +209,9 @@ public struct ReplayStreamStats: Equatable, Sendable {
 /// - **Buffer mode** (SMP-10 to SMP-12): until `capture(trigger:)` closed chunks wait unnumbered
 ///   in a ring of whole segments covering at least `bufferSeconds`; only whole segments leave it.
 ///   The trigger numbers them from 0 and sends them, and the stream goes on as in session mode.
+/// - **Crash**: chunks not sent yet are also in the store, the open one as of its last look or tick,
+///   so `endOpenStream` in the next process sends them. A buffer nobody triggered is sent only when
+///   the process crashed: that is its trigger (SMP-12).
 /// - **Partial** (RPL-17, RPL-18, RPL-21): a chunk the queue lost or refused marks the stream
 ///   partial and starts a new segment; a refusal also ends the stream (`max_size`).
 ///
@@ -188,6 +239,7 @@ public final class ReplayStream {
         var end: EpochMillis
         var keyframe: Bool
         var viewId: String?
+        var slot: Int
     }
 
     private struct Open {
@@ -198,6 +250,9 @@ public final class ReplayStream {
         var viewId: String?
         /// Uncompressed bytes at which the body is compressed to see how large it is.
         var nextTrialAt: Int
+        var slot: Int
+        /// Changed since the store has it.
+        var dirty = true
     }
 
     private struct RingSegment {
@@ -211,6 +266,7 @@ public final class ReplayStream {
     private var needSegment = true
     private var segmentStartedAt: EpochMillis = 0
     private var segmentIndex = -1
+    private var nextSlot = 0
     private var nextSequence = 0 { didSet { publish { $0.nextSequence = nextSequence } } }
     private var partial = false { didSet { publish { $0.partial = partial } } }
     private var ended = false { didSet { publish { $0.ended = ended } } }
@@ -287,10 +343,12 @@ public final class ReplayStream {
 
     // MARK: input
 
-    /// One look at the screen. The adapter masks and encodes it; a look it refuses is dropped.
-    public func look(_ look: ReplayLook, at t: EpochMillis) {
+    /// One look at the screen. The adapter masks and encodes it; a look it refuses is dropped. False when it
+    /// was the same as the one before.
+    @discardableResult
+    public func look(_ look: ReplayLook, at t: EpochMillis) -> Bool {
         lock.withLock {
-            guard !ended else { return }
+            guard !ended else { return true }
             if needSegment || segmentDue(t) {
                 needSegment = true
                 adapter.requestKeyframe()
@@ -303,13 +361,15 @@ public final class ReplayStream {
                 logger.warn("frame dropped: \(error)")
                 // A masking failure is the format doing its job (PRV-8), not an SDK error.
                 if (error as? ReplayFormatError) != .maskingFailed { noteError() }
-                return
+                return true
             }
             if adapter.selfContainedSegments {
                 appendSegment(events)
             } else {
                 append(events)
+                keepOpen()
             }
+            return !events.isEmpty
         }
     }
 
@@ -326,6 +386,7 @@ public final class ReplayStream {
         lock.withLock {
             guard !ended else { return }
             closeIfOld(t)
+            keepOpen()
             if buffering { evictRing(now: t) }
         }
     }
@@ -375,6 +436,8 @@ public final class ReplayStream {
             closeChunk()
             triggered = true
             self.trigger = trigger
+            // Before the first chunk: a kill from here on still finds the trigger.
+            persist()
             var flushed = 0
             let segments = ring
             ring = []
@@ -415,11 +478,35 @@ public final class ReplayStream {
         }
     }
 
-    /// Ends the stream a kill left open in an earlier process (RPL-20): `ouo.replay.ended` with
-    /// `partial`. Call before this process's stream produces a chunk. True when a record was sent.
+    /// Ends the stream a kill left open in an earlier process (RPL-20): sends the chunks it had not
+    /// sent, then `ouo.replay.ended` with `partial`. Call before this process's stream produces a
+    /// chunk. True when a record was sent.
     @discardableResult
     public static func endOpenStream(store: ReplayStateStore, sink: ReplaySink, reason: ReplayEndReason = .backgroundKill, now: EpochMillis = Clock.nowMillis()) -> Bool {
-        guard let state = store.load() else { return false }
+        var state = store.load()
+        var segment = state?.segmentIndex ?? -1
+        let trigger = state?.trigger ?? .crash
+        for var chunk in store.unsent() where state == nil || state?.streamId == chunk.meta.streamId {
+            let next = (state?.lastSequence ?? -1) + 1
+            if chunk.meta.mode == ReplayCaptureMode.buffer.rawValue, chunk.meta.trigger == nil {
+                // Nobody asked for this buffer, unless the crash did.
+                guard state != nil || reason == .crash else { break }
+                if chunk.meta.keyframe { segment += 1 }
+                chunk.meta.trigger = trigger.rawValue
+                chunk.meta.sequence = next
+                chunk.meta.segmentIndex = max(0, segment)
+            }
+            // Below: sent, and killed before the store heard of it.
+            guard chunk.meta.sequence >= next else { continue }
+            guard sink.put(ReplayEnvelope.chunkRequest(scope: chunk.scope, meta: chunk.meta, body: chunk.body, observedTime: now), streamId: chunk.meta.streamId, sequence: chunk.meta.sequence) else { break }
+            let sent = ReplayStreamState(sessionId: chunk.meta.sessionId, replayId: chunk.meta.replayId, streamId: chunk.meta.streamId, lastSequence: chunk.meta.sequence, partial: true, scope: chunk.scope, trigger: state?.trigger, segmentIndex: chunk.meta.segmentIndex)
+            state = sent
+            _ = store.save(sent)
+        }
+        guard let state else {
+            store.clear()
+            return false
+        }
         let ended = ReplayEnded(sessionId: state.sessionId, replayId: state.replayId, streamId: state.streamId, endState: "partial", lastSequence: state.lastSequence, endReason: reason.rawValue)
         guard sink.put(ReplayEnvelope.endedRequest(scope: state.scope, ended: ended, time: now), streamId: state.streamId, sequence: nil) else { return false }
         store.clear()
@@ -479,17 +566,40 @@ public final class ReplayStream {
                 }
                 needSegment = false
                 segmentStartedAt = event.t
-                open = Open(start: event.t, end: event.t, keyframe: true, viewId: viewId, nextTrialAt: config.chunkMaxBytes)
+                open = newChunk(event, keyframe: true)
             }
             if open == nil {
-                open = Open(start: event.t, end: event.t, keyframe: false, viewId: viewId, nextTrialAt: config.chunkMaxBytes)
+                open = newChunk(event, keyframe: false)
             }
             open?.data.append(event.json)
             open?.data.append(UInt8(ascii: "\n"))
+            open?.dirty = true
             if let end = open?.end, event.t > end { open?.end = event.t }
             closeIfFull()
             closeIfOld(event.t)
         }
+    }
+
+    private func newChunk(_ first: ReplayEvent, keyframe: Bool) -> Open {
+        Open(start: first.t, end: first.t, keyframe: keyframe, viewId: viewId, nextTrialAt: config.chunkMaxBytes, slot: takeSlot())
+    }
+
+    private func takeSlot() -> Int {
+        nextSlot += 1
+        return nextSlot
+    }
+
+    /// The open chunk as it is now, in the store.
+    private func keepOpen() {
+        guard let store, !ended, let o = open, o.dirty, !o.data.isEmpty else { return }
+        open?.dirty = false
+        // A body over the limit is cut when the chunk closes; one that does not compress is dropped there.
+        guard let body = try? adapter.compress(o.data), !body.isEmpty, body.count <= ReplayStreamConfig.hardLimitBytes else { return }
+        keep(Pending(body: body, start: o.start, end: o.end, keyframe: o.keyframe, viewId: o.viewId, slot: o.slot), in: store)
+    }
+
+    private func keep(_ chunk: Pending, in store: ReplayStateStore) {
+        if !store.keep(ReplayUnsentChunk(meta: meta(chunk, sequence: buffering ? 0 : nextSequence), scope: scope, body: chunk.body), slot: chunk.slot) { counters.stateFailures += 1 }
     }
 
     /// RPL-25: one look of a self-contained format is one segment in one chunk. Nothing is added
@@ -519,12 +629,13 @@ public final class ReplayStream {
             return
         }
         let end = max(event.t, event.until ?? event.t)
-        let chunk = Pending(body: body, start: event.t, end: end, keyframe: true, viewId: viewId)
+        let chunk = Pending(body: body, start: event.t, end: end, keyframe: true, viewId: viewId, slot: takeSlot())
         needSegment = false
         segmentStartedAt = event.t
         if buffering {
             ring.append(RingSegment(startedAt: event.t, chunks: [chunk]))
             ringBytes += body.count
+            if let store { keep(chunk, in: store) }
             evictRing(now: end)
         } else {
             segmentIndex += 1
@@ -565,16 +676,18 @@ public final class ReplayStream {
             logger.warn("chunk dropped, compression failed: \(error)")
             counters.eventsDropped += 1
             needSegment = true
+            store?.release(slot: o.slot)
             noteError()
             return
         }
         if bodies.count > 1 { counters.splits += bodies.count - 1 }
         for (i, body) in bodies.enumerated() where !ended {
-            let chunk = Pending(body: body, start: o.start, end: o.end, keyframe: o.keyframe && i == 0, viewId: o.viewId)
+            let chunk = Pending(body: body, start: o.start, end: o.end, keyframe: o.keyframe && i == 0, viewId: o.viewId, slot: i == 0 ? o.slot : takeSlot())
             if buffering {
                 guard !ring.isEmpty else { continue }
                 ring[ring.count - 1].chunks.append(chunk)
                 ringBytes += body.count
+                if let store { keep(chunk, in: store) }
                 evictRing(now: o.end)
             } else {
                 emit(chunk)
@@ -619,6 +732,7 @@ public final class ReplayStream {
         if ringBytes > config.ringMaxBytes {
             // One segment alone is over the bound: it goes whole, and capture starts over.
             dropOldestSegment()
+            if let o = open { store?.release(slot: o.slot) }
             open = nil
             needSegment = true
         }
@@ -628,6 +742,7 @@ public final class ReplayStream {
         guard let first = ring.first else { return }
         ringBytes -= first.chunks.reduce(0) { $0 + $1.body.count }
         ring.removeFirst()
+        first.chunks.forEach { store?.release(slot: $0.slot) }
         counters.ringEvictedSegments += 1
     }
 
@@ -636,17 +751,10 @@ public final class ReplayStream {
         let sequence = nextSequence
         nextSequence += 1
         counters.chunks += 1
-        let meta = ReplayChunkMeta(
-            sessionId: sessionId, replayId: replayId, streamId: streamId,
-            segmentIndex: max(0, segmentIndex), sequence: sequence, keyframe: chunk.keyframe,
-            startTime: chunk.start, endTime: max(chunk.start, chunk.end),
-            format: adapter.formatId, encoding: adapter.encoding, masked: adapter.masked,
-            mode: config.mode.rawValue, trigger: config.mode == .buffer ? (trigger ?? .manual).rawValue : nil,
-            viewId: chunk.viewId
-        )
-        let request = ReplayEnvelope.chunkRequest(scope: scope, meta: meta, body: chunk.body, observedTime: now())
+        let request = ReplayEnvelope.chunkRequest(scope: scope, meta: meta(chunk, sequence: sequence), body: chunk.body, observedTime: now())
         if sink.put(request, streamId: streamId, sequence: sequence) {
             persist()
+            store?.release(slot: chunk.slot)
             return
         }
         // RPL-18: the store cannot take more. The sequence is spent, so the stream has a hole.
@@ -657,9 +765,20 @@ public final class ReplayStream {
         finish(.maxSize)
     }
 
+    private func meta(_ chunk: Pending, sequence: Int) -> ReplayChunkMeta {
+        ReplayChunkMeta(
+            sessionId: sessionId, replayId: replayId, streamId: streamId,
+            segmentIndex: max(0, segmentIndex), sequence: sequence, keyframe: chunk.keyframe,
+            startTime: chunk.start, endTime: max(chunk.start, chunk.end),
+            format: adapter.formatId, encoding: adapter.encoding, masked: adapter.masked,
+            mode: config.mode.rawValue, trigger: config.mode == .buffer && triggered ? (trigger ?? .manual).rawValue : nil,
+            viewId: chunk.viewId
+        )
+    }
+
     private func persist() {
         guard let store, !ended, !buffering else { return }
-        let state = ReplayStreamState(sessionId: sessionId, replayId: replayId, streamId: streamId, lastSequence: nextSequence > 0 ? nextSequence - 1 : nil, partial: partial, scope: scope)
+        let state = ReplayStreamState(sessionId: sessionId, replayId: replayId, streamId: streamId, lastSequence: nextSequence > 0 ? nextSequence - 1 : nil, partial: partial, scope: scope, trigger: trigger, segmentIndex: trigger == nil ? nil : segmentIndex)
         if !store.save(state) { counters.stateFailures += 1 }
     }
 
@@ -670,6 +789,7 @@ public final class ReplayStream {
             open = nil
             ring = []
             ringBytes = 0
+            store?.clear()
             return
         }
         closeChunk()

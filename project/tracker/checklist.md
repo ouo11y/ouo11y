@@ -56,11 +56,11 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 
 Every SDK follows the client SDK spec and the golden rule (the app never pays for the SDK's failures, `project/kb/client-sdk-safety/`). Shared first:
 
-- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85).
-- [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases.
+- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85). iOS done (2026-12-25): `tests/e2e/mobile-conformance/ios`, UIKit and SwiftUI, on the shared checker; not in CI.
+- [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases. iOS done (2026-12-25): `sdk/ios` sends to `/v1/logs` only, the old uploader is deleted.
 - [ ] B3 Device-cost benchmark ouo vs latest stable Sentry per SDK release, regression blocks the release (`docs/benchmarks.md`, `benchmark.yml`; #206 measures ouo replay over OTLP). **[founder]** approve the gate thresholds. Phone time stays within the budget in `docs/benchmarks.md`.
 - [ ] N50 Mobile replay bytes about 2× Sentry's at matched quality (JPEG frames): compare with `pixel/video` (React Native 0.4) and decide the default per platform.
-- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts).
+- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts). iOS done (2026-12-25), as `ouo.attr.<key>`.
 
 ### Browser (`@ouo11y/browser` 0.4.1, npm)
 
@@ -77,11 +77,11 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 ### Swift (`sdk/ios`, SwiftPM mirror `ouo11y-ios`)
 
-- [ ] N107 Release ios 0.4.0: PR [#139](https://github.com/ouo11y/ouo11y/pull/139), after N105.
-- [ ] N51 Replay capture holds the main thread about 2× Sentry's on a real iPhone (44–45 ms vs 22 ms per capture); W1's run-loop capture is measured on the simulator only; measure on the phone within the budget.
-- [ ] N84 `Ouo.feedback` decides `ouo.feedback.screenshot` before touching the session, which may rotate it: touch first, then ask.
-- [ ] N87 A session rotation can reuse replay seq 0 (`ChunkBuilder.sessionDidRotate` resets after JS switched the id): drop the reset, as Android did.
-- [ ] N108 Swift test suite races on hosted macOS runners (CI runs it with `--no-parallel`): PR [#205](https://github.com/ouo11y/ouo11y/pull/205), rebase or redo.
+- [ ] N107 Release ios 0.4.0: PR [#139](https://github.com/ouo11y/ouo11y/pull/139), after N105. N105 is done for iOS; the release is now the rewritten SDK of [ADR-0034](../../docs/adr/0034-ios-sdk.md), a breaking 0.4.
+- [ ] N51 Replay capture holds the main thread about 2× Sentry's on a real iPhone (44–45 ms vs 22 ms per capture); W1's run-loop capture is measured on the simulator only; measure on the phone within the budget. Simulator numbers of the 0.4 SDK: [report](../agents/sdk-ios/reports/ios-sdk.html).
+- [x] N84 `Ouo.feedback` decides `ouo.feedback.screenshot` before touching the session, which may rotate it: touch first, then ask. Done 2026-12-25: the session is touched first.
+- [x] N87 A session rotation can reuse replay seq 0 (`ChunkBuilder.sessionDidRotate` resets after JS switched the id): drop the reset, as Android did. Done 2026-12-25: `ChunkBuilder` is gone, a rotation starts a new OTLP stream.
+- [x] N108 Swift test suite races on hosted macOS runners (CI runs it with `--no-parallel`): PR [#205](https://github.com/ouo11y/ouo11y/pull/205), rebase or redo. Done 2026-12-25 with the fixes of #205 and three more; CI runs the suite in parallel.
 
 ### Kotlin (`sdk/android`)
 

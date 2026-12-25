@@ -9,20 +9,27 @@ import UIKit
 /// every subclass reaches them through `super`, as UIKit requires. Which controllers are screens:
 /// `ScreenRules`.
 enum ScreenTracking {
-    private static var installed = false
-    private static var appearKey = 0
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var installed = false
+    nonisolated(unsafe) private static var appearKey = 0
 
-    /// Main thread.
     static func install() {
-        guard !installed else { return }
-        installed = true
+        let first = lock.withLock { () -> Bool in defer { installed = true }; return !installed }
+        guard first else { return }
         swizzle(#selector(UIViewController.viewWillAppear(_:))) { vc in
-            objc_setAssociatedObject(vc, &appearKey, Ouo.current?.now(), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            Ouo.with("screen") { r in
+                guard r.core.settings.screens else { return }
+                objc_setAssociatedObject(vc, &appearKey, r.core.now(), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
         }
         swizzle(#selector(UIViewController.viewDidAppear(_:))) { vc in
-            guard let c = Ouo.current, let name = screenName(vc) else { return }
-            let start = objc_getAssociatedObject(vc, &appearKey) as? Double
-            c.trackScreen(name, startedAt: start)
+            Ouo.with("screen") { r in
+                guard r.core.settings.screens else { return }
+                var name: String?
+                // `ouoScreenName` is the app's code.
+                guard r.core.guardian.host("ouoScreenName", { name = screenName(vc) }), let name else { return }
+                r.core.trackScreen(name, startedAt: objc_getAssociatedObject(vc, &appearKey) as? Double)
+            }
         }
     }
 
@@ -49,7 +56,7 @@ enum ScreenTracking {
 /// Taps (C6): an observing recognizer (OuoReplay's `TouchObserver`, which never cancels or delays
 /// the app's touches) on every window that becomes key. At a one-finger touch start it reads the
 /// touched view chain and the screen; at the end, the gesture.
-final class TapTracking {
+final class TapTracking: @unchecked Sendable {
     private struct Pending {
         let chain: [TouchedView]
         let screen: String
@@ -61,6 +68,7 @@ final class TapTracking {
     private let labels: Bool
     private var pending: Pending?
     private var observed = NSHashTable<UIWindow>.weakObjects()
+    private var recognizers = NSHashTable<TouchObserver>.weakObjects()
     private var observer: NSObjectProtocol?
 
     init(labels: Bool) { self.labels = labels }
@@ -70,21 +78,30 @@ final class TapTracking {
         observer = NotificationCenter.default.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] n in
             (n.object as? UIWindow).map { self?.attach($0) }
         }
-        for scene in UIApplication.shared.connectedScenes {
+        for scene in Host.app?.connectedScenes ?? [] {
             (scene as? UIWindowScene)?.windows.forEach(attach)
         }
+    }
+
+    /// Main thread.
+    func remove() {
+        observer.map(NotificationCenter.default.removeObserver)
+        observer = nil
+        for o in recognizers.allObjects { o.view?.removeGestureRecognizer(o) }
+        recognizers.removeAllObjects()
+        observed.removeAllObjects()
     }
 
     private func attach(_ window: UIWindow) {
         guard !observed.contains(window) else { return }
         observed.add(window)
         let o = TouchObserver.make()
-        o.onUITouch = { [weak self] touch, phase, fingers in self?.handle(touch, phase, fingers) }
+        o.onUITouch = { [weak self] touch, phase, fingers in Ouo.with("tap") { self?.handle($0.core, touch, phase, fingers) } }
+        recognizers.add(o)
         window.addGestureRecognizer(o)
     }
 
-    private func handle(_ touch: UITouch, _ phase: TouchPhase, _ fingers: Int) {
-        guard let c = Ouo.current else { return }
+    private func handle(_ c: Core, _ touch: UITouch, _ phase: TouchPhase, _ fingers: Int) {
         switch phase {
         case .began:
             // A second finger is not a new tap; it ends none either.
@@ -92,12 +109,14 @@ final class TapTracking {
                 pending = nil
                 return
             }
-            pending = Pending(chain: Self.chain(view), screen: c.screenName, at: c.now(), start: touch.location(in: nil), uptime: touch.timestamp)
+            pending = Pending(chain: Self.chain(view, at: touch.location(in: nil)), screen: c.screenName, at: c.now(), start: touch.location(in: nil), uptime: touch.timestamp)
         case .moved:
             break
         case .ended:
             guard let p = pending else { return }
             pending = nil
+            // Taken away by the system (a call, a system gesture): the user did nothing in the app.
+            guard touch.phase != .cancelled else { return }
             let end = touch.location(in: nil)
             let gesture = TapRules.gesture(durationMs: (touch.timestamp - p.uptime) * 1000, dx: Double(end.x - p.start.x), dy: Double(end.y - p.start.y))
             guard let d = TapRules.describe(p.chain, labels: labels) else { return }
@@ -107,8 +126,12 @@ final class TapTracking {
 
     /// The touched view and its superviews, innermost first, as the tap rules read them: class,
     /// test id, control. Nothing that can hold visible text.
-    static func chain(_ view: UIView) -> [TouchedView] {
+    /// SwiftUI draws controls without views of their own: `.ouoTapTarget` names the place.
+    static func chain(_ view: UIView, at point: CGPoint? = nil) -> [TouchedView] {
         var out: [TouchedView] = []
+        #if canImport(SwiftUI)
+        if let point { out += OuoTapMarker.targets(at: point, touched: view).map { TouchedView(className: "SwiftUI.View", identifier: $0, isControl: false) } }
+        #endif
         var v: UIView? = view
         while let cur = v, out.count < 32 {
             out.append(TouchedView(className: NSStringFromClass(type(of: cur)), identifier: cur.accessibilityIdentifier, isControl: cur is UIControl))

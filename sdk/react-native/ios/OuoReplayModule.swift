@@ -4,25 +4,6 @@ import OuoCrash
 import OuoReplay
 import OuoVitals
 
-/// Options passed by `initRUM({ replay })` through `start(endpoint, options)`.
-struct StartOptions: Record {
-  @Field var sessionId: String = ""
-  /// Project credential (ADR-0007): the uploader sends `Authorization: Basic base64(projectId:projectToken)`
-  /// on every chunk request. JS validates both first.
-  @Field var projectId: String = ""
-  @Field var projectToken: String = ""
-  /// "auto", "session" or "navigation" (OuoReplay `ReplayMode`); anything else is `auto`.
-  @Field var mode: String = "auto"
-  @Field var frameInterval: Double = 1.0
-  @Field var maskText: Bool = true
-  @Field var maskInputs: Bool = true
-  @Field var maskImages: Bool = true
-  @Field var maskWebViews: Bool = true
-  @Field var debug: Bool = false
-  /// Keep chunks on the device until JS releases their session (`replay.keepAtNextLaunch`).
-  @Field var holdUploads: Bool = false
-}
-
 /// Thread-safe holder for the session id the JS session manager pushes down.
 final class SessionIdBox {
   private let lock = NSLock()
@@ -42,32 +23,6 @@ public class OuoReplayModule: Module {
   private var appStartResolved = false
   private let appStartLock = NSLock()
   private let otlpSession = URLSessionTransport.makeSession()
-
-  private func config(_ endpoint: String, _ options: StartOptions) throws -> OuoReplayConfig {
-    guard let url = URL(string: endpoint) else {
-      throw Exception(name: "ERR_OUO_REPLAY_ENDPOINT", description: "invalid replay endpoint: \(endpoint)")
-    }
-    let projectId = options.projectId.trimmingCharacters(in: .whitespacesAndNewlines)
-    let token = options.projectToken.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !projectId.isEmpty, !token.isEmpty else {
-      throw Exception(name: "ERR_OUO_REPLAY_CREDENTIAL", description: "projectId and projectToken are required (ADR-0007); the collector rejects uploads without Authorization: Basic base64(projectId:projectToken)")
-    }
-    let box = self.sessionId
-    return OuoReplayConfig(
-      endpoint: url,
-      projectId: projectId,
-      projectToken: token,
-      sessionId: { box.get() },
-      mode: ReplayMode(rawValue: options.mode) ?? .auto,
-      frameInterval: options.frameInterval,
-      maskText: options.maskText,
-      maskInputs: options.maskInputs,
-      maskImages: options.maskImages,
-      maskWebViews: options.maskWebViews,
-      debug: options.debug,
-      holdUploads: options.holdUploads
-    )
-  }
 
   /// A React tag from JavaScript: a positive whole number, anything else is ignored.
   private static func tag(_ value: Double?) -> Int? {
@@ -92,33 +47,22 @@ public class OuoReplayModule: Module {
 
     /// `start(endpoint: string, options: object)`.
     ///
-    /// Without `options.otlp` this is the upload path that existed before, with the options read
-    /// as before (`StartOptions`; `mode` is `auto | session | navigation`).
-    ///
-    /// With `options.otlp` replay goes out as OTLP log records (ADR-0021 decision 5) and nothing
-    /// here throws: a value that cannot be used falls back to its default and is counted
-    /// (`replayDiagnostics()`), and options replay cannot run with leave it off. Keys:
+    /// Replay goes out as OTLP log records (ADR-0021 decision 5) and nothing here throws: a value
+    /// that cannot be used falls back to its default and is counted (`replayDiagnostics()`), and
+    /// options replay cannot run with leave it off. Keys (`endpoint` is not used):
     /// - `otlp: { logsUrl: string, resource?: { [key]: string | number | boolean }, schemaUrl?: string,
     ///   scopeVersion?: string, previousExit?: "crash" | "background_kill" }`
     /// - `mode?: "pixel/frames" | "pixel/video"` (default `pixel/frames`, `ouo-frames/3`;
     ///   `pixel/video` records H.264 segments, `ouo-video/1`, with the same masking;
     ///   `structure/wireframe` is not in this build and leaves replay off)
-    /// - `cadence?: "auto" | "session" | "navigation"` (what `mode` means on the legacy path)
+    /// - `cadence?: "auto" | "session" | "navigation"`
     /// - `buffer?: { seconds?: number }` (present: keep a ring of that many seconds, default 60,
     ///   and send on `capture(trigger)`; absent: record the whole session)
     /// - `replayId?: string` (32 lowercase hex), `keyframeIntervalMs?: number`, `chunkMaxBytes?: number`
     /// - `sessionId`, `projectId`, `projectToken`, `frameInterval`, `maskText`, `maskInputs`,
-    ///   `maskImages`, `maskWebViews`, `debug` as before
-    Function("start") { (endpoint: String, options: [String: Any]) in
+    ///   `maskImages`, `maskWebViews`, `debug`
+    Function("start") { (_: String, options: [String: Any]) in
       switch ReplayOTLPOptions.parse(options) {
-      case .legacy:
-        guard let appContext = self.appContext else { throw Exceptions.AppContextLost() }
-        let legacy = try StartOptions(from: options, appContext: appContext)
-        let config = try self.config(endpoint, legacy)
-        if !legacy.sessionId.isEmpty {
-          self.sessionId.set(legacy.sessionId)
-        }
-        OuoReplay.start(config)
       case .off(let problems):
         OuoReplay.noteOptionProblems(problems, debug: ReplayOTLPOptions.bool(options["debug"]) ?? false)
       case .otlp(let otlp, var problems):
@@ -133,11 +77,11 @@ public class OuoReplayModule: Module {
           self.sessionId.set(common.sessionId)
         }
         let box = self.sessionId
-        var config = OuoReplayConfig(
-          endpoint: URL(string: endpoint) ?? otlp.logsUrl,
+        let config = OuoReplayConfig(
           projectId: common.projectId,
           projectToken: common.projectToken,
           sessionId: { box.get() },
+          otlp: otlp,
           frameInterval: common.frameInterval,
           maskText: common.maskText,
           maskInputs: common.maskInputs,
@@ -145,7 +89,6 @@ public class OuoReplayModule: Module {
           maskWebViews: common.maskWebViews,
           debug: common.debug
         )
-        config.otlp = otlp
         OuoReplay.noteOptionProblems(problems, debug: common.debug)
         OuoReplay.start(config)
       }
@@ -193,27 +136,6 @@ public class OuoReplayModule: Module {
     /// in this process, by reason (frames, events, chunks lost or rejected, option problems).
     Function("replayDiagnostics") { () -> [String: Int] in
       OuoReplay.diagnostics()
-    }
-
-    /// Sends the chunk a crash left open in the previous run; JS calls it before its sampling
-    /// decision, so it does not depend on this session being recorded.
-    Function("recoverPendingChunk") { (endpoint: String, options: StartOptions) in
-      OuoReplay.recoverPendingChunk(try self.config(endpoint, options))
-    }
-
-    /// Finished sessions whose chunks wait on the device, after the previous run's open chunk
-    /// was recovered: `[{ sessionId, chunks, bytes, firstAt, lastAt }]`.
-    AsyncFunction("heldReplaySessions") { (endpoint: String, options: StartOptions, promise: Promise) in
-      OuoReplay.heldSessions(try self.config(endpoint, options)) { held in
-        promise.resolve(held.map { h -> [String: Any] in
-          ["sessionId": h.sessionId, "chunks": h.chunks, "bytes": h.bytes, "firstAt": Double(h.firstAt), "lastAt": Double(h.lastAt)]
-        })
-      }
-    }
-
-    /// Sends (`keep`) or deletes a held session's chunks.
-    Function("releaseHeldReplay") { (endpoint: String, options: StartOptions, sessionId: String, keep: Bool) in
-      OuoReplay.releaseHeld(try self.config(endpoint, options), sessionId: sessionId, keep: keep)
     }
 
     // ---- OTLP delivery (checklist N48): gzip and POST off the JS thread ----

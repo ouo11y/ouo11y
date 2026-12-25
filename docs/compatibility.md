@@ -9,7 +9,7 @@ when:
   line of the same major (a new minor without its own row is held to the newest earlier row, with
   a warning: add its row when the line needs something new; a new major always needs its row);
 - a "needs" bound names a version newer than the current version of that component;
-- the replay `schema_version` values below differ from what the code accepts and emits;
+- the replay frames format below differs from what the code emits;
 - a Helm chart default image tag is newer than the released image.
 
 It then starts the stack from the release PR's head and runs
@@ -31,6 +31,7 @@ Policy for bumps is in [`releasing.md`](releasing.md); the upgrade order in
 | react-native | 0.4 | >= 0.2.0 | - | `ouo-frames/3` and `ouo-video/1` as `ouo.replay.chunk` log records (OTLP protobuf) on `/v1/logs`, ended by `ouo.replay.ended` | failure isolation, consent, `beforeSend`, bypass sampling and the spec API ([ADR-0021](adr/0021-react-native-sdk-keep-and-extend.md) step A), so it is a breaking upgrade from 0.3: `session.id` is 32 lowercase hex, session baggage is opt-in, query values in recorded URLs are redacted, timeouts below 60 s are clamped. Replay chunks are stored in Muninn >= 0.1.0 by a Collector running `deploy/compose/collector/config.yaml`. The separate replay endpoint (`replayEndpoint`) is gone |
 | react-native | 0.3 | >= 0.5.0 | - | frames, schema 2 | iOS replay tiles (schema 2), offline OTLP outbox, feedback, readable steps; vendors the `sdk/ios` Swift sources of its release commit through CocoaPods; its replay endpoint has no receiver on the current stack |
 | react-native | 0.2 | >= 0.2.0 | - | frames, schema 1 | vendors the `sdk/ios` Swift sources through CocoaPods; its replay endpoint has no receiver on the current stack |
+| ios | 0.4 | >= 0.2.0 | - | `ouo-frames/3` and `ouo-video/1` as `ouo.replay.chunk` log records (OTLP protobuf) on `/v1/logs`, ended by `ouo.replay.ended` | `OuoSDK` on the client SDK spec ([ADR-0034](adr/0034-ios-sdk.md)), so it is a breaking upgrade from 0.3 ([migration](../sdk/ios/README.md#moving-from-03)): same wire as react-native 0.4, no `replayEndpoint`, no `device.id`. Replay chunks are stored in Muninn >= 0.1.0 by a Collector running `deploy/compose/collector/config.yaml` |
 | ios | 0.3 | >= 0.5.0 | - | frames, schema 2 | first mirrored release; `OuoSDK` for native apps (sessions, screens, taps, OTLP logs and traces, network, crashes, hangs, vitals, feedback); its replay endpoint has no receiver on the current stack |
 | ios | 0.2 | >= 0.2.0 | - | frames, schema 1 | its replay endpoint has no receiver on the current stack |
 | collector | 0.8 | - | - | accepts schema <= 2 | not released yet. Sentry bridge: replays are always Muninn chunks; `replay_wire` accepts only `muninn` or nothing, and a config with `replay_wire: legacy` (the old default, read only by the removed rum-api) fails validation. Configs that set nothing now get Muninn chunks instead of `kind: "video"` JSON, so route scope `ouo.replay` to Muninn as `deploy/compose/collector/config.yaml` does |
@@ -49,14 +50,14 @@ Policy for bumps is in [`releasing.md`](releasing.md); the upgrade order in
 
 ## Replay schema
 
-The replay chunk `schema_version` ([`specs/mobile-replay.md`](specs/mobile-replay.md)) is one
-integer across the platform. Raising it is a breaking change for stored data (Muninn minor bump,
-upgrade note in [`operations/upgrade.md`](operations/upgrade.md), section 4).
+Mobile frames replay names its format on every chunk (`ouo.replay.format`,
+[`specs/mobile-replay.md`](specs/mobile-replay.md)); up to 0.3 it was the integer `schema_version` 2.
+Raising it is a breaking change for stored data (Muninn minor bump, upgrade note in [`operations/upgrade.md`](operations/upgrade.md), section 4).
 
 <!-- compat:schema -->
-| Where | schema_version | Source |
+| Where | Format | Source |
 |---|---|---|
-| iOS and React Native emit (frames) | 2 | `sdk/ios/Sources/OuoReplayCore/Models.swift` |
+| iOS and React Native emit (frames) | ouo-frames/3 | `sdk/ios/Sources/OuoReplayCore/OTLP/PixelFormat.swift` |
 
 ## Sentry SDKs through the bridge
 

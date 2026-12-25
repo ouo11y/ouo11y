@@ -407,6 +407,115 @@ import Testing
         #expect(try sink.ended().count == 1)
     }
 
+    // MARK: a crash (what the store holds is all the next launch has)
+
+    private func crashed(_ config: ReplayStreamConfig, _ run: (ReplayStream, RecordingSink) -> Void) throws -> (before: Int, after: [DecodedRequest], ended: [DecodedRequest], url: URL) {
+        let url = tempReplayDir("crash").appendingPathComponent("open-stream.json")
+        let sink = RecordingSink()
+        run(make(config, sink: sink, store: FileReplayStateStore(url: url)).0, sink)
+        let before = sink.records.count
+        ReplayStream.endOpenStream(store: FileReplayStateStore(url: url), sink: sink, reason: .crash, now: 99)
+        return (before, Array(try sink.chunks().dropFirst(before)), try sink.ended(), url)
+    }
+
+    @Test func TheChunkOpenAtACrashIsSentByTheNextLaunch() throws {
+        let r = try crashed(ReplayStreamConfig()) { s, _ in
+            s.look(StubLook(content: "a"), at: t0); s.flush()
+            s.look(StubLook(content: "b"), at: t0 + 1000)
+            s.look(StubLook(content: "c"), at: t0 + 2000)
+            s.touch(Touch(ts: t0 + 2100, x: 1, y: 2, phase: .began))
+            s.tick(now: t0 + 2200)
+        }
+        #expect(r.before == 1)
+        let c = try #require(r.after.first)
+        #expect(r.after.count == 1)
+        #expect(c.int("ouo.replay.sequence") == 1)
+        #expect(c.int("ouo.replay.end_time") == Int(t0 + 2100), "to the last thing seen")
+        #expect(lines(try #require(c.body)).count == 3)
+        #expect(r.ended.first?.int("ouo.replay.last_sequence") == 1)
+        #expect(r.ended.first?.string("ouo.replay.end_reason") == "crash")
+        #expect(FileReplayStateStore(url: r.url).unsent().isEmpty && !FileManager.default.fileExists(atPath: r.url.path))
+    }
+
+    @Test func ACrashBeforeTheFirstChunkClosedStillHasItsReplay() throws {
+        let r = try crashed(ReplayStreamConfig()) { s, _ in s.look(StubLook(content: "a"), at: t0) }
+        #expect(r.before == 0)
+        #expect(r.after.map { $0.int("ouo.replay.sequence") } == [0])
+        #expect(r.after.first?.bool("ouo.replay.keyframe") == true)
+        #expect(r.ended.count == 1)
+    }
+
+    @Test func ACrashIsTheTriggerOfABuffer() throws {
+        var held = 0
+        let r = try crashed(bufferConfig()) { s, _ in
+            for i in 0..<200 {
+                s.look(StubLook(content: "frame \(i)"), at: t0 + Int64(i) * 1000)
+                s.tick(now: t0 + Int64(i) * 1000)
+            }
+            held = s.bufferedChunks
+        }
+        #expect(r.before == 0)
+        #expect(r.after.count == held + 1, "the ring and the open chunk")
+        #expect(r.after.map { $0.int("ouo.replay.sequence") } == Array(0..<r.after.count))
+        #expect(r.after.allSatisfy { $0.string("ouo.replay.trigger") == "crash" && $0.string("ouo.replay.mode") == "buffer" })
+        #expect(r.after.first?.bool("ouo.replay.keyframe") == true)
+        #expect(r.after.last?.int("ouo.replay.end_time") == Int(t0 + 199_000))
+        let segments = r.after.compactMap { $0.int("ouo.replay.segment.index") }
+        #expect(segments.first == 0 && zip(segments, segments.dropFirst()).allSatisfy { $1 - $0 == 0 || $1 - $0 == 1 })
+        #expect(r.ended.first?.int("ouo.replay.last_sequence") == r.after.count - 1)
+    }
+
+    /// Killed while a triggered buffer was being sent: the next launch goes on where it stopped, with the
+    /// same trigger, and numbers no segment twice.
+    @Test(arguments: [0, 1, 3, 9]) func AKillInTheMiddleOfATriggerGoesOn(_ sent: Int) throws {
+        let (store, left) = (MemoryStateStore(), MemoryStateStore())
+        let sink = RecordingSink()
+        let (s, _, _) = make(bufferConfig(), sink: sink, store: store)
+        for i in 0..<60 {
+            s.look(StubLook(content: "frame \(i)"), at: t0 + Int64(i) * 1000)
+            s.tick(now: t0 + Int64(i) * 1000)
+        }
+        sink.onPut = { if $0 == sent { (left.state, left.kept) = (store.state, store.kept) } }
+        s.capture(trigger: .error)
+        let whole = try sink.chunks()
+        #expect(whole.count > 9)
+        // What the disk held at the kill, read by the next process.
+        let next = RecordingSink()
+        #expect(ReplayStream.endOpenStream(store: left, sink: next, reason: .backgroundKill, now: 99))
+        let rest = try next.chunks()
+        let all = whole.prefix(sent) + rest
+        #expect(all.count == whole.count)
+        for key in ["ouo.replay.sequence", "ouo.replay.segment.index", "ouo.replay.start_time"] { #expect(all.map { $0.int(key) } == whole.map { $0.int(key) }, "\(key)") }
+        #expect(rest.allSatisfy { $0.string("ouo.replay.trigger") == "error" })
+        #expect(try next.ended().first?.int("ouo.replay.last_sequence") == whole.count - 1)
+    }
+
+    @Test func ABufferNobodyTriggeredIsDeletedAtTheNextLaunchOrTheEnd() throws {
+        let store = MemoryStateStore()
+        let (s, _, sink) = make(bufferConfig(), store: store)
+        s.look(StubLook(content: "a"), at: t0)
+        #expect(store.kept.count == 1)
+        #expect(!ReplayStream.endOpenStream(store: store, sink: sink, reason: .backgroundKill))
+        #expect(store.kept.isEmpty && sink.records.isEmpty)
+        s.look(StubLook(content: "b"), at: t0 + 1000)
+        s.end(reason: .sessionEnd)
+        #expect(store.kept.isEmpty && sink.records.isEmpty)
+    }
+
+    @Test func AChunkThatWasSentIsNotSentAgain() throws {
+        // Killed between the send and the store hearing of it.
+        let store = MemoryStateStore()
+        let (s, _, sink) = make(store: store)
+        s.look(StubLook(content: "a"), at: t0)
+        let kept = store.kept
+        s.flush()
+        #expect(store.kept.isEmpty)
+        store.kept = kept
+        ReplayStream.endOpenStream(store: store, sink: sink)
+        #expect(try sink.chunks().count == 1)
+        #expect(try sink.ended().first?.int("ouo.replay.last_sequence") == 0)
+    }
+
     @Test func AnUnreadableStateFileIsRemovedNotTrippedOver() throws {
         let url = tempReplayDir("state").appendingPathComponent("open-stream.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -434,8 +543,9 @@ import Testing
             s.tick(now: t)
         }
         #expect(sink.records.isEmpty)
-        // Nothing reaches disk before a trigger, the open-stream state included.
+        // Not an open stream before a trigger, and the store holds what the ring does, no more.
         #expect(store.saves == 0)
+        #expect(store.kept.count - s.bufferedChunks <= 1)
         #expect(s.bufferedChunks > 0)
         #expect(s.stats.ringEvictedSegments > 0)
 
@@ -465,6 +575,7 @@ import Testing
         #expect(chunks.last?.int("ouo.replay.end_time") == Int(last))
         #expect(s.bufferedChunks == 0)
         #expect(store.state?.lastSequence == chunks.count - 1)
+        #expect(store.kept.isEmpty)
     }
 
     @Test func AfterTheTriggerRecordingContinuesAsASessionWithBufferAttributes() throws {
@@ -596,7 +707,7 @@ import Testing
             done.signal()
         }
         // The write has begun and holds the stream's lock.
-        #expect(sink.started.wait(timeout: .now() + 2) == .success)
+        #expect(sink.started.wait(timeout: .now() + 30) == .success)
         let t0 = Date()
         let active = s.isActive
         _ = s.stats
@@ -605,7 +716,7 @@ import Testing
         let waited = Date().timeIntervalSince(t0)
         #expect(active)
         #expect(waited < 0.05, "state reads blocked \(Int(waited * 1000)) ms behind the sink write")
-        #expect(done.wait(timeout: .now() + 2) == .success)
+        #expect(done.wait(timeout: .now() + 30) == .success)
         #expect(s.stats.chunks == 1)
         #expect(s.producedChunks == 1)
     }

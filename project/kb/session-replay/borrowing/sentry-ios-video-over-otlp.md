@@ -36,7 +36,7 @@ Traced with a temporary probe in the driver that logged, at every capture, the l
 
 The first proof run of the fix showed a different partial leak, in **both** pixel recorders: on the statement list scrolled with `setContentOffset(_:animated: true)`, a line of text peeked out under each mask ("balance 2825.25"; frames showed "147.19", "373.21"). The capture landed mid-scroll (offset 936 between 260-point steps) with no layer animation, not dragging, not decelerating, presentation equal to the model: nothing said "moving", and the render lags the model offset by a frame.
 
-**Fix (`ScrollMotion` in `ViewTreeBuilder.swift`, both recorders, legacy path too):** the scroll views a walk meets are sampled once per main run-loop pass by an observer that runs before the commit; a scroll view whose offset changed within 0.1 s counts as moving, so masked content in it drops the frame (PRV-8). A first version ("changed since the last walk") dropped every timer frame of the frames recorder on that list (7 frames in a 45 s journey instead of 37) and was replaced.
+**Fix (`ScrollMotion` in `ViewTreeBuilder.swift`, both recorders, legacy path too):** the scroll views a walk meets are sampled once per main run-loop pass by an observer that runs before the commit; a scroll view whose offset changed within 0.1 s counts as moving, so masked content in it drops the frame (PRV-8). A first version ("changed since the last walk") dropped every timer frame of the frames recorder on that list (7 frames in a 45 s journey instead of 37) and was replaced. Since 2026-12-25 `MaskAgreement` does this job for every kind of motion: see [the picture is one pass behind the tree](../../client-sdk-ios/replay/swiftui-layers.md).
 
 ## Measurements
 

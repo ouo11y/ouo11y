@@ -93,6 +93,10 @@ final class Sink: ChunkTransport, @unchecked Sendable {
     /// Log records of the requests answered 2xx so far... and of every request (duplicates included).
     var logs: [Sent] { decoded("resourceLogs", "scopeLogs", "logRecords") }
     var spans: [Sent] { decoded("resourceSpans", "scopeSpans", "spans") }
+    /// How many log records each request holds.
+    var logsPerRequest: [Int] {
+        bodies().map { b in (b["resourceLogs"] as? [[String: Any]] ?? []).flatMap { $0["scopeLogs"] as? [[String: Any]] ?? [] }.reduce(0) { $0 + (($1["logRecords"] as? [Any])?.count ?? 0) } }
+    }
     func events(_ name: String) -> [Sent] { logs.filter { $0.name == name } }
 
     var resources: [[String: Any]] {
@@ -171,7 +175,8 @@ struct Harness {
     }
 
     func core(_ configure: (OuoConfig) -> Void = { _ in }, config: OuoConfig? = nil, frames: @escaping () -> FrameStats? = { nil },
-              sessionChanged: @escaping (SessionRecord) -> Void = { _ in }, saveContext: ((ScreenContext, URL) -> Void)? = nil) -> Core {
+              sessionChanged: @escaping (SessionRecord) -> Void = { _ in }, saveContext: ((ScreenContext, URL) -> Void)? = nil,
+              hooks more: (inout Core.Hooks) -> Void = { _ in }) -> Core {
         let config = config ?? Harness.config(configure)
         var hooks = Core.Hooks()
         hooks.now = { [clock] in clock.now }
@@ -182,7 +187,8 @@ struct Harness {
         hooks.deviceContext = { ["network.connection.type": "wifi", "ouo.memory.app_bytes": 1000] }
         hooks.sessionChanged = sessionChanged
         hooks.saveContext = saveContext
-        return Core(settings: Settings(config), directory: dir, hooks: hooks)
+        more(&hooks)
+        return Core(settings: Settings(config)!, directory: dir, hooks: hooks)
     }
 }
 
@@ -196,8 +202,11 @@ func frameStats(total: Int, slow: Int = 0, frozen: Int = 0, delayMs: Double = 0)
     return s
 }
 
-/// Waits for the context queue (context writes, the previous run's report).
-func settle(_ core: Core) { core.io.sync {} }
+/// Waits for the files queue: the previous run read, the session and context written.
+func settle(_ core: Core) {
+    // The launch read queues writes of its own.
+    for _ in 0..<2 { Core.io.sync {} }
+}
 
 /// Flushes and waits for the outbox to drain.
 func flush(_ core: Core) async {

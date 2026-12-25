@@ -37,8 +37,7 @@ import Testing
     #if os(macOS)
     /// The real proof: the system `gunzip` accepts what we produce.
     @Test func GunzipAcceptsOutput() throws {
-        let chunk = try FrameChunk.decode(try fixtureData("chunk"))
-        let json = try chunk.encodedJSON()
+        let json = Data(#"{"frames":[1,2,3],"text":"héllo"}"#.utf8)
         let gz = try Gzip.compress(json)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ouo-gzip-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -57,7 +56,6 @@ import Testing
         process.waitUntilExit()
         #expect(process.terminationStatus == 0, "gunzip must exit 0")
         #expect(out == json)
-        #expect(try FrameChunk.decode(out) == chunk)
     }
     #endif
 }

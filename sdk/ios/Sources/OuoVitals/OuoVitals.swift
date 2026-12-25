@@ -83,6 +83,25 @@ public enum OuoVitals {
         #endif
     }
 
+    /// Removes the display link; the counters stay. `startFrameTracking` adds another.
+    public static func stopFrameTracking() {
+        #if canImport(UIKit)
+        let end = { tracker = nil }
+        if Thread.isMainThread { end() } else { DispatchQueue.main.async(execute: end) }
+        #endif
+    }
+
+    /// Ends the watchdog's thread. `startHangTracking` starts another.
+    public static func stopHangTracking() {
+        #if canImport(UIKit)
+        lock.lock()
+        let w = watchdog
+        watchdog = nil
+        lock.unlock()
+        w?.cancel()
+        #endif
+    }
+
     /// Starts the app hang watchdog (mobile SDK spec C3.1, rules in `HangDetector`): a thread that
     /// wakes every 400 ms while the app is active and no debugger is attached, and waits without
     /// waking while it is not. `onStart` runs on that thread when a hang is detected, while the
@@ -202,6 +221,7 @@ final class DisplayLinkTracker {
     }
 
     deinit {
+        // The proxy keeps no tracker: the link goes with it.
         link?.invalidate()
         observers.forEach(NotificationCenter.default.removeObserver)
     }

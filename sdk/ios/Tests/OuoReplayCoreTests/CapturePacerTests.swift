@@ -24,6 +24,27 @@ import Testing
         #expect(step(&p, 1.0) == .capture(.timer))
     }
 
+    /// A screen where nothing changes is drawn after 1, 2, then every 4 intervals; between, a look is enough.
+    @Test func AStillScreenIsDrawnLessOften() {
+        var p = CapturePacer(mode: .session, interval: 1)
+        var drawn: [Int] = []
+        for t in 0...15 {
+            guard p.isDue(now: Double(t)) else { continue }
+            if p.isStill(now: Double(t)) { p.skipped(now: Double(t)); continue }
+            #expect(step(&p, Double(t)) == .capture(.timer))
+            drawn.append(t)
+            p.drawn(changed: t == 0)
+        }
+        #expect(drawn == [0, 1, 3, 7, 11, 15])
+        #expect(p.isStill(now: 16))
+        p.touched()
+        #expect(!p.isStill(now: 16))
+        p.drawn(changed: false)
+        #expect(p.isStill(now: 16))
+        p.requestFrame(.feedback, at: 16)
+        #expect(!p.isStill(now: 16), "a requested frame is drawn")
+    }
+
     @Test func RequestedFrameIsTakenRightAway() {
         var p = CapturePacer(mode: .session, interval: 1)
         _ = step(&p, 0)

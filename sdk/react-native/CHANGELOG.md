@@ -6,6 +6,14 @@ Implements the ouo SDK spec **0.1.0-draft** (`SPEC_VERSION`); not yet conformant
 A plus replay over OTLP: the names, scope, session id and sampling rules and protobuf for
 telemetry are step B).
 
+### Fixed: replay on iOS
+
+- **SwiftUI text and images are masked** in an app built with the SDK of iOS 26 or later. SwiftUI
+  draws them in layers no view owns there, so 0.4.0 and older showed them in clear. React Native's
+  own text and images were always masked; SwiftUI from a native module or Expo UI was not.
+- A crash keeps its last seconds of replay, and a session that records on error sends its buffer
+  after a crash (trigger `crash`).
+
 ### Breaking: replay over OTLP (ADR-0021 decision 5)
 
 - **`session.id` and feedback ids are 32 lowercase hex characters** (a UUID v4 without its

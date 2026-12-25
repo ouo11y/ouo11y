@@ -20,6 +20,8 @@ import UIKit
 public enum OuoMaskPlan: Equatable {
     /// Paint these rectangles (window points) black, then the frame may be encoded.
     case mask([CGRect])
+    /// The screen has to be seen at rest first: ask again on every run-loop pass.
+    case again
     /// Not now (a view controller transition runs, or animations are about to settle): look again
     /// shortly. No frame is taken.
     case wait
@@ -51,6 +53,8 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
         /// the rectangles black off the main thread, so masking is the frames recorder's exactly.
         /// Nil: the spike's behaviour, Sentry's own masking.
         public var plan: ((UIView) -> OuoMaskPlan)?
+        /// Asked right after a render: whether the plan still holds. If not, the picture is dropped.
+        public var confirm: ((UIView) -> Bool)?
 
         public init(
             maskAllText: Bool = true,
@@ -64,7 +68,8 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             enableViewRendererV2: Bool = true,
             enableFastViewRendering: Bool = false,
             directory: URL = SentryCoreRecorder.defaultDirectory,
-            plan: ((UIView) -> OuoMaskPlan)? = nil
+            plan: ((UIView) -> OuoMaskPlan)? = nil,
+            confirm: ((UIView) -> Bool)? = nil
         ) {
             self.maskAllText = maskAllText
             self.maskAllImages = maskAllImages
@@ -78,6 +83,7 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             self.enableFastViewRendering = enableFastViewRendering
             self.directory = directory
             self.plan = plan
+            self.confirm = confirm
         }
     }
 
@@ -195,6 +201,7 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
 
     private func stopScheduler() {
         running = false
+        settling = nil
         if let token { scheduler.stop(token: token) }
         token = nil
         nextCaptureActivityCheckAt = nil
@@ -214,11 +221,18 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
 
     private enum DeferralDecision { case none, `defer`, captureAfterDeferral }
 
+    /// The due capture whose plan is not decided yet.
+    private var settling: (deferral: DeferralDecision, isInteraction: Bool)?
+
     private func captureFrameIfNeeded(isInteractiveRunLoopMode: Bool) {
         guard running else { return }
         let now = Date()
         guard !processingScreenshot else {
             cutSegmentIfDue(now)
+            return
+        }
+        if let (deferral, isInteraction) = settling, let plan = options.plan, let rootView = Self.keyWindow() {
+            captureWithOuoMasking(rootView, plan: plan, at: now, deferral: deferral, isInteraction: isInteraction)
             return
         }
         guard shouldCheckCaptureActivity(at: now, isInteractiveRunLoopMode: isInteractiveRunLoopMode),
@@ -263,18 +277,28 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
     private func captureWithOuoMasking(_ rootView: UIView, plan: (UIView) -> OuoMaskPlan, at now: Date, deferral: DeferralDecision, isInteraction: Bool) {
         let t0 = ProcessInfo.processInfo.systemUptime
         let decision = plan(rootView)
-        guard case .mask(let rects) = decision else {
-            if decision == .drop { onDrop?() }
+        if decision == .again {
+            if settling == nil { wake() }
+            settling = (deferral, isInteraction)
+            return
+        }
+        settling = nil
+        var rects: [CGRect] = [], drawn: UIImage?
+        if case .mask(let planned) = decision {
+            (rects, drawn) = (planned, renderer.render(view: rootView))
+            if let confirm = options.confirm, !confirm(rootView) { drawn = nil }
+        }
+        guard let image = drawn else {
+            if decision != .wait { onDrop?() }
             onCapture?(OuoCaptureTiming(mainThread: ProcessInfo.processInfo.systemUptime - t0, background: 0))
             scheduleNextScreenshot(after: CapturePacing.captureDeferralInterval, from: Date())
             cutSegmentIfDue(now)
             return
         }
         let size = rootView.bounds.size
-        let image = renderer.render(view: rootView)
         let mainThread = ProcessInfo.processInfo.systemUptime - t0
         processingScreenshot = true
-        maskQueue.dispatchAsync { [weak self, replayMaker] in
+        maskQueue.dispatchAsync { [weak self, replayMaker, rects] in
             let b0 = ProcessInfo.processInfo.systemUptime
             let masked = Self.paint(image, size: size, rects: rects)
             replayMaker.addFrameAsync(timestamp: now, maskedViewImage: masked, forScreen: nil)
@@ -291,7 +315,15 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
         SentryGraphicsImageRenderer(size: size, scale: 1).image { context in
             image.draw(in: CGRect(origin: .zero, size: size))
             context.cgContext.setFillColor(UIColor.black.cgColor)
-            context.cgContext.fill(rects)
+            // Out to whole pixels: a fill that ends inside one lets it shine through.
+            context.cgContext.fill(rects.map(\.integral))
+        }
+    }
+
+    /// While a plan is not decided: a run loop with nothing to do makes no pass.
+    private func wake() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
+            if self?.settling != nil { self?.wake() }
         }
     }
 
@@ -378,14 +410,15 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
     }
 
     /// Encodes [start, end) on the processing queue, hands every video to `onSegment` there, then
-    /// (main thread) advances the segment start and runs flushes that waited.
+    /// (main thread) advances the segment start and runs flushes that waited. Keeps the recorder alive until then:
+    /// its owner lets go of it right after `stop`, and the last segment and those flushes are still to come.
     private func makeSegment(from start: Date, until end: Date, completion: (() -> Void)?) {
         segmentPending = true
-        replayMaker.createVideoInBackgroundWith(beginning: start, end: end) { [weak self, replayMaker] videos in
+        replayMaker.createVideoInBackgroundWith(beginning: start, end: end) { [self, replayMaker] videos in
             var last = end
             for video in videos {
                 if let mp4 = try? Data(contentsOf: video.path) {
-                    self?.onSegment?(OuoReplaySegment(
+                    self.onSegment?(OuoReplaySegment(
                         mp4: mp4, start: video.start, end: video.end,
                         width: video.width, height: video.height,
                         frameCount: video.frameCount, frameRate: video.frameRate))
@@ -398,7 +431,6 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             }
             if videos.isEmpty { replayMaker.releaseFramesUntil(end) }
             DispatchQueue.main.async {
-                guard let self else { completion?(); return }
                 self.segmentPending = false
                 // Never move the start backwards (upstream advanceSegmentStart). Without a video
                 // (no frame yet) the window is skipped, so it is not re-encoded on every pass.

@@ -66,7 +66,10 @@ public final class PixelFormatAdapter: ReplayFormatAdapter {
         guard let small = FrameComposer.downscale(look.image, pixelWidth: pw, pixelHeight: ph) else {
             throw ReplayFormatError.encodingFailed
         }
-        guard let redacted = composer.redact(small, rects: look.rects, scale: CGFloat(look.scale)) else {
+        // Each side of the frame is rounded, so each has its own scale.
+        let sx = CGFloat(pw) / look.width, sy = CGFloat(ph) / look.height
+        let rects = look.rects.map { CGRect(x: $0.minX * sx, y: $0.minY * sy, width: $0.width * sx, height: $0.height * sy) }
+        guard let redacted = composer.redact(small, rects: rects, scale: 1) else {
             throw ReplayFormatError.maskingFailed
         }
         guard let encoded = composer.encode(redacted, differ: differ, forceFull: false) else {

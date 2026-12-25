@@ -38,7 +38,7 @@ final class Vitals {
         var frames: FrameStats?
     }
 
-    private final class Display {
+    final class Display {
         let screen: String
         let startAt: Double?
         let measured: Bool
@@ -62,7 +62,7 @@ final class Vitals {
     private var firstScreen: String?
     private var lastScreen: String?
     private var window: Window?
-    private var display: Display?
+    private(set) var display: Display?
 
     init(deps: Deps, appStart: AppStartInfo?, launchedInForeground: Bool) {
         self.deps = deps
@@ -103,7 +103,8 @@ final class Vitals {
             if d.fullAt != nil {
                 self.emitDisplay(d)
             } else if !d.fullRequested {
-                d.cancelTimer = self.deps.after(Self.ttfdTimeoutMs) { [weak self] in self?.emitDisplay(d) }
+                // `d` weakly: it holds the timer it cancels, so the timer may not hold it.
+                d.cancelTimer = self.deps.after(Self.ttfdTimeoutMs) { [weak self, weak d] in self?.emitDisplay(d) }
             }
         }
         closeWindow()

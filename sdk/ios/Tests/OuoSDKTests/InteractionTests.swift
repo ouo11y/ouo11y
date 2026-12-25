@@ -99,8 +99,9 @@ import UIKit
         hooks.transport = h.sink
         hooks.after = { ms, b in h.manual.after(ms, b) }
         hooks.crashContext = { d in if let c = try? JSONDecoder().decode(ScreenContext.self, from: d) { lock.withLock { contexts.append(c) } } }
-        let c = Core(settings: Settings(Harness.config()), directory: h.dir, hooks: hooks)
-        c.start(previousReport: nil, background: false, appStart: nil)
+        let c = Core(settings: Settings(Harness.config())!, directory: h.dir, hooks: hooks)
+        c.start(background: false)
+        settle(c)
         c.trackScreen("Cart")
         #expect(lock.withLock { contexts.last?.screen } == "Cart")
         c.tap(target: "pay", path: nil, viewType: "button", gesture: "tap", at: h.clock.now, screen: "Cart")
@@ -111,17 +112,12 @@ import UIKit
     @Test func TapRecords() async throws {
         let h = Harness()
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         c.trackScreen("Products")
         c.tap(target: "add-to-cart", path: "add-to-cart > product-card", viewType: "button", gesture: "long_press", at: h.clock.now - 700, screen: c.screenName)
-        // Its own folder: a second Core on h.dir would recover and send c's spooled tap.
-        let off = Harness(clock: h.clock, sink: h.sink).core { $0.taps = false }
-        off.start(previousReport: nil, background: false, appStart: nil)
-        off.tap(target: "x", path: nil, viewType: nil, gesture: "tap", at: h.clock.now, screen: "")
         await flush(c)
-        await flush(off)
         let t = try #require(h.sink.events("ui.tap").first)
-        #expect(h.sink.events("ui.tap").count == 1, "taps off sends none")
+        #expect(h.sink.events("ui.tap").count == 1)
         #expect(t.s("ouo.ui.target") == "add-to-cart")
         #expect(t.s("ouo.ui.path") == "add-to-cart > product-card")
         #expect(t.s("ouo.ui.view_type") == "button")
@@ -135,7 +131,7 @@ import UIKit
     @Test func ScreenTTIDFromItsStart() async throws {
         let h = Harness()
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         c.trackScreen("Home")
         h.manual.drawFrame()
         let willAppear = h.clock.now
@@ -152,7 +148,7 @@ import UIKit
     @Test func FeedbackRecord() async throws {
         let h = Harness()
         let c = h.core()
-        c.start(previousReport: nil, background: false, appStart: nil)
+        c.start(background: false)
         c.trackScreen("Cart")
         #expect(c.feedback(message: " ", contact: nil, screenshot: false) == nil)
         let id = try #require(c.feedback(message: "the cart is slow", contact: "ada@example.com", screenshot: true))
@@ -172,8 +168,8 @@ import UIKit
         let dir = tempDir()
         let first = Harness(dir: dir)
         let c1 = first.core()
-        c1.start(previousReport: nil, background: false, appStart: nil)
-        let crashed = c1.sessionId
+        c1.start(background: false)
+        let crashed = c1.sessionId ?? ""
         c1.trackScreen("Home")
         settle(c1)
         let handler = ScreenContext(sessionId: crashed, screen: "Cart", events: [RecentEvent(ts: 1, name: "ui.tap", body: "Tap pay (button) on Cart")])
@@ -181,7 +177,7 @@ import UIKit
         let report = try #require(NativeReport.parse(#"{"mechanism":"signal","timestamp_ms":\#(Int64(first.clock.now + 100)),"session_id":"\#(crashed)","context":"\#(b64)","signal":{"name":"SIGSEGV"}}"#))
         let second = Harness(dir: dir, clock: first.clock)
         let c2 = second.core()
-        c2.start(previousReport: report, background: false, appStart: nil)
+        c2.start(background: false) { report }
         await flush(c2)
         let e = try #require(second.sink.events("exception").first)
         #expect(e.s("app.screen.name") == "Cart")

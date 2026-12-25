@@ -13,22 +13,15 @@ import Testing
         return (options, problems)
     }
 
-    private func isLegacy(_ raw: [String: Any]) -> Bool {
-        if case .legacy = ReplayOTLPOptions.parse(raw) { return true }
-        return false
-    }
-
     private func offProblems(_ raw: [String: Any]) -> [String]? {
         if case .off(let problems) = ReplayOTLPOptions.parse(raw) { return problems }
         return nil
     }
 
-    @Test func WithoutOtlpTheLegacyPathIsUntouched() {
-        #expect(isLegacy([:]))
-        #expect(isLegacy(["otlp": NSNull()]))
-        // Today's options, the old `mode` values included: none of them is looked at.
-        #expect(isLegacy(["sessionId": "s", "projectId": "demo", "projectToken": "t", "mode": "navigation", "frameInterval": 1.0, "holdUploads": true]))
-        #expect(isLegacy(["mode": "pixel/frames", "buffer": ["seconds": 30]]))
+    @Test func WithoutOtlpReplayIsOff() {
+        #expect(offProblems([:]) == ["otlp is missing"])
+        #expect(offProblems(["otlp": NSNull()]) == ["otlp is missing"])
+        #expect(offProblems(["sessionId": "s", "projectId": "demo", "projectToken": "t", "mode": "navigation", "frameInterval": 1.0, "holdUploads": true]) == ["otlp is missing"])
     }
 
     @Test func Defaults() throws {
@@ -89,10 +82,17 @@ import Testing
 
     @Test func ModeIsOneStringWithNoShorthand() throws {
         #expect(ReplayRecorderMode.allCases.map(\.rawValue) == ["pixel/frames", "pixel/video", "structure/wireframe"])
+        #if canImport(UIKit)
+        #expect(ReplayRecorderMode.supported == [.pixelFrames, .pixelVideo])
+        #expect(try parsed(["otlp": otlp, "mode": "pixel/video"]).0.recorder == .pixelVideo)
+        let unsupported = ["structure/wireframe"]
+        #else
         #expect(ReplayRecorderMode.supported == [.pixelFrames])
+        let unsupported = ["pixel/video", "structure/wireframe"]
+        #endif
         // Modes this build does not record leave replay off; so does anything that is not a mode,
         // the shorthands and the legacy cadence values included. Nothing throws.
-        for mode in ["pixel/video", "structure/wireframe"] {
+        for mode in unsupported {
             #expect(offProblems(["otlp": otlp, "mode": mode]) == ["mode \(mode) is not supported by this build"])
         }
         for mode: Any in ["pixel", "structure", "frames", "PIXEL/FRAMES", "pixel/frames ", "structure/dom", "auto", "session", "navigation", "buffer", "", 3, true, ["pixel/frames"]] {

@@ -84,6 +84,28 @@ import CoreGraphics
         #expect(try object(again[0])["type"] as? String == "frame")
     }
 
+    /// A mask that ends inside a pixel covers all of it, at every offset: nothing of a red box shows at its edges.
+    @Test func NothingShinesThroughTheEdgeOfAMask() throws {
+        for scale in [1, 1.5, 2.0 / 3] {
+            for i in 0..<12 {
+                let o = CGFloat(i) * 0.37
+                let raw = try #require(FrameComposer.makeContext(pixelWidth: 200, pixelHeight: 200))
+                raw.setFillColor(CGColor(gray: 0, alpha: 1))
+                raw.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+                let box = CGRect(x: 20 + o, y: 30 + o, width: 50.3, height: 20.6)
+                raw.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+                raw.fill(CGRect(x: box.minX * scale, y: 200 - box.maxY * scale, width: box.width * scale, height: box.height * scale))
+                let picture = try #require(raw.makeImage())
+                let masked = try #require(FrameComposer(jpegQuality: 1).redact(picture, rects: [box], scale: scale))
+                let read = try #require(FrameComposer.makeContext(pixelWidth: 200, pixelHeight: 200))
+                read.draw(masked, in: CGRect(x: 0, y: 0, width: 200, height: 200))
+                let bytes = UnsafeRawBufferPointer(start: try #require(read.data), count: read.bytesPerRow * 200)
+                let lit = (0..<200 * 200).filter { p in (0..<4).contains { c in let v = bytes[p / 200 * read.bytesPerRow + p % 200 * 4 + c]; return v > 2 && v < 253 } }
+                #expect(lit.isEmpty, "scale \(scale), offset \(o)")
+            }
+        }
+    }
+
     @Test func MaskingHappensBeforeAnythingIsEncoded() throws {
         // Two looks at the same screen, one with the red square masked: the frames differ, and the
         // masked one equals a frame of a screen where the square is black.
@@ -164,7 +186,7 @@ import CoreGraphics
     private func strict(_ rules: RedactionRules = RedactionRules()) -> RedactionPlanner {
         var rules = rules
         rules.strict = true
-        return RedactionPlanner(rules: rules, mergeOverlapping: false)
+        return RedactionPlanner(rules: rules)
     }
 
     @Test func ASecureFieldIsMaskedWhateverTheOptionsAndOverridesSay() throws {

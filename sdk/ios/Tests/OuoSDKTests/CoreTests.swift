@@ -9,7 +9,7 @@ import OuoVitals
     private func started(_ h: Harness, _ configure: (OuoConfig) -> Void = { _ in }, report: NativeReport? = nil, background: Bool = false,
                          appStart: AppStartInfo? = nil, frames: @escaping () -> FrameStats? = { nil }, sessionChanged: @escaping (SessionRecord) -> Void = { _ in }) -> Core {
         let c = h.core(configure, frames: frames, sessionChanged: sessionChanged)
-        c.start(previousReport: report, background: background, appStart: appStart)
+        c.start(background: background, appStart: appStart) { report }
         return c
     }
 
@@ -17,6 +17,7 @@ import OuoVitals
     @Test func EveryRecordCarriesTheSessionAndTheResource() async throws {
         let h = Harness()
         let c = started(h)
+        c.setUser("u1", attributes: nil)
         let id = c.sessionId
         c.event("custom", ["k": "v"])
         let span = OuoSpan(core: c, name: "work", kind: .internal, attributes: [:], parent: nil, start: h.clock.now)
@@ -24,10 +25,12 @@ import OuoVitals
         await flush(c)
         let logs = h.sink.logs
         #expect(logs.map(\.name) == ["session.start", "custom"])
+        for r in logs where r.name == "custom" {
+            #expect(r.s("user.id") == "u1")
+            #expect(r.b("ouo.user.anonymous") == false)
+        }
         for r in logs {
             #expect(r.s("session.id") == id)
-            #expect(r.s("user.id") == c.userId)
-            #expect(r.b("ouo.user.anonymous") == true)
             #expect(r.s("ouo.platform") == "mobile")
             #expect(r.s("service.version") == "1.0.0")
             #expect(r.severity == 9)
@@ -35,6 +38,7 @@ import OuoVitals
         let s = try #require(h.sink.spans.first)
         #expect(s.name == "work")
         #expect(s.s("session.id") == id)
+        #expect(s.s("user.id") == "u1")
         let resource = try #require(h.sink.resources.first)
         #expect(resource["service.name"] as? String == "native-test")
         #expect(resource["deployment.environment.name"] as? String == "production")
@@ -53,14 +57,14 @@ import OuoVitals
     /// C1: sampling decided once per session from its id; an unsampled session sends nothing.
     @Test func AnUnsampledSessionSendsNothing() async {
         let h = Harness()
-        let c = started(h) { $0.sessionSampleRate = 0 }
+        let c = started(h) { $0.session.sampleRate = 0 }
         c.event("custom", [:])
         OuoSpan(core: c, name: "x", kind: .internal, attributes: [:], parent: nil, start: h.clock.now).end()
         await flush(c)
         #expect(h.sink.count == 0)
     }
 
-    /// C1.1 through the lifecycle: background > 30 s, foreground: two sessions; `app.lifecycle` lands
+    /// C1.1 through the lifecycle: background > the timeout, foreground: two sessions; `app.lifecycle` lands
     /// in the session it belongs to.
     @Test func BackgroundRotationAndLifecycleEvents() async {
         let h = Harness()
@@ -69,7 +73,7 @@ import OuoVitals
         let first = c.sessionId
         c.willResignActive()
         c.didEnterBackground()
-        h.clock.advance(31_000)
+        h.clock.advance(15 * 60_000 + 1000)
         c.didBecomeActive()
         let second = c.sessionId
         #expect(second != first)
@@ -90,7 +94,7 @@ import OuoVitals
         let c = started(h)
         c.didBecomeActive()
         let h2 = Harness()
-        let off = started(h2) { $0.lifecycleEvents = false }
+        let off = started(h2) { $0.timeline.appLifecycle = false }
         off.willResignActive()
         off.didEnterBackground()
         await flush(c)
@@ -107,7 +111,7 @@ import OuoVitals
         c.trackScreen("Home")
         c.trackScreen("Cart")
         for i in 0..<25 { c.event("step", [:], body: "step \(i)") }
-        c.captureError(type: "CartError", message: "empty", attrs: ["k": "v"], stack: ([], []))
+        c.recordException(type: "CartError", message: "empty", attrs: ["k": "v"], stack: ([], []))
         await flush(c)
         let e = try #require(h.sink.events("exception").first)
         #expect(e.severity == 17)
@@ -132,7 +136,7 @@ import OuoVitals
         let dir = tempDir()
         let first = Harness(dir: dir)
         let c1 = started(first)
-        let crashed = c1.sessionId
+        let crashed = c1.sessionId ?? ""
         c1.trackScreen("Home")
         c1.event("ui.tap", ["ouo.ui.target": "buy"], body: "Tap buy on Home")
         // The process dies here: no flush, no background. The context was queued at once.
@@ -165,14 +169,16 @@ import OuoVitals
         #expect(e.s("ouo.memory.app_bytes") == nil, "not measured at the crash")
         #expect(e.s("network.connection.type") == nil)
         #expect(e.s("service.version") == "1.0.0")
-        #expect(logs.first { $0.name == "session.start" }?.s("session.previous_id") == crashed)
+        // On a slow machine the first run's batch reached the disk, with its own `session.start`.
+        #expect(logs.first { $0.name == "session.start" && $0.s("session.id") != crashed }?.s("session.previous_id") == crashed)
+        #expect(e.s("ouo.view.id") == nil && e.s("session.previous_id") == nil, "nothing of this run on it")
     }
 
     /// C3.2: a termination report is fatal and ends the session with `crash`.
     @Test func ATerminationReport() async throws {
         let dir = tempDir()
         let first = Harness(dir: dir)
-        let id = started(first).sessionId
+        let id = started(first).sessionId ?? ""
         let report = try #require(NativeReport.parse(#"{"version":1,"mechanism":"termination","timestamp_ms":\#(Int64(first.clock.now + 1000)),"session_id":"\#(id)","termination":{"cause":"memory"}}"#))
         let second = Harness(dir: dir, clock: first.clock)
         let c = started(second, report: report)
@@ -212,8 +218,9 @@ import OuoVitals
         await flush(c)
         let nav = h.sink.events("navigation")
         #expect(nav.map { $0.s("url.path")! } == ["/Home", "/Products", "/Cart"])
-        #expect(nav.map { $0.s("ouo.navigation.from") } == [nil, "/Home", "/Products"])
+        #expect(nav.map { $0.s("ouo.navigation.from") } == ["", "/Home", "/Products"])
         #expect(nav.allSatisfy { $0.s("ouo.navigation.kind") == "screen" })
+        #expect(Set(nav.compactMap { $0.s("ouo.view.id") }).count == 3, "a view id per screen")
     }
 
     /// The context is on disk at once after a navigation, a tap or an exception; after other records
@@ -286,10 +293,10 @@ import OuoVitals
         let h = Harness()
         let c = started(h)
         let parent = OuoSpan(core: c, name: "checkout", kind: .internal, attributes: [:], parent: nil, start: h.clock.now)
-        OuoSpan.push(parent)
-        c.logLine(.warn, String(repeating: "x", count: 2000), ["a": 1], span: nil)
-        let child = OuoSpan(core: c, name: "child", kind: .internal, attributes: [:], parent: OuoSpan.active, start: h.clock.now)
-        OuoSpan.pop(parent)
+        let child = OuoSpan.$active.withValue(parent) {
+            c.logLine(.warn, String(repeating: "x", count: 2000), ["a": 1])
+            return OuoSpan(core: c, name: "child", kind: .internal, attributes: [:], parent: OuoSpan.active?.trace, start: h.clock.now)
+        }
         child.end()
         parent.setError("boom")
         parent.end()
@@ -345,7 +352,7 @@ import OuoVitals
             case 2: c.trackScreen("S\(i % 3)")
             case 3: OuoSpan(core: c, name: "s", kind: .internal, attributes: [:], parent: nil, start: h.clock.now).end()
             case 4: c.flush {}
-            case 5: c.setUser("u\(i % 2)")
+            case 5: c.setUser("u\(i % 2)", attributes: nil)
             default: c.event("e", ["i": .int(Int64(i))])
             }
         }

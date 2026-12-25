@@ -317,7 +317,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -327,12 +327,44 @@ jobs:
         working-directory: sdk/ios
         run: swift build
       - name: OuoReplayCore tests
-        # Serial: in parallel on the hosted 3-core Mac, timing races in the suite fail (follow-up to fix).
-        run: sh sdk/ios/test.sh --no-parallel
+        # In parallel; the rules that keep it green on 3 cores: project/kb/client-sdk-ios/testing/parallel-test-races.md
+        timeout-minutes: 8
+        # The second time with one thread in Swift's pool: a test that blocks it hangs there every time, not now and then.
+        run: |
+          sh sdk/ios/test.sh
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 perl -e 'alarm 180; exec @ARGV' sh sdk/ios/test.sh --skip-build
+      - name: The calls of an app in Swift 6 language mode
+        run: sh sdk/ios/test.sh --swift6
       # The macOS build above compiles the UIKit code to stubs; this compiles it for iOS.
-      - name: iOS simulator build (every target, with the UIKit code and the Objective-C smoke)
+      - name: iOS simulator build (with the UIKit code)
         working-directory: sdk/ios
         run: xcodebuild -quiet -scheme ouo11y-ios-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/xcode build
+      - name: Masking tests on a simulator (compiles the Objective-C smoke for iOS too)
+        working-directory: sdk/ios
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          echo "udid=$udid" >> "$GITHUB_ENV"
+          sh test.sh --uikit "$udid" > uikit.log 2>&1 || { grep -E "✘|↳|error:|Test run with" uikit.log; exit 1; }
+          grep "Test run with" uikit.log
+      # Screens of UIKit and SwiftUI controls, still and moving, masked and read with OCR.
+      - name: No masked text is readable in the replay
+        if: ${{ !cancelled() && env.udid != '' }}
+        run: |
+          run=project/agents/sdk-ios/measure/masking/run.sh
+          sh $run "$PWD/sdk/ios/.build/masking" build
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" > /dev/null
+          sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP"/masking/*/log.txt; exit 1; }
+          awk '{ split($1, p, "-"); n[p[1] " " $2]++ } END { for (k in n) print "page", k, n[k] }' "$RUNNER_TEMP"/masking/*/log.txt | sort -k2n
+      # The gallery's text is made up; the pictures and layer trees say what drew it.
+      - name: Keep the pictures of a leak
+        if: ${{ failure() && env.udid != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: masking-gallery
+          path: ${{ runner.temp }}/masking
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Android (roadmap W9): the replay-core and signals-core unit tests on the JVM, the Android libraries and the
   # instrumented tests compiled. ubuntu-latest ships the Android SDK (ANDROID_HOME) and JDK 17 as the default java.

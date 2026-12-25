@@ -19,9 +19,12 @@ enum ViewTreeBuilder {
     /// still covers it. Any other key path (position, bounds, transform, or one we do not know, or
     /// an animation that is not a property animation) counts as moving, so masking fails closed.
     private static let inPlaceKeyPaths: Set<String> = [
-        "opacity", "backgroundColor", "contents", "borderColor", "borderWidth", "cornerRadius",
+        "opacity", "backgroundColor", "contents", "contentsMultiplyColor", "borderColor", "borderWidth", "cornerRadius",
         "shadowOpacity", "shadowColor", "shadowRadius", "shadowOffset", "shadowPath", "filters",
     ]
+
+    /// `OuoReplay.mask(_:)` (true) and `unmask(_:)`, by view. Main thread.
+    static let overrides = NSMapTable<UIView, NSNumber>.weakToStrongObjects()
 
     private static func names(of cls: AnyClass) -> (name: String, superclasses: [String]) {
         let key = ObjectIdentifier(cls)
@@ -37,19 +40,18 @@ enum ViewTreeBuilder {
         return entry
     }
 
-    /// What the OTLP replay path adds to the walk (the legacy recorder passes none): secure fields
-    /// and the host's overrides from the mask registry.
+    /// The host's overrides from the mask registry.
     struct Detail {
         var masks = ReplayMaskRegistry.Snapshot()
     }
 
-    static func walk(_ window: UIWindow, maxDepth: Int = 64, detail: Detail? = nil) -> Walk {
+    static func walk(_ window: UIWindow, maxDepth: Int = 64, detail: Detail) -> Walk {
         var animations = 0
-        let tree = node(for: window, maxDepth: maxDepth, animations: &animations, detail: detail)
+        let tree = node(for: window, maxDepth: maxDepth, animated: false, animations: &animations, detail: detail)
         return Walk(tree: tree, animations: animations)
     }
 
-    // MARK: detail (OTLP replay path)
+    // MARK: detail
 
     private static let reactTagSelector = NSSelectorFromString("reactTag")
     /// Content types that hold a secret whether or not the field hides its characters.
@@ -88,117 +90,192 @@ enum ViewTreeBuilder {
         return (view, false)
     }
 
-    private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail?) -> ViewNode {
-        var secure = false
-        var maskOverride: ViewNode.MaskOverride?
-        if let detail {
-            let names = names(of: type(of: view))
-            secure = input(of: view, names: names)?.secure ?? false
-            maskOverride = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
+    private static func hasTextLayer(_ view: UIView) -> Bool {
+        guard let layers = view.layer.sublayers, layers.count > view.subviews.count else { return false }
+        return layers.contains { $0 is CATextLayer }
+    }
+
+    /// What a layer shows by itself, as the classes the rules know: text, or an image set as its `contents`.
+    /// An image that is stretched (`contentsCenter`) is decoration: React Native draws borders that way.
+    private static func drawn(by layer: CALayer) -> [String] {
+        if layer is CATextLayer { return ["CATextLayer"] }
+        guard let contents = layer.contents, layer.contentsCenter == CGRect(x: 0, y: 0, width: 1, height: 1),
+              CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return [] }
+        return ["UIImageView"]
+    }
+
+    /// What a layer is cut out by: a gradient or a colour in the shape of text shows that text. iOS 26 draws SwiftUI's
+    /// `foregroundStyle` gradients so, and UIKit apps do it with a label as a view's `mask`. The shape of a clip says nothing.
+    private static func stencil(_ layer: CALayer) -> [String] {
+        guard let mask = layer.mask else { return [] }
+        func kinds(_ l: CALayer) -> [String] {
+            let owner = (l.delegate as? UIView).map { names(of: type(of: $0)) }
+            let own = isSwiftUI(l) && !(l is CAShapeLayer) ? [drawingClass(l)] : drawn(by: l)
+            return own + (owner.map { [$0.name] + $0.superclasses } ?? []) + (l.sublayers ?? []).flatMap(kinds)
         }
-        let frame = view.convert(view.bounds, to: nil)
+        return kinds(mask)
+    }
+
+    private static func maskOverride(of view: UIView, names: (name: String, superclasses: [String]), detail: Detail) -> ViewNode.MaskOverride? {
+        let named = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
+        guard named != .mask, overrides.count > 0, let mask = overrides.object(forKey: view)?.boolValue else { return named }
+        return mask ? .mask : .unmask
+    }
+
+    /// A layer that no view owns. Built with the SDK of iOS 26 or later, SwiftUI draws text, images
+    /// and shapes in such layers, beside the views of the same hosting view. They get the names its views had, so
+    /// the rules are the same. What it draws in a way we do not know is taken for an image: masking fails closed.
+    /// An image an app put in a layer is masked as in an image view. So is the layer of a view that is not in
+    /// the tree (its layer was added, not itself), by that view's class. `inside` is the view whose subviews are
+    /// walked: those have their nodes already.
+    private static func drawing(_ layer: CALayer, in view: UIView, animated: Bool, animations: inout Int, detail: Detail) -> ViewNode? {
+        let owner = (layer.delegate as? UIView).flatMap { $0.layer === layer ? $0 : nil }
+        if let owner, owner.superview === view { return nil }
+        let keys = layer.isHidden ? [] : (layer.animationKeys() ?? [])
+        animations += keys.count
+        let moving = !layer.isHidden && moves(layer, keys)
+        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animated: animated || moving, animations: &animations, detail: detail) }
+        let ownerNames = owner.map { names(of: type(of: $0)) }
+        var made = ViewNode(
+            className: ownerNames?.name ?? drawingClass(layer),
+            superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer) + stencil(layer),
+            frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
+            hidden: layer.isHidden,
+            // At any opacity: SwiftUI starts a fade at 0.003, and the next frame may be on the screen already.
+            alpha: opacity(layer) > 0 ? 1 : 0,
+            accessibilityIdentifier: owner?.accessibilityIdentifier,
+            animating: !keys.isEmpty,
+            moving: moving,
+            children: children,
+            secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
+            maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
+        )
+        made.id = id(layer)
+        made.transitioning = transitions(layer)
+        made.shownFrame = animated || moving ? shownFrame(layer, made.frameInWindow, in: view.window) : nil
+        return made
+    }
+
+    /// Of the layer, for a view too: a view and its lone layer are one thing.
+    private static func id(_ layer: CALayer) -> Int { Int(bitPattern: ObjectIdentifier(layer)) }
+
+    private static func isSwiftUI(_ layer: CALayer) -> Bool {
+        names(of: type(of: layer)).name.contains("SwiftUI") || layer.delegate.map { names(of: type(of: $0)).name.contains("SwiftUI") } ?? false
+    }
+
+    private static func drawingClass(_ layer: CALayer) -> String {
+        let name = names(of: type(of: layer)).name
+        guard isSwiftUI(layer) else { return name }
+        if name.contains("CGDrawingLayer") { return "SwiftUI.CGDrawingView" }
+        // What a colour, a gradient or a piece of glass is made of, and what only holds other layers.
+        let plain = type(of: layer) == CALayer.self || layer is CAGradientLayer || layer is CATransformLayer || name == "CABackdropLayer"
+            || name.contains("GradientLayer") || name.contains("SDF")
+        return plain && layer.contents == nil ? name : "SwiftUI._UIGraphicsView"
+    }
+
+    /// SwiftUI's views for images and shapes, up to iOS 18 or built with an SDK before iOS 26, and their subclasses.
+    /// They also show plain colours and gradients, and hold whole screens: what the layer is decides.
+    private static func isGraphicsView(_ names: (name: String, superclasses: [String])) -> Bool {
+        guard names.name.contains("SwiftUI"), !names.name.contains("CGDrawingView") else { return false }
+        return ([names.name] + names.superclasses).contains { $0 == "SwiftUI._UIGraphicsView" || $0.hasSuffix("_UIShapeHitTestingView") }
+    }
+
+    /// Of a hidden layer too: `UIView.transition(with: label) { label.isHidden = true }` fades it out.
+    private static func transitions(_ layer: CALayer) -> Bool {
+        (layer.animationKeys() ?? []).contains { layer.animation(forKey: $0) is CATransition }
+    }
+
+    private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
+        displaced(layer) || keys.contains { key in
+            guard let path = (layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath else { return true }
+            return !inPlaceKeyPaths.contains(path)
+        }
+    }
+
+    /// How opaque the layer is, by the model or on the screen, whichever is more: a SwiftUI
+    /// transition fades in the render tree only.
+    private static func opacity(_ layer: CALayer) -> CGFloat {
+        CGFloat(max(layer.opacity, layer.presentation()?.opacity ?? 0))
+    }
+
+    /// Whether the screen shows the layer somewhere else than the model says. SwiftUI moves layers in the render
+    /// tree only: `offset`, `matchedGeometryEffect` and `.transition(.move)` leave no animation on them.
+    private static func displaced(_ layer: CALayer) -> Bool {
+        guard let shown = layer.presentation() else { return false }
+        let p = shown.position, q = layer.position, b = shown.bounds, c = layer.bounds
+        return max(abs(p.x - q.x), abs(p.y - q.y), abs(b.minX - c.minX), abs(b.minY - c.minY), abs(b.width - c.width), abs(b.height - c.height)) > 0.5
+            || !CATransform3DEqualToTransform(shown.transform, layer.transform)
+    }
+
+    /// Where the screen shows a layer that is outside the window by the model, or empty. Nil when the model is right.
+    /// Asked only at or below a layer that is animated: it costs, and a long list has hundreds of rows outside.
+    private static func shownFrame(_ layer: CALayer, _ frame: CGRect, in window: UIWindow?) -> CGRect? {
+        guard let window, !frame.intersects(window.bounds) || frame.isEmpty,
+              let shown = layer.presentation(), let root = window.layer.presentation() else { return nil }
+        let r = shown.convert(shown.bounds, to: root)
+        guard !r.isNull, !r.isEmpty, max(abs(r.minX - frame.minX), abs(r.minY - frame.minY), abs(r.maxX - frame.maxX), abs(r.maxY - frame.maxY)) > 0.5 else { return nil }
+        return r
+    }
+
+    private static func node(for view: UIView, maxDepth: Int, animated: Bool, animations: inout Int, detail: Detail) -> ViewNode {
         let names = names(of: type(of: view))
+        let secure = input(of: view, names: names)?.secure ?? false
+        let frame = view.convert(view.bounds, to: nil)
         let layer = view.layer
         let keys = view.isHidden ? [] : (layer.animationKeys() ?? [])
         // A hidden or transparent view hides its subtree: the planner skips it, so do not walk it.
         // A transparent one that still animates may be fading out on screen: walked and masked.
-        let invisible = view.isHidden || (view.alpha <= 0.01 && keys.isEmpty)
+        let alpha = opacity(layer)
+        let invisible = view.isHidden || (alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
-        var moving = keys.contains { key in
-            guard let path = (layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath else { return true }
-            return !inPlaceKeyPaths.contains(path)
-        }
+        var moving = moves(layer, keys)
+        // Not for scrolling: that moves the model.
+        let animated = animated || moving
         // Scrolling moves content without an animation, and the screen shows the previous offset.
-        if let scroll = view as? UIScrollView {
-            if scroll.isDragging || scroll.isDecelerating { moving = true }
-            if !view.isHidden, ScrollMotion.isMoving(scroll, now: ProcessInfo.processInfo.systemUptime) { moving = true }
-        }
+        if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating { moving = true }
         var children: [ViewNode] = []
         var truncated = false
         if !invisible {
+            // `subviews` also has a view whose layer was added without it. It does not know where it is: below.
+            let subviews = view.subviews.filter { $0.superview === view }
             if maxDepth > 0 {
-                children = view.subviews.map { node(for: $0, maxDepth: maxDepth - 1, animations: &animations, detail: detail) }
+                children = subviews.map { node(for: $0, maxDepth: maxDepth - 1, animated: animated, animations: &animations, detail: detail) }
             } else {
-                truncated = !view.subviews.isEmpty
+                truncated = !subviews.isEmpty
+            }
+            // Layers without a view, when there are more than the subviews' own.
+            if let layers = layer.sublayers, layers.count > subviews.count {
+                children += layers.compactMap { drawing($0, in: view, animated: animated, animations: &animations, detail: detail) }
             }
         }
         // An image view without an image (UIKit bar backgrounds, placeholders) carries no user
         // content; reporting it as a plain view keeps whole navigation bars from being redacted.
         var className = names.name
-        if let imageView = view as? UIImageView, imageView.image == nil {
+        if let imageView = view as? UIImageView, imageView.image == nil, imageView.highlightedImage == nil,
+           imageView.animationImages == nil, imageView.highlightedAnimationImages == nil {
             className = "UIView"
         }
-        return ViewNode(
+        var superclasses = names.superclasses
+        if isGraphicsView(names) { (className, superclasses) = (drawingClass(layer), []) }
+        var made = ViewNode(
             className: className,
-            superclassNames: names.superclasses,
+            // Text a view draws in a layer of its own.
+            superclassNames: superclasses + drawn(by: layer) + stencil(layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
             frameInWindow: frame,
             hidden: view.isHidden,
-            alpha: view.alpha,
+            alpha: alpha,
             accessibilityIdentifier: view.accessibilityIdentifier,
             animating: !keys.isEmpty,
             moving: moving,
             truncated: truncated,
             children: children,
             secure: secure,
-            maskOverride: maskOverride
+            maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
-    }
-}
-
-/// Whether a scroll view's content is moving right now, when nothing on its layer says so. A
-/// programmatic scroll (`setContentOffset(_:animated: true)`) moves the offset from a display link:
-/// no layer animation, not dragging, not decelerating, the presentation layer equal to the model,
-/// yet the render lags the model by a frame, so text slid out from under its mask (found by the
-/// `pixel/video` leak measurement, in both pixel recorders). The scroll views a walk meets are
-/// sampled once per main run-loop pass (an observer before Core Animation's commit); one whose
-/// offset changed within `settle` is moving, so masked content in it drops the frame. Main thread.
-enum ScrollMotion {
-    static let settle: TimeInterval = 0.1
-    private static let watched = NSHashTable<UIScrollView>.weakObjects()
-    private static let lastOffset = NSMapTable<UIScrollView, NSValue>.weakToStrongObjects()
-    private static let changedAt = NSMapTable<UIScrollView, NSNumber>.weakToStrongObjects()
-    private static var observer: CFRunLoopObserver?
-
-    static func isMoving(_ scroll: UIScrollView, now: TimeInterval) -> Bool {
-        sample(scroll, now: now)
-        if !watched.contains(scroll) {
-            watched.add(scroll)
-            installIfNeeded()
-        }
-        guard let at = changedAt.object(forKey: scroll)?.doubleValue else { return false }
-        return now - at < settle
-    }
-
-    private static func sample(_ scroll: UIScrollView, now: TimeInterval) {
-        let offset = scroll.contentOffset
-        if let last = lastOffset.object(forKey: scroll)?.cgPointValue, last != offset {
-            changedAt.setObject(NSNumber(value: now), forKey: scroll)
-        }
-        lastOffset.setObject(NSValue(cgPoint: offset), forKey: scroll)
-    }
-
-    /// Removes the run-loop observer and forgets every scroll view: capture stopped, nothing samples
-    /// them until the next walk installs it again.
-    static func stop() {
-        if let observer {
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
-            self.observer = nil
-        }
-        watched.removeAllObjects()
-        lastOffset.removeAllObjects()
-        changedAt.removeAllObjects()
-    }
-
-    /// One observer while capture runs (`stop()` removes it); the tables are weak, so a gone scroll
-    /// view costs nothing.
-    private static func installIfNeeded() {
-        guard observer == nil else { return }
-        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
-            let now = ProcessInfo.processInfo.systemUptime
-            for scroll in watched.allObjects { sample(scroll, now: now) }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
-        observer = o
+        made.id = id(layer)
+        made.transitioning = transitions(layer)
+        made.shownFrame = animated ? shownFrame(layer, made.frameInWindow, in: view.window) : nil
+        return made
     }
 }
 #endif

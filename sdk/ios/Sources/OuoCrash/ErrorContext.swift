@@ -22,6 +22,14 @@ public enum ErrorContext {
         monitor = m
     }
 
+    public static func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        monitor?.cancel()
+        monitor = nil
+        network = "unknown"
+    }
+
     /// `network.connection.type` (OTel semconv values): `wifi`, `cell`, `wired`, `unavailable`, `unknown`.
     public static var networkType: String { lock.withLock { network } }
 

@@ -55,7 +55,7 @@ public struct ReplayScope: Codable, Equatable, Sendable {
 
 /// The attributes of one `ouo.replay.chunk` record (spec 11.3), apart from the three computed from
 /// the body: `ouo.replay.sha256`, `ouo.replay.byte_size` and the body itself.
-public struct ReplayChunkMeta: Equatable, Sendable {
+public struct ReplayChunkMeta: Codable, Equatable, Sendable {
     public var sessionId: String
     public var replayId: String
     public var streamId: String

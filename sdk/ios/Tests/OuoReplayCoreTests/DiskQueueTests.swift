@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import OuoReplayCore
 
-/// What `DiskQueue` adds to the chunk queue's rules (those are in ChunkUploaderTests).
+/// The rules of the queue both outboxes share.
 @Suite struct DiskQueueTests {
     private func dir() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("ouo-dq-\(UUID().uuidString)", isDirectory: true)
@@ -124,22 +124,20 @@ import Testing
         #expect(DiskQueue.Entry(url: URL(fileURLWithPath: "/q/1760000000000-000001."))  == nil)
     }
 
-    /// A move keeps the name, so the entry keeps its place in the order.
-    @Test func MoveKeepsTheOrder() async {
-        let held = queue(dir(), nil)
-        let t = FakeTransport()
-        let out = queue(dir(), t)
-        held.put(Data("old".utf8), tag: "old")
-        out.put(Data("new".utf8), tag: "new")
-        await drain(out)
-        t.responses = []
-        held.move(held.entries()[0], to: out)
-        await drain(out)
-        #expect(t.sent.map { $0.request.url!.lastPathComponent } == ["new", "old"])
-        #expect(held.count == 0)
+    /// A kill with a request on the wire: the file is still there, the next process sends it.
+    @Test func AKillMidRequestSendsItAgain() async {
+        let d = dir()
+        let hung = HungTransport()
+        let first = queue(d, hung)
+        first.put(Data("a".utf8), tag: "a")
+        for _ in 0..<100 where hung.count == 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+        #expect(hung.count == 1 && first.count == 1)
+        let online = FakeTransport()
+        await drain(queue(d, online))
+        #expect(online.sent.map { $0.request.url!.lastPathComponent } == ["a"])
     }
 
-    /// A refused write is sent once from memory, unless the caller says not to (held chunks).
+    /// A refused write is sent once from memory, unless the caller says not to (replay).
     @Test func ARefusedWriteIsSentOnceFromMemory() async throws {
         let d = dir()
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -151,6 +149,30 @@ import Testing
         #expect(!q.put(Data("b".utf8), tag: "b", sendIfRefused: false))
         for _ in 0..<50 where t.count == 0 { try? await Task.sleep(nanoseconds: 10_000_000) }
         #expect(t.sent.map { $0.request.url!.lastPathComponent } == ["a"])
+    }
+
+    private static func footprintMiB() -> Double {
+        var info = task_vm_info_data_t()
+        var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let size = Int(n)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: size) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return Double(info.phys_footprint) / 1_048_576
+    }
+
+    /// Every `put` and every send lists the folder. On a busy thread, whose autorelease pool nobody empties,
+    /// 500 waiting files cost 7 MB each time.
+    @Test func ListingAFullFolderLeavesNothing() throws {
+        let d = dir()
+        defer { try? FileManager.default.removeItem(at: d) }
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        for i in 0..<500 { try Data("x".utf8).write(to: d.appendingPathComponent("\(DiskQueue.pad(Int64(i), 13))-000001.t")) }
+        let grown: Double = autoreleasepool {
+            let before = Self.footprintMiB()
+            for _ in 0..<50 { #expect(DiskQueue.list(d).count == 500) }
+            return Self.footprintMiB() - before
+        }
+        // Without its own pool: about 250. Other tests run beside this one.
+        #expect(grown < 120, "\(grown) MiB")
     }
 }
 

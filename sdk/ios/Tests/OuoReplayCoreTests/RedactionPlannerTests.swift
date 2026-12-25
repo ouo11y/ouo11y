@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct RedactionPlannerTests {
     private let window = CGRect(x: 0, y: 0, width: 393, height: 852)
-    private let planner = RedactionPlanner(rules: RedactionRules(), mergeOverlapping: false)
+    private let planner = RedactionPlanner(rules: RedactionRules())
 
     private func node(_ cls: String, _ frame: CGRect, hidden: Bool = false, alpha: CGFloat = 1, id: String? = nil, supers: [String] = [], _ children: [ViewNode] = []) -> ViewNode {
         ViewNode(className: cls, superclassNames: supers, frameInWindow: frame, hidden: hidden, alpha: alpha, accessibilityIdentifier: id, children: children)
@@ -39,7 +39,7 @@ import Testing
             node("UIView", CGRect(x: 0, y: 300, width: 400, height: 200), id: "ouo-unmask"),
             node("UITextField", CGRect(x: 10, y: 350, width: 100, height: 20)),
         ])
-        let rects = try #require(RedactionPlanner(mergeOverlapping: false).rects(for: root, window: window))
+        let rects = try #require(RedactionPlanner().rects(for: root, window: window))
         #expect(rects == [CGRect(x: 10, y: 50, width: 100, height: 20), CGRect(x: 10, y: 190, width: 100, height: 20), CGRect(x: 10, y: 350, width: 100, height: 20)])
     }
 
@@ -64,10 +64,10 @@ import Testing
                 node(shape, CGRect(x: 20, y: 240, width: 50, height: 50)),
             ]),
         ])
-        let rects = try #require(RedactionPlanner(mergeOverlapping: false).rects(for: root, window: window))
+        let rects = try #require(RedactionPlanner().rects(for: root, window: window))
         #expect(rects == [CGRect(x: 160, y: 60, width: 80, height: 20), CGRect(x: 20, y: 120, width: 200, height: 20),
                           CGRect(x: 20, y: 160, width: 60, height: 60), CGRect(x: 20, y: 240, width: 50, height: 50)])
-        let noImages = try #require(RedactionPlanner(rules: RedactionRules(maskImages: false), mergeOverlapping: false).rects(for: root, window: window))
+        let noImages = try #require(RedactionPlanner(rules: RedactionRules(maskImages: false)).rects(for: root, window: window))
         #expect(noImages == [CGRect(x: 160, y: 60, width: 80, height: 20), CGRect(x: 20, y: 120, width: 200, height: 20)])
     }
 
@@ -129,7 +129,7 @@ import Testing
             node("RCTUITextField", CGRect(x: 0, y: 600, width: 50, height: 50), supers: ["UITextField", "UIControl"]),
             node("RCTUITextView", CGRect(x: 0, y: 700, width: 50, height: 50), supers: ["UITextView", "UIScrollView"]),
         ])
-        let labelsVisible = RedactionPlanner(rules: RedactionRules(maskText: false), mergeOverlapping: false)
+        let labelsVisible = RedactionPlanner(rules: RedactionRules(maskText: false))
         #expect(labelsVisible.rects(for: root, window: window)?.map(\.origin.y) == [300, 400, 500, 600, 700])
         #expect(labelsVisible.rules.masksAnything)
         #expect(RedactionRules.textClasses.isDisjoint(with: RedactionRules.inputClasses))
@@ -144,7 +144,7 @@ import Testing
             node("RCTTextInputComponentView", CGRect(x: 0, y: 300, width: 50, height: 50)),
             node("RCTUITextField", CGRect(x: 0, y: 400, width: 50, height: 50), supers: ["UITextField", "UIControl"]),
         ])
-        let inputsVisible = RedactionPlanner(rules: RedactionRules(maskText: true, maskInputs: false), mergeOverlapping: false)
+        let inputsVisible = RedactionPlanner(rules: RedactionRules(maskText: true, maskInputs: false))
         #expect(inputsVisible.rects(for: root, window: window)?.map(\.origin.y) == [0, 100])
     }
 
@@ -210,22 +210,6 @@ import Testing
         ])
     }
 
-    @Test func MergeOverlapping() {
-        let merged = RedactionPlanner.merge([
-            CGRect(x: 0, y: 0, width: 10, height: 10),
-            CGRect(x: 5, y: 5, width: 10, height: 10),
-            CGRect(x: 50, y: 50, width: 10, height: 10),
-            CGRect(x: 14, y: 14, width: 2, height: 2),
-        ])
-        #expect(merged == [CGRect(x: 0, y: 0, width: 16, height: 16), CGRect(x: 50, y: 50, width: 10, height: 10)])
-        let merging = RedactionPlanner(rules: RedactionRules(), mergeOverlapping: true)
-        let root = node("UIWindow", window, [
-            node("UILabel", CGRect(x: 0, y: 0, width: 10, height: 10)),
-            node("UILabel", CGRect(x: 5, y: 5, width: 10, height: 10)),
-        ])
-        #expect(merging.rects(for: root, window: window) == [CGRect(x: 0, y: 0, width: 15, height: 15)])
-    }
-
     /// Fail closed (ADR-0006 rev 2): a masked view on a moving layer, or inside one (a view
     /// controller sliding in), drops the frame; an unmasked moving view does not.
     @Test func MovingMaskDropsTheFrame() {
@@ -257,5 +241,76 @@ import Testing
         let gone = ViewNode(className: "UIView", frameInWindow: window, alpha: 0, children: [label])
         #expect(planner.rects(for: node("UIWindow", window, [gone]), window: window) == [])
     }
-}
 
+    private func area(_ id: Int, _ y: CGFloat) -> RedactionPlanner.Area { .init(id: id, rect: CGRect(x: 0, y: y, width: 100, height: 20)) }
+
+    /// A frame is drawn once every look for 50 ms saw the same things in the same places.
+    @Test func AFrameWaitsUntilTheScreenIsAtRest() {
+        var a = MaskAgreement()
+        #expect(a.wakeAt == nil)
+        #expect(a.look([area(1, 0)], now: 10) == .again && a.wakeAt == 10.05)
+        #expect(a.look([area(1, 0)], now: 10.02) == .again && a.wakeAt == 10.05)
+        #expect(a.look([area(1, 0.5)], now: 10.05) == .mask([area(1, 0.5).rect]) && a.wakeAt == nil)
+        // Something left: the wait starts over.
+        #expect(a.look([area(1, 0), area(2, 50)], now: 20) == .again)
+        #expect(a.look([area(1, 0)], now: 20.06) == .again && a.wakeAt == 20.11)
+        #expect(a.look([area(1, 0)], now: 20.12) == .mask([area(1, 0).rect]))
+    }
+
+    /// A list that scrolled by one row has the same rectangles, of other rows.
+    @Test func TheSameRectanglesOfOtherViewsAreAChange() {
+        var a = MaskAgreement()
+        #expect(a.look([area(1, 0), area(2, 20)], now: 0) == .again)
+        #expect(a.look([area(2, 0), area(3, 20)], now: 0.06) == .again)
+        #expect(a.look([area(2, 0), area(3, 20)], now: 0.12) != .again)
+    }
+
+    @Test func AScreenThatNeverRestsGivesNoFrame() {
+        var a = MaskAgreement()
+        for i in 0..<18 { #expect(a.look([area(1, CGFloat(i) * 2)], now: Double(i) / 60) == .again) }
+        #expect(a.look([area(1, 40)], now: 0.31) == .drop && a.wakeAt == nil)
+        // A view that says it moves, then stops.
+        #expect(a.look(nil, now: 1) == .again && a.look(nil, now: 1.06) == .again)
+        #expect(a.look([area(1, 0)], now: 1.1) == .again && a.look([area(1, 0)], now: 1.16) == .mask([area(1, 0).rect]))
+    }
+
+    /// A cross-dissolve shows what was there before, and the tree does not have it: it may have been a password or
+    /// a view the app marked, which no rule and no override lets through.
+    @Test func ATransitionOnALayerDropsTheFrameWhateverTheRulesSay() {
+        let window = CGRect(x: 0, y: 0, width: 100, height: 200)
+        var strict = RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)
+        strict.strict = true
+        for planner in [RedactionPlanner(), RedactionPlanner(rules: strict)] {
+            var box = ViewNode(className: "UIView", frameInWindow: window)
+            box.transitioning = true
+            #expect(planner.areas(for: ViewNode(className: "UIWindow", frameInWindow: window, children: [box]), window: window) == nil)
+            box.maskOverride = .unmask
+            #expect(planner.areas(for: box, window: window) == nil, "a password field in it was masked")
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, children: [box], maskOverride: .unmask), window: window) == nil || !planner.rules.strict)
+            box.hidden = true
+            #expect(planner.areas(for: box, window: window) == nil, "it fades out")
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, hidden: true, children: [box]), window: window) == [], "in something hidden")
+            box.frameInWindow.origin.x = 100
+            #expect(planner.areas(for: box, window: window) == [], "not on the screen")
+        }
+    }
+
+    /// In the tree it is where it goes, on the screen where it comes from.
+    @Test func MaskedContentOnItsWayOutOfTheWindowDropsTheFrame() {
+        let window = CGRect(x: 0, y: 0, width: 100, height: 200)
+        let planner = RedactionPlanner()
+        for end in [CGRect(x: 200, y: 50, width: 80, height: 20), .zero] {
+            var text = ViewNode(className: "UILabel", frameInWindow: end)
+            #expect(planner.areas(for: text, window: window) == [], "it is there, and at rest")
+            text.shownFrame = CGRect(x: 40, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, children: [text]), window: window) == nil)
+            text.shownFrame = CGRect(x: 110, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: text, window: window) == nil, "the picture is a frame older")
+            text.shownFrame = CGRect(x: 180, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: text, window: window) == [])
+            var plain = ViewNode(className: "UIView", frameInWindow: end)
+            plain.shownFrame = CGRect(x: 40, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: plain, window: window) == [], "nothing to mask")
+        }
+    }
+}
