@@ -334,4 +334,25 @@ class PipelineTest {
     assertFalse(raw.contains("canary"))
     r.kill()
   }
+
+  /** A denial that waits for the queue when a shutdown closes it: it still deletes, and its thread goes on. */
+  @Test
+  fun aDenialSurvivesTheQueueBeingClosed() {
+    val dir = File(tmp.root, "o").apply { mkdirs() }
+    val box = Outbox(dir, "http://c/t", "http://c/l", "", FakeCollector().apply { status = 503 }, DropCounter(), 1 shl 20, Logger.NONE)
+    box.put("log", ByteArray(10), 1, false)
+    val busy = CountDownLatch(1)
+    val hold = CountDownLatch(1)
+    box.drain {
+      busy.countDown()
+      runCatching { hold.await() }
+    }
+    assertTrue(busy.await(5, TimeUnit.SECONDS))
+    val t = Thread { box.clear() }.apply { isDaemon = true; start() }
+    while (t.state != Thread.State.WAITING) Thread.sleep(1)
+    box.close()
+    t.join(5_000)
+    assertFalse("waits for ever", t.isAlive)
+    assertEquals(0, dir.listFiles()!!.size)
+  }
 }

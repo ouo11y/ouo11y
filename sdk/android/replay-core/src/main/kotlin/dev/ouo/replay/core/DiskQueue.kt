@@ -184,9 +184,9 @@ class DiskQueue(
     }
   }
 
-  /** Stops the thread (tests). Pending work is dropped; files stay on disk. */
+  /** Stops the threads. Pending work is dropped, and whoever waits for it gets a `CancellationException`; files stay on disk. */
   fun close() {
-    executor.shutdownNow()
+    for (task in executor.shutdownNow()) (task as? java.util.concurrent.Future<*>)?.cancel(false)
     io.shutdownNow()
   }
 

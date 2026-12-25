@@ -43,6 +43,7 @@ The reviewer broke the first version with probes; each is now a test (`MovedView
 - `url.full` of spans the app or an OpenTelemetry instrumentation makes was not sanitised (the React Native SDK leaves it to the app; the spec's PRV-10 does not).
 - Baggage was sent while the user's consent was pending. `traceparent` still is, as in the browser SDK: its ids are random per request and are stored nowhere.
 - A `start` that failed half way left its hooks.
+- A denial that waited for the disk queue while a shutdown closed it waited for ever: one thread leaked, and the next start waited 10 s for it.
 
 ## Not verified
 

@@ -59,9 +59,14 @@ class Outbox(
     try {
       queue.removeAll()
     } catch (e: java.util.concurrent.RejectedExecutionException) {
-      DiskQueue.list(directory).forEach { it.file.delete() }
+      delete()
+    } catch (e: java.util.concurrent.CancellationException) {
+      // Closed while this waited.
+      delete()
     }
   }
+
+  private fun delete() = DiskQueue.list(directory).forEach { it.file.delete() }
 
   val count: Int get() = queue.count
 
