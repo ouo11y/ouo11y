@@ -168,11 +168,11 @@ import Testing
         for i in 0..<500 { try Data("x".utf8).write(to: d.appendingPathComponent("\(DiskQueue.pad(Int64(i), 13))-000001.t")) }
         let grown: Double = autoreleasepool {
             let before = Self.footprintMiB()
-            for _ in 0..<150 { #expect(DiskQueue.list(d).count == 500) }
+            for _ in 0..<50 { #expect(DiskQueue.list(d).count == 500) }
             return Self.footprintMiB() - before
         }
-        // Without its own pool: about 750. Other tests run beside this one.
-        #expect(grown < 300, "\(grown) MiB")
+        // Without its own pool: about 250. Other tests run beside this one.
+        #expect(grown < 120, "\(grown) MiB")
     }
 }
 

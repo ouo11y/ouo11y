@@ -97,6 +97,28 @@ import Testing
         #expect(h.sink.events("slow").isEmpty && h.sink.events("fine").count == 1)
     }
 
+    /// An error in the moment the launch lets the waiting records go has the steps that waited in its trail.
+    @Test func AnErrorDoesNotOvertakeWhatWaited() async throws {
+        let h = Harness()
+        let (read, entered, leave) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let c = h.core { $0.beforeSend = { r in
+            if r.name == "navigation" { entered.signal(); leave.wait() }
+            return r
+        } }
+        c.start(background: false) { read.wait(); return nil }
+        c.trackScreen("Cart")
+        read.signal()
+        await wait(entered)
+        _ = c.feedback(message: "slow", contact: nil, screenshot: false)
+        c.event("after", [:])
+        leave.signal()
+        await flush(c)
+        let f = try #require(h.sink.events("feedback").first)
+        let last = try JSONDecoder().decode([RecentEvent].self, from: Data(try #require(f.s("ouo.last_events")).utf8))
+        #expect(last.last?.body == "/Cart", "\(last)")
+        #expect(h.sink.events("after").count == 1 && h.sink.events("navigation").count == 1)
+    }
+
     private func wait(_ s: DispatchSemaphore) async {
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in Thread.detachNewThread { s.wait(); k.resume() } }
     }

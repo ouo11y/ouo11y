@@ -103,6 +103,8 @@ final class Core: @unchecked Sendable {
     /// Counts consent withdrawn: a record made before one is never sent.
     private var withdrawals = 0
     private var reading = false
+    /// The gate is open and what waited is being delivered, on `io`: what is recorded meanwhile lines up behind it.
+    private var catchingUp = false
     private var readReport: () -> NativeReport? = { nil }
     private var held: [Staged] = []
     private var staged: [Staged] = []
@@ -202,7 +204,7 @@ final class Core: @unchecked Sendable {
         guard let epoch else { return }
         before.notify(qos: .userInitiated, flags: .enforceQoS, queue: Self.io) { [self] in
             // Failed or off: the next foreground may try again.
-            if !guardian.run("open", { self.open(epoch, force: force) }) { locked { reading = false } }
+            if !guardian.run("open", { self.open(epoch, force: force) }) { lock.withLock { (catchingUp, reading) = (false, false) } }
         }
     }
 
@@ -226,9 +228,12 @@ final class Core: @unchecked Sendable {
         // The context the crash handler wrote wins; a termination (no handler ran) has the file.
         let context = report.flatMap { $0.screenContext ?? ScreenContext.load(contextURL) }
         let stale: Bool = locked(false) {
-            reading = false
-            guard gate == .waiting, self.epoch == epoch else { return true }
+            guard gate == .waiting, self.epoch == epoch else {
+                reading = false
+                return true
+            }
             gate = .open
+            catchingUp = true
             let waiting = held
             held = []
             let first = session.lastEnded == nil ? session.current?.id : nil
@@ -248,6 +253,16 @@ final class Core: @unchecked Sendable {
             return false
         }
         if stale { return openWhenAllowed() }
+        // An error made now must not overtake the steps before it: it reads its last events when delivered.
+        while locked(false, {
+            guard !held.isEmpty else {
+                (catchingUp, reading) = (false, false)
+                return false
+            }
+            (staged, held) = (held, [])
+            return true
+        }) {}
+        lock.withLock { (catchingUp, reading) = (false, false) }
         hooks.opened(report.map { $0.mechanism != "termination" } ?? false)
         // A crash on every launch must still report itself: not after a batch's second.
         if report != nil { exporter.flush() }
@@ -686,7 +701,9 @@ final class Core: @unchecked Sendable {
     private func stageLocked(_ s: Staged) {
         var s = s
         s.era = withdrawals
-        guard gate == .waiting else { return staged.append(s) }
+        // What `beforeSend` itself records goes straight on, to be dropped in `clean`: it would never end.
+        let waits = gate == .waiting || (catchingUp && Thread.current.threadDictionary[Self.inHook] == nil)
+        guard waits else { return staged.append(s) }
         if held.count >= Self.maxHeld {
             // Not a session's start or end: the readers need them.
             let i = held.firstIndex { !$0.isSessionRecord } ?? 0

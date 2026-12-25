@@ -169,7 +169,8 @@ import OuoVitals
         #expect(e.s("ouo.memory.app_bytes") == nil, "not measured at the crash")
         #expect(e.s("network.connection.type") == nil)
         #expect(e.s("service.version") == "1.0.0")
-        #expect(logs.first { $0.name == "session.start" }?.s("session.previous_id") == crashed)
+        // On a slow machine the first run's batch reached the disk, with its own `session.start`.
+        #expect(logs.first { $0.name == "session.start" && $0.s("session.id") != crashed }?.s("session.previous_id") == crashed)
         #expect(e.s("ouo.view.id") == nil && e.s("session.previous_id") == nil, "nothing of this run on it")
     }
 
