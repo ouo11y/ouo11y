@@ -126,7 +126,7 @@ for (const [k, r] of Object.entries(out)) {
   for (const f of ["build", "raster"]) r[f].sort((a, b) => a - b);
   result[k] = {
     start_ms: { median: median(r.start_ms), all: r.start_ms }, init_ms: ms(median(r.init_us)), frames: r.build.length,
-    build_ms: { p50: ms(quantile(r.build, 0.5)), p90: ms(quantile(r.build, 0.9)), p99: ms(quantile(r.build, 0.99)) },
+    build_ms: { p50: ms(quantile(r.build, 0.5)), p90: ms(quantile(r.build, 0.9)), p99: ms(quantile(r.build, 0.99)), p995: ms(quantile(r.build, 0.995)) },
     raster_ms: { p50: ms(quantile(r.raster, 0.5)), p90: ms(quantile(r.raster, 0.9)), p99: ms(quantile(r.raster, 0.99)) },
     over_16ms: r.build.filter((v) => v > 16667).length + r.raster.filter((v) => v > 16667).length,
     rss_mb: mb(median(r.rss)), pss_mb: mb(median(r.pss)), sent_kb: Math.round(median(r.bytes) / 1024),
