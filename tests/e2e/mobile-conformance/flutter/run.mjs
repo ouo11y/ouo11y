@@ -83,6 +83,7 @@ const device = ios
       },
       /** Starts the app, or brings it back; its process id. */
       launch: (scenario, relaunch = false) => Number(simctl(["launch", args.device, ID], { SIMCTL_CHILD_GOLDEN: config(scenario, relaunch) }).split(":").pop()),
+      screenshot: (file) => simctl(["io", args.device, "screenshot", file]),
       home: () => simctl(["launch", args.device, "com.apple.Preferences"]),
       stop: () => simctl(["terminate", args.device, ID]),
       memoryWarning: () => simctl(["spawn", args.device, "notifyutil", "-p", "UISimulatedMemoryWarningNotification"]),
@@ -111,6 +112,11 @@ const device = ios
         adb("push", path.join(OUT, "launch.json"), `${FILES}/launch.json`);
         sh(`chmod -R 777 ${path.dirname(FILES)}`);
         sh(`am start -W -n ${ID}/.MainActivity`);
+      },
+      screenshot(file) {
+        sh("screencap -p /data/local/tmp/ouo-golden.png");
+        adb("pull", "/data/local/tmp/ouo-golden.png", file);
+        sh("rm /data/local/tmp/ouo-golden.png");
       },
       home: () => sh("input keyevent HOME"),
       stop: () => sh(`am force-stop ${ID}`),
@@ -204,15 +210,49 @@ const SCENARIOS = {
   },
 };
 
-/** Looks for the colours of Home's text, input, image and web view in every picture of it (C8.2). */
-async function masking() {
+/** Not in the shared contract: what moves is masked too. The app scrolls and changes pages by itself. */
+const MOVING = {
+  async masking() {
+    device.launch("masking");
+    // What the screen itself shows: the search below must be able to find each colour.
+    await sleep(3.5);
+    const shot = path.join(OUT, "unmasked.png");
+    device.screenshot(shot);
+    const seen = look(shot, nothing());
+    console.log(`unmasked screenshot: ${JSON.stringify(seen)}`);
+    if (Object.values(seen).includes(0)) throw new Error("the colours to look for are not on the screen");
+    await sleep(50);
+    await end();
+  },
+};
+
+/** Counts, into [seen], the pixels in the colours of Home's text, input, image and web view. */
+function look(file, seen) {
+  execFileSync("sips", ["-s", "format", "bmp", file, "--out", `${file}.bmp`], quiet);
+  const bmp = readFileSync(`${file}.bmp`);
+  const start = bmp.readUInt32LE(10), width = bmp.readInt32LE(18), height = Math.abs(bmp.readInt32LE(22)), size = bmp.readUInt16LE(28) / 8;
+  const row = Math.ceil((width * size) / 4) * 4;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [b, g, r] = bmp.subarray(start + y * row + x * size);
+    if (r > g + 60 && b > g + 60) seen.text++;
+    else if (r > g + 60 && r > b + 60) seen.inputs++;
+    else if (g > r + 60 && g > b + 60) seen.images++;
+    else if (b > r + 60 && b > g + 60) seen.web_views++;
+  }
+  rmSync(`${file}.bmp`);
+  return seen;
+}
+const nothing = () => ({ text: 0, inputs: 0, images: 0, web_views: 0 });
+
+/** Looks for the colours of the text, input, image and web view in every picture of a scenario (C8.2). */
+async function masking(scenario, least = 1) {
   const get = async (p) => {
     const r = await fetch(`${process.env.OUO_MUNINN_URL}/api/v1/projects/demo${p}`, { headers: { authorization: `Bearer ${process.env.OUO_MUNINN_READ_TOKEN ?? "mrt_dev_0000000000000000"}` } });
     if (!r.ok) throw new Error(`${p}: ${r.status}`);
     return r;
   };
   const url = new URL("/loki/api/v1/query_range", process.env.OUO_LOKI_URL);
-  url.search = new URLSearchParams({ query: `{ouo_project_id="demo",service_name="conformance-flutter-${RUN}"} | event_name="session.start" | service_version="journey"`, start: `${(Date.now() - 3600_000) * 1e6}`, limit: "1" });
+  url.search = new URLSearchParams({ query: `{ouo_project_id="demo",service_name="conformance-flutter-${RUN}"} | event_name="session.start" | service_version="${scenario}"`, start: `${(Date.now() - 3600_000) * 1e6}`, limit: "1" });
   let session;
   for (let i = 0; i < 20 && !session; i++) {
     session = (await (await fetch(url)).json()).data?.result?.[0]?.stream?.session_id;
@@ -223,30 +263,19 @@ async function masking() {
   const replay = `${base}/${(list.replays ?? list)[0].replay_id}`;
   const lines = [];
   for (const st of (await (await get(replay)).json()).streams) for (const c of st.chunks) lines.push(...(await (await get(`${replay}/streams/${st.stream_id}/chunks/${c.sequence}`)).text()).split("\n").filter(Boolean).map((l) => JSON.parse(l)));
-  const seen = { text: 0, inputs: 0, images: 0, web_views: 0 };
-  const pictures = lines.filter((l) => l.t < lines[0].t + 2800).flatMap((l) => (l.jpeg ? [l.jpeg] : (l.patches ?? []).map((p) => p.jpeg)));
-  if (!pictures.length) throw new Error("no picture of Home");
+  const seen = nothing();
+  const pictures = lines.flatMap((l) => (l.jpeg ? [l.jpeg] : (l.patches ?? []).map((p) => p.jpeg)));
+  if (pictures.length < least) throw new Error(`${pictures.length} pictures of ${scenario}, want ${least} or more to say anything`);
   pictures.forEach((jpeg, i) => {
-    const file = path.join(OUT, `home-${i}`);
-    writeFileSync(`${file}.jpg`, Buffer.from(jpeg, "base64"));
-    execFileSync("sips", ["-s", "format", "bmp", `${file}.jpg`, "--out", `${file}.bmp`], quiet);
-    const bmp = readFileSync(`${file}.bmp`);
-    const start = bmp.readUInt32LE(10), width = bmp.readInt32LE(18), height = Math.abs(bmp.readInt32LE(22)), size = bmp.readUInt16LE(28) / 8;
-    const row = Math.ceil((width * size) / 4) * 4;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const [b, g, r] = bmp.subarray(start + y * row + x * size);
-      if (r > g + 60 && b > g + 60) seen.text++;
-      else if (r > g + 60 && r > b + 60) seen.inputs++;
-      else if (g > r + 60 && g > b + 60) seen.images++;
-      else if (b > r + 60 && b > g + 60) seen.web_views++;
-    }
-    rmSync(`${file}.bmp`);
+    const file = path.join(OUT, `${scenario}-${i}.jpg`);
+    writeFileSync(file, Buffer.from(jpeg, "base64"));
+    look(file, seen);
   });
-  console.log(`masking: ${pictures.length} pictures of Home, readable pixels ${JSON.stringify(seen)}`);
+  console.log(`${scenario}: ${pictures.length} pictures, readable pixels ${JSON.stringify(seen)}`);
   return Object.fromEntries(Object.entries(seen).map(([k, n]) => [k, n === 0]));
 }
 
-const names = args.only?.split(",") ?? Object.keys(SCENARIOS);
+const names = args.only?.split(",") ?? [...Object.keys(SCENARIOS), "masking"];
 const proxy = spawn(process.execPath, [path.join(args.shared, "proxy.mjs"), "--run", RUN, "--log", path.join(OUT, "requests.jsonl"), "--port", args.port], { stdio: ["ignore", "ignore", "inherit"] });
 const observed = { crash_at: {}, skipped: {} };
 try {
@@ -256,13 +285,17 @@ try {
   for (const s of names) {
     console.log(`${new Date().toISOString().slice(11, 19)} ${s}`);
     device.reset();
-    await SCENARIOS[s]();
+    await { ...SCENARIOS, ...MOVING }[s]();
     if (s.endsWith("crash")) observed.crash_at[s] = Number(device.crashedAt(s));
   }
 } finally {
   proxy.kill();
 }
-if (names.includes("journey")) observed.masking = await masking();
+if (names.includes("journey")) observed.masking = await masking("journey");
+if (names.includes("masking")) {
+  const moving = await masking("masking", 20);
+  if (Object.values(moving).includes(false)) throw new Error("something readable while the screen moved");
+}
 writeFileSync(path.join(OUT, "observed.json"), JSON.stringify(observed, null, 2));
 console.log(`run ${RUN}, files in ${OUT}`);
 const check = spawn(process.execPath, [path.join(args.shared, "check.mjs"), "--platform", "flutter", "--run", RUN, "--observed", path.join(OUT, "observed.json"),

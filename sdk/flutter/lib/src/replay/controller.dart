@@ -220,6 +220,7 @@ class ReplayController implements OuoReplayEngine {
 
   int? _pointer;
   int _movedAt = 0;
+  Offset _at = Offset.zero;
 
   void pointer(PointerEvent e) {
     if (_active == null || !_capturer.running) return;
@@ -235,6 +236,8 @@ class ReplayController implements OuoReplayEngine {
       _pointer = e.pointer;
     }
     if (e.pointer != _pointer) return;
+    // A cancel has no position, and an end inside a mask must not tell where: both end where the finger was last seen.
+    if (e is! PointerCancelEvent && !_capturer.isSensitive(e.localPosition)) _at = e.localPosition;
     final now = clock.now();
     if (phase == 'moved') {
       if (now - _movedAt < 50 || _capturer.isSensitive(e.localPosition)) return;
@@ -242,7 +245,7 @@ class ReplayController implements OuoReplayEngine {
     } else if (phase == 'ended') {
       _pointer = null;
     }
-    _native('replayTouch', {'phase': phase, 'x': e.localPosition.dx, 'y': e.localPosition.dy, 'timestampMs': now});
+    _native('replayTouch', {'phase': phase, 'x': _at.dx, 'y': _at.dy, 'timestampMs': now});
   }
 
   Future<void> flush() async {

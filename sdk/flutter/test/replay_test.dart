@@ -110,6 +110,12 @@ void main() {
     await g.up();
     final phases = r.native.of('replayTouch').map((c) => args(c)['phase']).toList();
     expect((phases.first, phases.last), ('began', 'ended'));
+    // Cancelled (a navigation does that): ends where it was, not at the corner.
+    final from = t.getCenter(find.byKey(const Key('free')));
+    final c = await t.startGesture(from);
+    await c.cancel();
+    final last = args(r.native.of('replayTouch').last);
+    expect((last['phase'], last['x'], last['y']), ('ended', from.dx, from.dy));
     expect(phases.length, lessThan(6));
     await over(t, r);
   });

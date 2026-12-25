@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -64,6 +65,35 @@ Future<void> _play(Stopwatch sinceInit) async {
     case 'offline':
       await at(3000);
       Ouo.recordEvent('offline-step');
+    case 'masking':
+      // Everything moves all the time: scrolls, page transitions, both together, a dialog.
+      await at(5000);
+      final random = Random(1);
+      while (sinceInit.elapsed < const Duration(seconds: 49)) {
+        _open('/List');
+        for (var i = 0; i < 4; i++) {
+          await Future<void>.delayed(Duration(milliseconds: 100 + random.nextInt(500)));
+          unawaited(
+            _scroll.positions.last.animateTo(
+              random.nextDouble() * 4000,
+              duration: Duration(milliseconds: 100 + random.nextInt(900)),
+              curve: Curves.easeInOut,
+            ),
+          );
+        }
+        await Future<void>.delayed(Duration(milliseconds: random.nextInt(700)));
+        unawaited(
+          showDialog<void>(
+            context: _navigator.currentContext!,
+            builder: (_) => const Dialog(child: _Kinds()),
+          ),
+        );
+        await Future<void>.delayed(Duration(milliseconds: 100 + random.nextInt(500)));
+        _navigator.currentState!
+          ..pop()
+          ..pop();
+        await Future<void>.delayed(Duration(milliseconds: random.nextInt(500)));
+      }
     case 'reject':
       await at(3000);
       Ouo.recordEvent('reject-warmup');
@@ -83,6 +113,7 @@ void _crash() {
 }
 
 final _navigator = GlobalKey<NavigatorState>();
+final _scroll = ScrollController();
 void _open(String screen) => _navigator.currentState!.pushNamed(screen);
 
 /// What the user asked for at the end of the journey, one after the other.
@@ -115,16 +146,18 @@ class Golden extends StatelessWidget {
     settings: settings,
     builder: (_) => Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            const Pulse(),
-            ...switch (settings.name) {
-              '/Products' => [Box('product-1', onLongPress: () => _open('/Cart'))],
-              '/Cart' => [const Box('cart-items', height: 300), Box('finish', onTap: () => unawaited(_finish()))],
-              _ => const [Home()],
-            },
-          ],
-        ),
+        child: settings.name == '/List'
+            ? ListView.builder(controller: _scroll, itemBuilder: (_, _) => const _Kinds())
+            : Column(
+                children: [
+                  const Pulse(),
+                  ...switch (settings.name) {
+                    '/Products' => [Box('product-1', onLongPress: () => _open('/Cart'))],
+                    '/Cart' => [const Box('cart-items', height: 300), Box('finish', onTap: () => unawaited(_finish()))],
+                    _ => const [Home()],
+                  },
+                ],
+              ),
       ),
     ),
   );
@@ -192,6 +225,39 @@ class _LocatedState extends State<Located> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// A row with a text, an input and an image in the colours the driver looks for.
+class _Kinds extends StatelessWidget {
+  const _Kinds();
+  static final _image = _solid();
+  static Future<Uint8List> _solid() async {
+    final r = ui.PictureRecorder();
+    Canvas(r).drawPaint(Paint()..color = const Color(0xff00ff00));
+    return (await (await r.endRecording().toImage(64, 64)).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Text(
+        'TEXT TEXT',
+        style: TextStyle(color: Color(0xffff00ff), fontSize: 40, fontWeight: FontWeight.w900),
+      ),
+      Row(
+        children: [
+          FutureBuilder(future: _image, builder: (_, s) => s.hasData ? Image.memory(s.data!, width: 64, height: 64) : const SizedBox(width: 64, height: 64)),
+          Expanded(
+            child: TextFormField(
+              initialValue: 'INPUT',
+              style: const TextStyle(color: Color(0xffff0000), fontSize: 40, fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
 /// Changes in one step twice a second: something for replay to see.
 class Pulse extends StatefulWidget {
   const Pulse({super.key});
@@ -248,7 +314,10 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) => Column(
     children: [
       Box('open-products', onTap: () => _open('/Products')),
-      const Text('TEXT TEXT', style: TextStyle(color: Color(0xffff00ff), fontSize: 40, fontWeight: FontWeight.w900)),
+      const Text(
+        'TEXT TEXT',
+        style: TextStyle(color: Color(0xffff00ff), fontSize: 40, fontWeight: FontWeight.w900),
+      ),
       TextField(
         controller: _input,
         style: const TextStyle(color: Color(0xffff0000), fontSize: 40, fontWeight: FontWeight.w900),
