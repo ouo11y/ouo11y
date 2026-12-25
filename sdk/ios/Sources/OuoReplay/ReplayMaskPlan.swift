@@ -55,10 +55,17 @@ final class ReplayMaskPlanner {
     /// Right after the render, on the main thread: whether the plan still holds. If not, the picture may show
     /// masked text beside its rectangle, and is thrown away.
     func confirm(_ view: UIView) -> Bool {
+        Self.renewPresentation()
         guard let window = view as? UIWindow ?? view.window, let walk = walk(window),
               let areas = planner.areas(for: walk.tree, window: window.bounds) else { return false }
         return MaskAgreement.same(areas, decided)
     }
+
+    /// Do not remove: without it a look after the render sees nothing new. The first look opened a transaction, and
+    /// inside one the presentation layers stay as they were at its start, while the render server goes on and draws
+    /// a move that began meanwhile (33 of 998 pictures of a text that leaps, none caught; with it none left of 1,999).
+    /// Core Animation has just committed, so this commits nothing of the app's.
+    static func renewPresentation() { CATransaction.flush() }
 
     private func walk(_ window: UIWindow) -> ViewTreeBuilder.Walk? {
         let detail = ViewTreeBuilder.Detail(masks: ReplayMaskRegistry.shared.snapshot())

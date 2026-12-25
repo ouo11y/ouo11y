@@ -501,6 +501,7 @@ final class OTLPReplayRecorder {
         let renderFault = OuoReplayCatch {
             snapshot = self.capturer.snapshot(window: window, rects: rects)
             // Once more, now that it is drawn: something may have begun to move meanwhile, and be beside its mask.
+            ReplayMaskPlanner.renewPresentation()
             holds = self.capturer.areas(ViewTreeBuilder.walk(window, detail: detail).tree, bounds: bounds).map { MaskAgreement.same($0, areas ?? []) } ?? false
         }
         if !holds, renderFault == nil {

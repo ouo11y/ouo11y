@@ -47,7 +47,7 @@ enum ViewTreeBuilder {
 
     static func walk(_ window: UIWindow, maxDepth: Int = 64, detail: Detail) -> Walk {
         var animations = 0
-        let tree = node(for: window, maxDepth: maxDepth, animations: &animations, detail: detail)
+        let tree = node(for: window, maxDepth: maxDepth, animated: false, animations: &animations, detail: detail)
         return Walk(tree: tree, animations: animations)
     }
 
@@ -128,12 +128,13 @@ enum ViewTreeBuilder {
     /// An image an app put in a layer is masked as in an image view. So is the layer of a view that is not in
     /// the tree (its layer was added, not itself), by that view's class. `inside` is the view whose subviews are
     /// walked: those have their nodes already.
-    private static func drawing(_ layer: CALayer, in view: UIView, animations: inout Int, detail: Detail) -> ViewNode? {
+    private static func drawing(_ layer: CALayer, in view: UIView, animated: Bool, animations: inout Int, detail: Detail) -> ViewNode? {
         let owner = (layer.delegate as? UIView).flatMap { $0.layer === layer ? $0 : nil }
         if let owner, owner.superview === view { return nil }
         let keys = layer.isHidden ? [] : (layer.animationKeys() ?? [])
         animations += keys.count
-        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
+        let moving = !layer.isHidden && moves(layer, keys)
+        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animated: animated || moving, animations: &animations, detail: detail) }
         let ownerNames = owner.map { names(of: type(of: $0)) }
         var made = ViewNode(
             className: ownerNames?.name ?? drawingClass(layer),
@@ -144,14 +145,14 @@ enum ViewTreeBuilder {
             alpha: opacity(layer) > 0 ? 1 : 0,
             accessibilityIdentifier: owner?.accessibilityIdentifier,
             animating: !keys.isEmpty,
-            moving: !layer.isHidden && moves(layer, keys),
+            moving: moving,
             children: children,
             secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
         made.id = id(layer)
         made.transitioning = transitions(layer)
-        made.shownFrame = shownFrame(layer, made.frameInWindow, in: view.window)
+        made.shownFrame = animated || moving ? shownFrame(layer, made.frameInWindow, in: view.window) : nil
         return made
     }
 
@@ -207,6 +208,7 @@ enum ViewTreeBuilder {
     }
 
     /// Where the screen shows a layer that is outside the window by the model, or empty. Nil when the model is right.
+    /// Asked only at or below a layer that is animated: it costs, and a long list has hundreds of rows outside.
     private static func shownFrame(_ layer: CALayer, _ frame: CGRect, in window: UIWindow?) -> CGRect? {
         guard let window, !frame.intersects(window.bounds) || frame.isEmpty,
               let shown = layer.presentation(), let root = window.layer.presentation() else { return nil }
@@ -215,7 +217,7 @@ enum ViewTreeBuilder {
         return r
     }
 
-    private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
+    private static func node(for view: UIView, maxDepth: Int, animated: Bool, animations: inout Int, detail: Detail) -> ViewNode {
         let names = names(of: type(of: view))
         let secure = input(of: view, names: names)?.secure ?? false
         let frame = view.convert(view.bounds, to: nil)
@@ -227,6 +229,8 @@ enum ViewTreeBuilder {
         let invisible = view.isHidden || (alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
         var moving = moves(layer, keys)
+        // Not for scrolling: that moves the model.
+        let animated = animated || moving
         // Scrolling moves content without an animation, and the screen shows the previous offset.
         if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating { moving = true }
         var children: [ViewNode] = []
@@ -235,13 +239,13 @@ enum ViewTreeBuilder {
             // `subviews` also has a view whose layer was added without it. It does not know where it is: below.
             let subviews = view.subviews.filter { $0.superview === view }
             if maxDepth > 0 {
-                children = subviews.map { node(for: $0, maxDepth: maxDepth - 1, animations: &animations, detail: detail) }
+                children = subviews.map { node(for: $0, maxDepth: maxDepth - 1, animated: animated, animations: &animations, detail: detail) }
             } else {
                 truncated = !subviews.isEmpty
             }
             // Layers without a view, when there are more than the subviews' own.
             if let layers = layer.sublayers, layers.count > subviews.count {
-                children += layers.compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
+                children += layers.compactMap { drawing($0, in: view, animated: animated, animations: &animations, detail: detail) }
             }
         }
         // An image view without an image (UIKit bar backgrounds, placeholders) carries no user
@@ -270,7 +274,7 @@ enum ViewTreeBuilder {
         )
         made.id = id(layer)
         made.transitioning = transitions(layer)
-        made.shownFrame = shownFrame(layer, made.frameInWindow, in: view.window)
+        made.shownFrame = animated ? shownFrame(layer, made.frameInWindow, in: view.window) : nil
         return made
     }
 }

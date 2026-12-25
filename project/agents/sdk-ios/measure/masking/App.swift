@@ -85,6 +85,7 @@ struct Gallery: View {
                 Text("secret clipped").font(.title).padding().background(.yellow).clipShape(Capsule())
             }
         case 18, 19: Leaves(kind: page)
+        case 25: Leaps()
         case 20...: Ordinary(page: page)
         case 11, 12: Blinks(remove: page == 11)
         default:
@@ -144,6 +145,16 @@ struct Jumps: View {
         }
         .font(.title).frame(height: 600, alignment: .top)
         .onReceive(tick) { _ in withAnimation(.easeInOut(duration: 0.4)) { on.toggle() } }
+    }
+}
+
+/// Text at rest that leaps, three times a second: the render server draws it before the main thread sees it move.
+struct Leaps: View {
+    @State var on = false
+    let tick = Timer.publish(every: 0.33, on: .main, in: .common).autoconnect()
+    var body: some View {
+        Text("secret leaps").font(.title).offset(y: on ? 250 : -250).frame(maxHeight: .infinity)
+            .onReceive(tick) { _ in withAnimation(.linear(duration: 0.15)) { on.toggle() } }
     }
 }
 
@@ -246,12 +257,14 @@ final class Runner {
     @MainActor func run() async {
         let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, _ in self?.pass() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        for page in Array(0...13) + Array(16...19) + Array(20...24) {
+        // SIMCTL_CHILD_PAGES=25 run.sh …: only that page.
+        let only = ProcessInfo.processInfo.environment["PAGES"]?.split(separator: ",").compactMap { Int($0) }
+        for page in Array(0...13) + Array(16...25) where only?.contains(page) ?? true {
             window.rootViewController?.dismiss(animated: false)
             window.rootViewController = page == 13 || page == 17 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || (17...19).contains(page) ? 40 : page < 20 ? 4 : 1) {
+            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || (17...19).contains(page) ? 40 : page == 25 ? 300 : page < 20 ? 4 : 1) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)

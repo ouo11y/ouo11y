@@ -60,11 +60,11 @@ iOS 26 draws `Text(...).foregroundStyle(LinearGradient)` as a gradient layer wit
 
 ## Text that leaves is already gone
 
-An animated view has its **end** place in the tree from the first moment. A toast, a side menu or a marquee that ends outside the window has no rectangle on the screen, and one whose bounds shrink to nothing has no size (a scale of 0 is not animated), so "what is visible and moves" does not see them, and the text was readable on its way out (the review: 7 of 12 frames). For a masked node with no visible place the walk asks the presentation layers, up to the window, where it is shown. In the window, or within 64 pt of it (the picture is a frame older), drops the frame. Content that moves off the screen far away does not.
+An animated view has its **end** place in the tree from the first moment. A toast, a side menu or a marquee that ends outside the window has no rectangle on the screen, and one whose bounds shrink to nothing has no size (a scale of 0 is not animated), so "what is visible and moves" does not see them, and the text was readable on its way out (the review: 7 of 12 frames). For a masked node with no visible place the walk asks the presentation layers, up to the window, where it is shown. In the window, or within 64 pt of it (the picture is a frame older), drops the frame. Content that moves off the screen far away does not. Only at or below an animated layer: reading the presentation layers of 700 rows outside the window took so long that the time bank left 1 frame of 7 on a scrolling screen (the review). Scrolling moves the model, so the 50 ms at rest cover it.
 
-## The picture takes 25 ms
+## The render server is ahead of the main thread
 
-A screen at rest when the look decides can begin to move before `drawHierarchy` has its picture (the review: 2 of 20 frames of a text that goes back and forth, 17 pt beside its mask). Both recorders look once more after the render and throw the picture away unless the plan still holds. A walk is under 1 ms.
+A screen at rest when the look decides can begin to move before `drawHierarchy` has its picture (the review: 2 of 20 frames of a text that goes back and forth, 17 pt beside its mask). A walk right after the render does not see it by itself: the look before the render opened an implicit transaction, and inside one `presentation()` stays as it was at the start, while the picture shows a move 40 ms old (the review: 33 of 998 pictures of a text that leaps three times a second, none caught). `CATransaction.flush()` between the render and the second look ends that transaction: 60 such pictures caught of 1,999, none kept. Core Animation has committed just before our observer, so the flush commits nothing of the app's. Waiting for the next run loop pass, or for 50 ms, catches the same pictures but throws away more. The gallery's page 25 leaps.
 
 ## SwiftUI's image view is not always an image
 
