@@ -330,10 +330,10 @@ jobs:
         # In parallel; the rules that keep it green on 3 cores: project/kb/client-sdk-ios/testing/parallel-test-races.md
         run: sh sdk/ios/test.sh
       # The macOS build above compiles the UIKit code to stubs; this compiles it for iOS.
-      - name: iOS simulator build (every target, with the UIKit code and the Objective-C smoke)
+      - name: iOS simulator build (with the UIKit code)
         working-directory: sdk/ios
         run: xcodebuild -quiet -scheme ouo11y-ios-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/xcode build
-      - name: Masking tests on a simulator
+      - name: Masking tests on a simulator (compiles the Objective-C smoke for iOS too)
         working-directory: sdk/ios
         run: |
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')

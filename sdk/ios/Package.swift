@@ -73,8 +73,9 @@ let package = Package(
             // The privacy manifest of the whole package (an app links all four through OuoSDK).
             resources: [.copy("PrivacyInfo.xcprivacy")]
         ),
-        // The Objective-C surface of OuoSDK, compiled (not run) for iOS by CI: a call of every
-        // public method, so a change that drops one from Objective-C fails the build.
+        // The Objective-C surface of OuoSDK, compiled (not run): a call of every public method, so a
+        // change that drops one from Objective-C fails the build. The UIKit tests depend on it only
+        // to get it compiled for iOS: the package scheme skips a target nothing depends on.
         .target(name: "OuoObjCSmoke", dependencies: ["OuoSDK"]),
         .testTarget(
             name: "OuoSDKTests",
@@ -97,7 +98,7 @@ let package = Package(
         // core's mask, on the iOS Simulator (`xcodebuild test`, see test.sh).
         .testTarget(
             name: "OuoReplayUIKitTests",
-            dependencies: ["OuoReplay", "OuoReplaySentryCore"]
+            dependencies: ["OuoReplay", "OuoReplaySentryCore", "OuoObjCSmoke"]
         ),
         .testTarget(
             name: "OuoReplayCoreTests",
