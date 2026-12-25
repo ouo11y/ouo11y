@@ -162,12 +162,6 @@ private final class BundleToken {}
         #expect(run.marker.contains("later signal handler") && run.marker.contains("previous signal handler"), "\(run.marker)")
     }
 
-    /// `start` calls these on the main thread.
-    @Test func NothingWaitsForTheDisk() throws {
-        let run = try crash("slow-disk")
-        #expect(run.status == 0 && !run.signaled)
-    }
-
     @Test func NoCrashNoReport() throws {
         let run = try crash("none")
         #expect(run.status == 0 && !run.signaled)

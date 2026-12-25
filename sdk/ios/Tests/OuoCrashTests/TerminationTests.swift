@@ -81,6 +81,29 @@ import Testing
 
     // ---- through OuoCrash.takePendingReport ----
 
+    /// The main thread sets the session and the context at launch, while another reads the last run's file.
+    @Test func NothingWaitsForTheDisk() throws {
+        let slow = FileManager.default.temporaryDirectory.appendingPathComponent("ouo-slow-\(UUID().uuidString)")
+        let (reading, go, done) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        Thread.detachNewThread {
+            _ = OuoCrash.takePendingReport(directory: slow) { _ in reading.signal(); go.wait(); return nil }
+            done.signal()
+        }
+        reading.wait()
+        let set = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            OuoCrash.setSession("s", startedAtMs: 1)
+            OuoCrash.setContext(Data("{}".utf8))
+            _ = OuoCrash.installedAfterAnother
+            set.signal()
+        }
+        let returned = set.wait(timeout: .now() + 10) == .success
+        go.signal()
+        done.wait()
+        #expect(returned)
+    }
+
+
     func dir() throws -> URL {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("ouo-run-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)

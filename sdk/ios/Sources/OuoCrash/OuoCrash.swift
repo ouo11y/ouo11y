@@ -151,7 +151,10 @@ public enum OuoCrash {
     /// The report left by the previous run, if any, removed from disk (at most once: a crash loop
     /// must not resend it). The JSON is what OuoCrashCore wrote, or, when the previous run died in
     /// the foreground without one, a `termination` report built from its `run.json` (once per process).
-    public static func takePendingReport(directory dir: URL? = nil) -> String? {
+    public static func takePendingReport(directory dir: URL? = nil) -> String? { takePendingReport(directory: dir, load: RunState.load) }
+
+    /// `load`: injectable so tests can hold the read.
+    static func takePendingReport(directory dir: URL?, load: (URL) -> RunState?) -> String? {
         let d = dir ?? lock.withLock { directory }
         let url = d.appendingPathComponent("report.json")
         let first = lock.withLock { taken.insert(d).inserted }
@@ -160,18 +163,18 @@ public enum OuoCrash {
             return String(data: data, encoding: .utf8)
         }
         guard first else { return nil }
-        let previous = previousRun(in: d)
+        let previous = previousRun(in: d, load: load)
         return Termination.decide(previous: previous, now: .current())?.report
     }
 
     /// The previous run's state in `dir`, read before this run's tracker writes its own, and
     /// removed: if this run dies before it writes, the next launch must not judge that run again.
-    private static func previousRun(in dir: URL) -> RunState? {
+    private static func previousRun(in dir: URL, load: (URL) -> RunState? = RunState.load) -> RunState? {
         diskLock.lock()
         defer { diskLock.unlock() }
         if let known = previousRuns[dir] { return known }
         let url = dir.appendingPathComponent("run.json")
-        let state = RunState.load(url)
+        let state = load(url)
         try? FileManager.default.removeItem(at: url)
         previousRuns[dir] = .some(state)
         return state

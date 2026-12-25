@@ -6,7 +6,6 @@
 // (standing in for Sentry): each appends a line to the file, so the test can check ouo chained to
 // them instead of swallowing the crash.
 // OUO_PROBE_AFTER=off|again: a reporter that chains starts after ouo, then ouo is turned off (and on again).
-// The kind `slow-disk` does not crash: exit 0 when `install` and `setSession` return while the disk hangs.
 import Foundation
 import OuoCrash
 
@@ -34,20 +33,6 @@ if args.count >= 5 {
         let line = "previous exception handler \(e.name.rawValue)\n"
         _ = line.withCString { write(markerFD, $0, strlen($0)) }
     }
-}
-
-if kind == "slow-disk" {
-    // Opening a pipe nobody writes to blocks: the read of the previous run's state never ends.
-    mkfifo(dir.appendingPathComponent("run.json").path, 0o644)
-    let disk = DispatchQueue(label: "disk")
-    OuoCrash.install(directory: dir, diskQueue: disk)
-    Thread.sleep(forTimeInterval: 0.3)
-    alarm(5) // Waited for the disk: killed.
-    OuoCrash.install(directory: dir, diskQueue: disk)
-    OuoCrash.setSession(args[2], startedAtMs: 1)
-    OuoCrash.setContext(Data("{}".utf8))
-    OuoCrash.uninstall(diskQueue: disk)
-    _exit(0)
 }
 
 OuoCrash.install(directory: dir)

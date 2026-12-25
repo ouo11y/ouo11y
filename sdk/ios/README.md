@@ -49,7 +49,7 @@ let order = try await Ouo.withSpan("checkout") { _ in try await api.pay() }   //
 Ouo.trackNavigation("Cart")                             // a screen the SDK cannot see
 Ouo.reportFullyDisplayed()                              // the current screen has its data
 Ouo.feedback("the cart is slow", contact: "ada@example.com", screenshot: true)
-Ouo.setConsent(telemetry: true, replay: false)          // with config.consent.required = true
+Ouo.setConsent(telemetry: true, replay: false)          // config.consent.required = true; a no deletes what is stored
 Ouo.replay.hideScreen()                                 // and showScreen(), pause(), resume(), capture()
 Ouo.flush { }
 Ouo.shutdown { }
@@ -152,12 +152,13 @@ Masked by default, in four groups. Everything is black until you opt out:
 |---|---|
 | `maskText` | `UILabel`, `CATextLayer`, SwiftUI text (a view, or since iOS 26 a layer), React Native text, bar item titles |
 | `maskInputs` | `UITextField`, `UITextView`, React Native inputs |
-| `maskImages` | `UIImageView`, SwiftUI images and vector shapes, React Native images |
+| `maskImages` | `UIImageView`, an image set as a layer's `contents`, SwiftUI images and vector shapes, React Native images |
 | `maskWebViews` | `WKWebView` |
 
 Per view: `Ouo.replay.mask(view)` and `unmask(view)`, SwiftUI's `.ouoMask()` and `.ouoUnmask()`, or the
 `accessibilityIdentifier` `ouo-mask` / `ouo-unmask`. A forced mask wins over an unmask around it.
-Subclasses match through their superclasses.
+Subclasses match through their superclasses. A copy made with `snapshotView` is masked while any group is on.
+What a view or layer of your own draws in `draw(_:)` is not recognised: mask that view yourself.
 
 Masking fails closed: rectangles are painted before the frame leaves the capture; a frame is dropped, not
 guessed, while a masked view moves or a screen slides in; a view fading out stays masked until it is gone; a
@@ -185,6 +186,7 @@ cd sdk/ios
 swift build
 ./test.sh                                # everything that runs on macOS; `swift test` with Xcode installed
 ./test.sh --uikit <simulator udid>       # masking on real views
+./test.sh --swift6                       # an app in Swift 6 language mode compiles against the SDK
 node ../../tests/e2e/mobile-conformance/ios/run.mjs --build --udid <simulator udid> --ui uikit   # the whole SDK against a local stack
 ```
 
