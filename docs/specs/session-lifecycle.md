@@ -4,7 +4,7 @@ Status: normative for the MVP. Changes require an ADR.
 
 ## Definitions
 
-- **Session**: a bounded period of one user using one app instance on one device. Identified by `session.id` (UUID v4, generated client-side).
+- **Session**: a bounded period of one user using one app instance on one device. Identified by `session.id` (16 random bytes as 32 lowercase hex characters, generated client-side; Muninn rejects any other form).
 - **User**: `user.id` set by the app when known, otherwise an anonymous id persisted on the device (`ouo.user.anonymous = true`).
 - **Activity**: any of user interaction (click, key press, touch, scroll), navigation or route change, an outbound HTTP request, or an app foreground event.
 - **Session status**: one of `healthy`, `errored`, `crashed` (ADR-0004).
@@ -51,10 +51,10 @@ A session ends when the first of these happens:
 |---|---|---|
 | `inactivity` | no activity for `INACTIVITY_TIMEOUT` (default 30 min) | SDK timer, or next SDK init, or server inference |
 | `max_duration` | session older than `MAX_DURATION` (default 4 h) | SDK, or server inference |
-| `background` | mobile app in background longer than `BACKGROUND_TIMEOUT` (default 30 s) | SDK on foreground |
+| `background` | mobile app in background longer than `BACKGROUND_TIMEOUT` (default 15 min, at least 60 s) | SDK on foreground |
 | `crash` | fatal error (mobile JS fatal, web uncaught error does not end the session) | SDK, best effort, plus marker on next launch |
 | `terminated` | mobile process ended without a crash marker | SDK on next launch |
-| `user_change` | the identified user changed: `setUser` with another identified id, a logout (`clearUser`), or an init with a different identified user than the resumed session's | SDK, at once; a new session starts immediately |
+| `user_change` | the identified user changed: `setUser` with another identified id, a logout (`clearUser`), or an init with a different identified user than the resumed session's | SDK, at once; a new session starts immediately. **Not implemented**: the 0.4 SDKs (and Android 0.1) keep the session and change `user.id`; an app that needs the split calls the session restart |
 | `manual` | the app called `endSession()` | SDK; the next activity starts a new session |
 
 The SDK emits `session.end` with `ouo.session.end_reason` when it detects any of these. The server **must not depend on it**: a session with no `session.end` is treated as ended when `now - lastSignal > INACTIVITY_TIMEOUT`, and as `active` otherwise.
@@ -71,7 +71,7 @@ Web uncaught errors do not end the session; they mark it `crashed` (ADR-0004) an
 ```
 INACTIVITY_TIMEOUT = 30 min
 MAX_DURATION       = 4 h
-BACKGROUND_TIMEOUT = 30 s
+BACKGROUND_TIMEOUT = 15 min
 ```
 
 All configurable in the SDK init options.

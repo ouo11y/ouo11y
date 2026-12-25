@@ -36,7 +36,7 @@ enum class ReplayRecorderMode(val wire: String) {
  * | `otlp.schemaUrl`, `otlp.scopeVersion` | string | `""` | on ScopeLogs and the scope |
  * | `otlp.previousExit` | `crash` or `background_kill` | `background_kill` | end reason of a stream the last run left open |
  * | `mode` | string | `pixel/frames` | the recorder |
- * | `cadence` | `auto`, `session`, `navigation` | `auto` | when to look (what `mode` meant before) |
+ * | `cadence` | `auto`, `session`, `navigation` | `auto` | when to look |
  * | `buffer` | `{ seconds }` | absent | present: keep a ring and send on `capture(trigger)`; absent: record the whole session |
  * | `replayId` | 32 lowercase hex | generated | |
  * | `keyframeIntervalMs` | number | 300000 | 1000 to 3600000 |
@@ -46,7 +46,7 @@ data class ReplayOTLPOptions(
   val logsUrl: String,
   val scope: ReplayScope,
   val recorder: ReplayRecorderMode = ReplayRecorderMode.PIXEL_FRAMES,
-  /** When to look: the pacing the legacy path calls `mode`. */
+  /** When to look. */
   val cadence: ReplayMode = ReplayMode.AUTO,
   /** Seconds the ring holds; null records the whole session. */
   val bufferSeconds: Double? = null,
@@ -66,12 +66,9 @@ data class ReplayOTLPOptions(
     )
 
   sealed class Parsed {
-    /** No `otlp` key: the caller wants the upload path that existed before, with its options read as before. */
-    object Legacy : Parsed()
-
     class Otlp(val options: ReplayOTLPOptions, val problems: List<String>) : Parsed()
 
-    /** OTLP was asked for but replay cannot run: nothing starts, nothing throws. */
+    /** Replay cannot run with these options: nothing starts, nothing throws. */
     class Off(val problems: List<String>) : Parsed()
   }
 
@@ -160,13 +157,12 @@ data class ReplayOTLPOptions(
         read(raw ?: emptyMap())
       } catch (e: Throwable) {
         // Whatever a map from JavaScript can throw at us: replay stays off, the app goes on.
-        if (raw?.containsKey("otlp") == true) Parsed.Off(listOf("options could not be read")) else Parsed.Legacy
+        Parsed.Off(listOf("options could not be read"))
       }
 
     private fun read(raw: Map<String, Any?>): Parsed {
-      val rawOtlp = raw["otlp"] ?: return Parsed.Legacy
       val problems = ArrayList<String>()
-      val otlp = rawOtlp as? Map<*, *> ?: return Parsed.Off(listOf("otlp is not an object"))
+      val otlp = raw["otlp"] as? Map<*, *> ?: return Parsed.Off(listOf("otlp is missing or not an object"))
       val logs = (otlp["logsUrl"] as? String)?.trim()
       val uri = logs?.let { runCatching { java.net.URI(it) }.getOrNull() }
       val scheme = uri?.scheme?.lowercase()

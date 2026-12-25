@@ -13,6 +13,9 @@ android {
     minSdk = 24
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
+  // Without one the test app targets minSdk and the system shows its "built for an older version" dialog.
+  testOptions.targetSdk = 35
+  sourceSets["androidTest"].kotlin.srcDir("src/androidTest/shared")
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17

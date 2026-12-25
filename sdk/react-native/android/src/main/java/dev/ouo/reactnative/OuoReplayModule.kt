@@ -7,75 +7,14 @@ import dev.ouo.replay.core.Gzip
 import dev.ouo.replay.core.HttpRequest
 import dev.ouo.replay.core.ReplayEndReason
 import dev.ouo.replay.core.ReplayMaskRegistry
-import dev.ouo.replay.core.ReplayMode
 import dev.ouo.replay.core.ReplayOTLPOptions
 import dev.ouo.replay.core.UrlConnectionTransport
 import dev.ouo.signals.Signals
 import expo.modules.kotlin.Promise
-import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import expo.modules.kotlin.records.Field
-import expo.modules.kotlin.records.Record
 import java.util.concurrent.Executors
-
-/**
- * Options of the legacy upload path, passed by `initRUM({ replay })`: the iOS module's
- * `StartOptions`. `recoverPendingChunk`, `heldReplaySessions` and `releaseHeldReplay` take it as
- * before; `start` reads the same keys from a plain object ([legacyOptions]) because it must first
- * see whether `otlp` is there.
- */
-class StartOptions : Record {
-  @Field val sessionId: String = ""
-
-  /** Project credential (ADR-0007), validated by JS first. */
-  @Field val projectId: String = ""
-
-  @Field val projectToken: String = ""
-
-  /** "auto", "session" or "navigation"; anything else is auto. */
-  @Field val mode: String = "auto"
-
-  @Field val frameInterval: Double = 1.0
-
-  @Field val maskText: Boolean = true
-
-  @Field val maskInputs: Boolean = true
-
-  @Field val maskImages: Boolean = true
-
-  @Field val maskWebViews: Boolean = true
-
-  @Field val debug: Boolean = false
-
-  /** Keep chunks on the device until JS releases their session (`replay.keepAtNextLaunch`). */
-  @Field val holdUploads: Boolean = false
-}
-
-/** The legacy options of `start`, read from the object JavaScript passed: the fields and defaults of [StartOptions]. */
-private class LegacyStart(raw: Map<String, Any?>) {
-  val sessionId = raw["sessionId"] as? String ?: ""
-  val projectId = raw["projectId"] as? String ?: ""
-  val projectToken = raw["projectToken"] as? String ?: ""
-  val mode = raw["mode"] as? String ?: "auto"
-  val frameInterval = ReplayOTLPOptions.number(raw["frameInterval"]) ?: 1.0
-  val maskText = raw["maskText"] as? Boolean ?: true
-  val maskInputs = raw["maskInputs"] as? Boolean ?: true
-  val maskImages = raw["maskImages"] as? Boolean ?: true
-  val maskWebViews = raw["maskWebViews"] as? Boolean ?: true
-  val debug = raw["debug"] as? Boolean ?: false
-  val holdUploads = raw["holdUploads"] as? Boolean ?: false
-}
-
-private class InvalidEndpointException(endpoint: String) : CodedException("ERR_OUO_REPLAY_ENDPOINT", "invalid replay endpoint: $endpoint", null)
-
-private class MissingCredentialException :
-  CodedException(
-    "ERR_OUO_REPLAY_CREDENTIAL",
-    "projectId and projectToken are required (ADR-0007); the collector rejects uploads without Authorization: Basic base64(projectId:projectToken)",
-    null,
-  )
 
 /**
  * Expo bridge for the Android replay of sdk/android (`dev.ouo.replay.OuoReplay`), with the function
@@ -95,37 +34,8 @@ class OuoReplayModule : Module() {
   private val context: Context
     get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
 
-  private fun config(endpoint: String, options: StartOptions): OuoReplayConfig =
-    config(endpoint, options.projectId, options.projectToken, options.mode, options.frameInterval, options.maskText, options.maskInputs, options.maskImages, options.maskWebViews, options.debug, options.holdUploads)
-
-  /** The legacy path: throws to JS, as it always did, on an endpoint or a credential it cannot use. */
-  private fun config(
-    endpoint: String, rawProjectId: String, rawToken: String, mode: String, frameInterval: Double,
-    maskText: Boolean, maskInputs: Boolean, maskImages: Boolean, maskWebViews: Boolean, debug: Boolean, holdUploads: Boolean,
-  ): OuoReplayConfig {
-    val url = endpoint.trim()
-    if (!(url.startsWith("http://") || url.startsWith("https://"))) throw InvalidEndpointException(endpoint)
-    val projectId = rawProjectId.trim()
-    val token = rawToken.trim()
-    if (projectId.isEmpty() || token.isEmpty()) throw MissingCredentialException()
-    return OuoReplayConfig(
-      endpoint = url,
-      projectId = projectId,
-      projectToken = token,
-      sessionId = { sessionId },
-      mode = ReplayMode.of(mode),
-      frameInterval = frameInterval,
-      maskText = maskText,
-      maskInputs = maskInputs,
-      maskImages = maskImages,
-      maskWebViews = maskWebViews,
-      debug = debug,
-      holdUploads = holdUploads,
-    )
-  }
-
-  /** `start` with `options.otlp`: nothing here throws; what cannot be used is counted (`replayDiagnostics`). */
-  private fun startOtlp(endpoint: String, options: Map<String, Any?>, otlp: ReplayOTLPOptions, found: List<String>) {
+  /** Nothing here throws; what cannot be used is counted (`replayDiagnostics`). */
+  private fun start(options: Map<String, Any?>, otlp: ReplayOTLPOptions, found: List<String>) {
     val (common, more) = ReplayOTLPOptions.Common.parse(options)
     val problems = found + more
     if (common.projectId.isEmpty() || common.projectToken.isEmpty()) {
@@ -135,7 +45,6 @@ class OuoReplayModule : Module() {
     }
     if (common.sessionId.isNotEmpty()) sessionId = common.sessionId
     val config = OuoReplayConfig(
-      endpoint = endpoint.trim().ifEmpty { otlp.logsUrl },
       projectId = common.projectId,
       projectToken = common.projectToken,
       sessionId = { sessionId },
@@ -151,7 +60,7 @@ class OuoReplayModule : Module() {
     OuoReplay.start(context, config, appContext.currentActivity)
   }
 
-  /** Runs a native entry point of the OTLP path so that nothing it throws reaches JavaScript or the app (client SDK spec ERR-1). */
+  /** Runs a native entry point so that nothing it throws reaches JavaScript or the app (client SDK spec ERR-1). */
   private inline fun guarded(block: () -> Unit) {
     try {
       block()
@@ -193,34 +102,27 @@ class OuoReplayModule : Module() {
     /**
      * `start(endpoint: string, options: object)`.
      *
-     * Without `options.otlp` this is the upload path that existed before, with the options read as
-     * before ([StartOptions]; `mode` is `auto | session | navigation`).
-     *
-     * With `options.otlp` replay goes out as OTLP log records (ADR-0021 decision 5) and nothing
-     * here throws: a value that cannot be used falls back to its default and is counted
-     * (`replayDiagnostics()`), and options replay cannot run with leave it off. Keys:
+     * Replay goes out as OTLP log records to `otlp.logsUrl` (ADR-0021 decision 5; `endpoint` is not
+     * read). Nothing here throws: a value that cannot be used falls back to its default and is
+     * counted (`replayDiagnostics()`), and options replay cannot run with leave it off. Keys:
      * - `otlp: { logsUrl: string, resource?: { [key]: string | number | boolean }, schemaUrl?: string,
      *   scopeVersion?: string, previousExit?: "crash" | "background_kill" }`
      * - `mode?: "pixel/frames" | "pixel/video"` (default `pixel/frames`, `ouo-frames/3`; `pixel/video`
      *   is `ouo-video/1`: the same capture and masks encoded as mp4 segments by sentry-java's encoder,
      *   Android 8 or later; `structure/wireframe` is not in this build and leaves replay off)
-     * - `cadence?: "auto" | "session" | "navigation"` (what `mode` means on the legacy path)
+     * - `cadence?: "auto" | "session" | "navigation"` (when to look)
      * - `buffer?: { seconds?: number }` (present: keep a ring of that many seconds, default 60,
      *   and send on `capture(trigger)`; absent: record the whole session)
      * - `replayId?: string` (32 lowercase hex), `keyframeIntervalMs?: number`, `chunkMaxBytes?: number`
      * - `sessionId`, `projectId`, `projectToken`, `frameInterval`, `maskText`, `maskInputs`,
-     *   `maskImages`, `maskWebViews`, `debug` as before
+     *   `maskImages`, `maskWebViews`, `debug`
      */
-    Function("start") { endpoint: String, options: Map<String, Any?> ->
-      when (val parsed = ReplayOTLPOptions.parse(options)) {
-        is ReplayOTLPOptions.Parsed.Legacy -> {
-          val o = LegacyStart(options)
-          val config = config(endpoint, o.projectId, o.projectToken, o.mode, o.frameInterval, o.maskText, o.maskInputs, o.maskImages, o.maskWebViews, o.debug, o.holdUploads)
-          if (o.sessionId.isNotEmpty()) sessionId = o.sessionId
-          OuoReplay.start(context, config, appContext.currentActivity)
+    Function("start") { _: String, options: Map<String, Any?> ->
+      guarded {
+        when (val parsed = ReplayOTLPOptions.parse(options)) {
+          is ReplayOTLPOptions.Parsed.Off -> OuoReplay.noteOptionProblems(parsed.problems, options["debug"] as? Boolean ?: false)
+          is ReplayOTLPOptions.Parsed.Otlp -> start(options, parsed.options, parsed.problems)
         }
-        is ReplayOTLPOptions.Parsed.Off -> guarded { OuoReplay.noteOptionProblems(parsed.problems, options["debug"] as? Boolean ?: false) }
-        is ReplayOTLPOptions.Parsed.Otlp -> guarded { startOtlp(endpoint, options, parsed.options, parsed.problems) }
       }
     }
 
@@ -272,26 +174,6 @@ class OuoReplayModule : Module() {
       } catch (e: Throwable) {
         emptyMap<String, Int>()
       }
-    }
-
-    /** Sends the chunk a crash left open in the previous run; JS calls it before its sampling decision. */
-    Function("recoverPendingChunk") { endpoint: String, options: StartOptions ->
-      OuoReplay.recoverPendingChunk(context, config(endpoint, options))
-    }
-
-    /** Finished sessions whose chunks wait on the device: `[{ sessionId, chunks, bytes, firstAt, lastAt }]`. */
-    AsyncFunction("heldReplaySessions") { endpoint: String, options: StartOptions, promise: Promise ->
-      OuoReplay.heldSessions(context, config(endpoint, options)) { held ->
-        promise.resolve(
-          held.map {
-            mapOf("sessionId" to it.sessionId, "chunks" to it.chunks, "bytes" to it.bytes.toDouble(), "firstAt" to it.firstAt.toDouble(), "lastAt" to it.lastAt.toDouble())
-          }
-        )
-      }
-    }
-
-    Function("releaseHeldReplay") { endpoint: String, options: StartOptions, id: String, keep: Boolean ->
-      OuoReplay.releaseHeld(context, config(endpoint, options), id, keep)
     }
 
     // ---- OTLP delivery (checklist N48): gzip and POST off the JS thread ----

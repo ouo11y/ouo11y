@@ -155,7 +155,11 @@ class ReplayDeliveryTest {
     assertEquals(500L, DiskQueue.retryDelay(500, -3.0, 300_000))
     assertEquals(500L, DiskQueue.retryDelay(500, Double.NaN, 300_000))
     assertEquals(86_400.0, HttpAnswer(429, " 86400 ").retryAfterSeconds!!, 0.0)
-    assertNull(HttpAnswer(503, "Wed, 21 Oct 2026 07:28:00 GMT").retryAfterSeconds)
+    // An HTTP date (a proxy may send one): the time until it, 0 once it has passed.
+    assertEquals(0.0, HttpAnswer(503, "Wed, 21 Oct 2015 07:28:00 GMT").retryAfterSeconds!!, 0.0)
+    val format = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+    assertEquals(60.0, HttpAnswer(503, format.format(java.util.Date(System.currentTimeMillis() + 60_000))).retryAfterSeconds!!, 2.5)
+    assertNull(HttpAnswer(503, "soon").retryAfterSeconds)
   }
 
   @Test

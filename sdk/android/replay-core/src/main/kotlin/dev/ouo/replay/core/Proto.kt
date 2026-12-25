@@ -49,6 +49,14 @@ class ProtoWriter(initial: Int = 256) {
     return this
   }
 
+  /** Wire type 5, little endian. */
+  fun fixed32(field: Int, value: Int): ProtoWriter {
+    tag(field, 5)
+    ensure(4)
+    for (i in 0 until 4) buf[size++] = (value ushr (8 * i)).toByte()
+    return this
+  }
+
   fun double(field: Int, value: Double): ProtoWriter = fixed64(field, java.lang.Double.doubleToRawLongBits(value))
 
   /** Wire type 2. */

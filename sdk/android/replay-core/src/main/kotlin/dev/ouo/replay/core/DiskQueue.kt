@@ -47,6 +47,8 @@ class DiskQueue(
     val retryAfterCapMs: Long = 300_000,
     /** Entries kept; beyond it the oldest go first, like the byte bound. */
     val maxEntries: Int = Int.MAX_VALUE,
+    /** Entries (by tag) the bounds drop only when nothing else is left: the bypass set (spec TRN-11). */
+    val keepLongest: (String) -> Boolean = { false },
   ) {
     companion object {
       /** 1 s doubling up to [capMs]. */
@@ -93,6 +95,9 @@ class DiskQueue(
   private var inFlight: File? = null
   private var failures = 0
   private var retryScheduled = false
+
+  /** Until when the collector asked for no request (`Retry-After`), on [System.nanoTime]; null when it did not. */
+  private var quietUntil: Long? = null
   private val waiters = mutableListOf<() -> Unit>()
 
   @Volatile var sent = 0
@@ -140,7 +145,7 @@ class DiskQueue(
     return ok
   }
 
-  /** Tries to send what is queued and calls [completion] once the folder is empty or its oldest entry failed again. */
+  /** Tries to send what is queued, unless a `Retry-After` runs, and calls [completion] once the folder is empty or its oldest entry failed again. */
   fun drain(completion: () -> Unit) {
     executor.execute {
       waiters.add(completion)
@@ -179,9 +184,9 @@ class DiskQueue(
     }
   }
 
-  /** Stops the thread (tests). Pending work is dropped; files stay on disk. */
+  /** Stops the threads. Pending work is dropped, and whoever waits for it gets a `CancellationException`; files stay on disk. */
   fun close() {
-    executor.shutdownNow()
+    for (task in executor.shutdownNow()) (task as? java.util.concurrent.Future<*>)?.cancel(false)
     io.shutdownNow()
   }
 
@@ -191,8 +196,8 @@ class DiskQueue(
     val es = list(directory)
     var total = es.sumOf { it.bytes }
     var count = es.size
-    // Oldest first; never the newest, nor the one in flight (its answer removes it).
-    for (victim in es.dropLast(1)) {
+    // Oldest first (the sort is stable), what is kept longest last; never the newest, nor the one in flight (its answer removes it).
+    for (victim in es.dropLast(1).sortedBy { config.keepLongest(it.tag) }) {
       if (total <= config.maxBytes && count <= config.maxEntries) break
       if (victim.file == inFlight) continue
       total -= victim.bytes
@@ -223,6 +228,14 @@ class DiskQueue(
       return
     }
     if (inFlight != null) return
+    // A `Retry-After` binds [drain] too: an app that goes to the background asks again and again.
+    val quiet = quietUntil?.let { it - System.nanoTime() } ?: 0
+    if (quiet > 0) {
+      finishWaiters()
+      retryIn(quiet / 1_000_000 + 1)
+      return
+    }
+    quietUntil = null
     val head = list(directory).firstOrNull()
     if (head == null) {
       failures = 0
@@ -288,7 +301,12 @@ class DiskQueue(
     failures++
     val delay = retryDelay(config.retryDelayMs(failures), retryAfterSeconds, config.retryAfterCapMs)
     logger.warn("sending ${head.tag} failed ($why), kept on disk, retry in $delay ms")
+    if (retryAfterSeconds != null) quietUntil = System.nanoTime() + delay * 1_000_000
     finishWaiters()
+    retryIn(delay)
+  }
+
+  private fun retryIn(delay: Long) {
     if (retryScheduled) return
     retryScheduled = true
     executor.schedule({

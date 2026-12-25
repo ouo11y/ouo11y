@@ -56,11 +56,11 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 
 Every SDK follows the client SDK spec and the golden rule (the app never pays for the SDK's failures, `project/kb/client-sdk-safety/`). Shared first:
 
-- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85).
-- [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases.
+- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85). Checker (`check.mjs`, `checks.mjs`, `reader/` on `libs/ouo-go`) and the Android driver are in `tests/e2e/mobile-conformance/`; left: the Swift, Flutter and React Native drivers, and a run in CI on an emulator.
+- [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases. Android done (2026-12-23): `replay-core` sends to `/v1/logs` only. Left: `sdk/ios`.
 - [ ] B3 Device-cost benchmark ouo vs latest stable Sentry per SDK release, regression blocks the release (`docs/benchmarks.md`, `benchmark.yml`; #206 measures ouo replay over OTLP). **[founder]** approve the gate thresholds. Phone time stays within the budget in `docs/benchmarks.md`.
-- [ ] N50 Mobile replay bytes about 2× Sentry's at matched quality (JPEG frames): compare with `pixel/video` (React Native 0.4) and decide the default per platform.
-- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts).
+- [ ] N50 Mobile replay bytes about 2× Sentry's at matched quality (JPEG frames): compare with `pixel/video` (React Native 0.4) and decide the default per platform. Android measured on an emulator (2026-12-23, [kb](../kb/client-sdk-android/replay/bytes-frames-and-video.md)): at one frame a second frames are 7 to 22 % smaller than video, so `pixel/frames` stays the native SDK's default. Left: a device, and iOS.
+- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts). Android done (2026-12-23), wire in `docs/specs/mobile-sdk.md`; Android has no OTA bundle of its own.
 
 ### Browser (`@ouo11y/browser` 0.4.1, npm)
 
@@ -85,11 +85,11 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 ### Kotlin (`sdk/android`)
 
-- [ ] N109 Release pipeline: `sdk/android` is not a release-please component and is published nowhere; pick the channel (Maven Central or GitHub Packages), artifact ids, signing, and add it to `docs/releasing.md` and `docs/compatibility.md`. **[founder]** Maven Central namespace and signing key.
-- [ ] N104 NDK native crashes from `ApplicationExitInfo` tombstones on Android 12+ (from #163).
+- [ ] N109 Release pipeline: `sdk/android` is not a release-please component and is published nowhere; pick the channel (Maven Central or GitHub Packages), artifact ids, signing, and add it to `docs/releasing.md` and `docs/compatibility.md`. **[founder]** Maven Central namespace and signing key. Pipeline written (2026-12-23, [ADR-0033](../../docs/adr/0033-android-sdk.md)): `release-android.yml` publishes `io.github.ouo11y:ouo11y-android` to Maven Central and is a dry run without secrets. Left: the founder's namespace, token and signing key (`docs/releasing.md`).
+- [x] N104 NDK native crashes from `ApplicationExitInfo` tombstones on Android 12+ (from #163). Done 2026-12-23 in `signals-core` (`Tombstone`): also in React Native, which compiles the same source.
 - [ ] N110 R8 / ProGuard mapping ids, upload and retrace (ADR-0027): PR [#210](https://github.com/ouo11y/ouo11y/pull/210), rebase on GC1.
-- [ ] N86 Android replay gaps: only the topmost full-screen window is captured; `TextureView` / `SurfaceView` masked whole; Compose masked whole with `maskText`.
-- [ ] N92 Replay ends at the last draw before a crash on a still screen: close the open chunk at the crash time (C8.3).
+- [x] N86 Android replay gaps: only the topmost full-screen window is captured; `TextureView` / `SurfaceView` masked whole; Compose masked whole with `maskText`. Done 2026-12-23: every window of the app, Compose masked per element by its semantics; what cannot be read stays masked whole.
+- [x] N92 Replay ends at the last draw before a crash on a still screen: close the open chunk at the crash time (C8.3). Done 2026-12-23 for the native Android SDK (`AndroidRecorder.crashed`).
 
 ### Flutter
 

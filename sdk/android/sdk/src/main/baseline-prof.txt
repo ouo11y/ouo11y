@@ -1,0 +1,10 @@
+HSPLdev/ouo/sdk/Ouo;->**(**)**
+HSPLdev/ouo/sdk/OuoConfig;->**(**)**
+HSPLdev/ouo/sdk/internal/**;->**(**)**
+HSPLdev/ouo/sdk/core/**;->**(**)**
+HSPLdev/ouo/signals/**;->**(**)**
+HSPLdev/ouo/replay/OuoReplay;->**(**)**
+HSPLdev/ouo/replay/ReplayRecorder;->**(**)**
+Ldev/ouo/sdk/**;
+Ldev/ouo/signals/**;
+Ldev/ouo/replay/**;

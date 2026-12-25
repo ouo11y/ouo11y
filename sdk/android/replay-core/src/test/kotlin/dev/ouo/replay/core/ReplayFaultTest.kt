@@ -168,13 +168,11 @@ class ReplayFaultTest {
 
   @Test
   fun malformedOptionsNeverThrow() {
-    // No `otlp`: the legacy path, whatever else is there.
-    assertTrue(ReplayOTLPOptions.parse(null) is ReplayOTLPOptions.Parsed.Legacy)
-    assertTrue(ReplayOTLPOptions.parse(mapOf("mode" to "session", "jpegQuality" to 1000)) is ReplayOTLPOptions.Parsed.Legacy)
-    assertTrue(ReplayOTLPOptions.parse(mapOf("otlp" to null)) is ReplayOTLPOptions.Parsed.Legacy)
-
-    // OTLP asked for but unusable: off, never the legacy wire by accident.
-    val off = listOf<Map<String, Any?>>(
+    // Nowhere to send to: off, and it says why.
+    val off = listOf<Map<String, Any?>?>(
+      null,
+      mapOf("mode" to "session", "jpegQuality" to 1000),
+      mapOf("otlp" to null),
       mapOf("otlp" to "http://x/v1/logs"),
       mapOf("otlp" to 42),
       mapOf("otlp" to emptyMap<String, Any?>()),

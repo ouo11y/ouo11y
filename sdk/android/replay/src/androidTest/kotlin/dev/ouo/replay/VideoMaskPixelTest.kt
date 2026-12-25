@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.ouo.replay.core.Box
 import dev.ouo.replay.core.FrameReason
@@ -31,6 +32,7 @@ import org.junit.runner.RunWith
  * the video, including a `mask(reactTag)` override through [ReplayMaskRegistry].
  */
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 26) // the encoder's first (Mp4SegmentWriter.isSupported)
 class VideoMaskPixelTest {
   private val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "video-mask-test")
 
@@ -52,7 +54,7 @@ class VideoMaskPixelTest {
       capturer.copy(target, bmp, main) { ok ->
         try {
           assertTrue("PixelCopy failed", ok)
-          val adapter = VideoFormatAdapter(capturer, dir)
+          val adapter = VideoFormatAdapter(capturer, { dir })
           assertTrue(adapter.events(PixelLook(bmp, rects, windowScale, windowScale * density.toDouble(), FrameReason.TIMER), 10_000).isEmpty())
           assertEquals(null, adapter.touchEvent(Touch(10_200, 12.5, 40.0, TouchPhase.BEGAN)))
           adapter.touchEvent(Touch(20_000, 1.0, 1.0, TouchPhase.ENDED)) // after the segment: not in it
@@ -115,9 +117,9 @@ class VideoMaskPixelTest {
   fun masksLikeTheFramesRecorderInTheDecodedVideo() {
     ReplayMaskRegistry.shared.reset()
     ActivityScenario.launch(MaskActivity::class.java).use { scenario ->
-      Thread.sleep(1000)
       var activity: MaskActivity? = null
       scenario.onActivity { activity = it }
+      ReplayLab.awaitShown(activity!!)
       val a = activity!!
       val s = record(a)
       val label = box(a.label)

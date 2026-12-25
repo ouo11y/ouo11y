@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 /**
  * The video format, `ouo-video/1` (`replay.mode: "pixel/video"`): the same looks as `ouo-frames/3`
  * ([PixelLook]: the window copied by the frames recorder's capture loop, with the masks its two
- * walks agreed on), masked by the same painter ([ScreenCapturer.paintMasks]) and then scaled to one
+ * walks agreed on), masked by the same painter ([ScreenCapturer.flatten]) and then scaled to one
  * pixel per dp and encoded by sentry-java's video encoder ([Mp4SegmentWriter]) into fixed-rate mp4
  * segments ([VideoSegmenter], 1 frame/s, 5 s). One segment is one chunk ([ReplayEvent.segment]):
  * a keyframe, a new segment index, `ouo.replay.encoding = identity` (RPL-25), and the body the iOS
@@ -41,7 +41,8 @@ import kotlin.math.roundToInt
  */
 internal class VideoFormatAdapter(
   private val capturer: ScreenCapturer,
-  private val directory: File,
+  /** Where a segment is written while it is open; asked for on the compose thread. */
+  private val directory: () -> File,
   private val debug: Boolean = false,
   private val logger: Logger = Logger.NONE,
   override val masked: Boolean = true,
@@ -65,7 +66,7 @@ internal class VideoFormatAdapter(
     override fun begin(first: Bitmap) {
       abort()
       // One file per segment: the stream a session rotation ends may still be writing its own.
-      writer = Mp4SegmentWriter(File(directory, "segment-${System.nanoTime()}.mp4"), first.width, first.height, debug = debug, log = { logger.log(it) }).also { it.start() }
+      writer = Mp4SegmentWriter(File(directory(), "segment-${System.nanoTime()}.mp4"), first.width, first.height, debug = debug, log = { logger.log(it) }).also { it.start() }
     }
 
     override fun encode(frame: Bitmap) {
@@ -88,10 +89,8 @@ internal class VideoFormatAdapter(
     }
 
     override fun release(frame: Bitmap) {
-      try {
-        if (!frame.isRecycled) frame.recycle()
-      } catch (ignored: Throwable) {
-      }
+      // The screen as last seen outlives its segment: a crash on a still screen ends with it.
+      if (frame === newest) kept = frame else recycle(frame)
     }
 
     val size: Pair<Int, Int>? get() = writer?.let { it.width to it.height }
@@ -100,6 +99,11 @@ internal class VideoFormatAdapter(
   private val encoder = Mp4Encoder()
   private val segmenter = VideoSegmenter(encoder)
   private val touches = ArrayList<Touch>()
+
+  /** The last frame seen, and the same once the segmenter let go of it. */
+  private var newest: Bitmap? = null
+  private var kept: Bitmap? = null
+
   /** Video pixels per point of the open segment's frames. */
   private var videoScale = 1.0
 
@@ -121,7 +125,7 @@ internal class VideoFormatAdapter(
       throw ReplayFormatError(ReplayFormatError.Kind.ENCODING_FAILED)
     }
     val frame = try {
-      capturer.paintMasks(l.bitmap, l.rects, l.windowScale)
+      capturer.flatten(l)
       scaled(l)
     } catch (e: Throwable) {
       // Whether the masks were painted is not known: nothing of this bitmap is kept (PRV-8).
@@ -133,12 +137,32 @@ internal class VideoFormatAdapter(
       val open = encoder.size
       if (open != null && open != frame.width to frame.height) out.addAll(wrap(segmenter.pending(t, closing = true)))
       videoScale = frame.width / (l.bitmap.width / l.scale)
+      val old = kept
+      kept = null
+      newest = frame
+      old?.let(::recycle)
       out.addAll(wrap(segmenter.add(frame, t)))
       out
     }
   }
 
   override fun pending(t: EpochMillis, closing: Boolean): List<ReplayEvent> = guarded { wrap(segmenter.pending(t, closing)) }
+
+  /** A segment that was open closes; when nothing reaches [t], one second of the last frame does. */
+  override fun atCrash(t: EpochMillis): List<ReplayEvent> {
+    val out = pending(t, closing = true)
+    val frame = kept
+    if (frame == null || out.isNotEmpty() && out.last().end > t - segmenter.stepMs) return out
+    kept = null
+    return out + guarded { wrap(segmenter.add(frame, t - segmenter.stepMs)) + wrap(segmenter.pending(t, closing = true)) }
+  }
+
+  private fun recycle(frame: Bitmap) {
+    try {
+      if (!frame.isRecycled) frame.recycle()
+    } catch (ignored: Throwable) {
+    }
+  }
 
   /** The segmenter's mp4 files as `ouo-video/1` bodies: the header line, then the file. */
   private fun wrap(segments: List<ReplayEvent>): List<ReplayEvent> {
@@ -170,6 +194,9 @@ internal class VideoFormatAdapter(
     }
     encoder.finished.clear()
     touches.clear()
+    newest = null
+    kept?.let(::recycle)
+    kept = null
   }
 
   /** The encoder failed: the open segment is lost (never half sent) and the next frame starts a new one. */

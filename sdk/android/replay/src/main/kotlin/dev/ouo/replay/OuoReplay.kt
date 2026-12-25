@@ -5,7 +5,6 @@ import android.app.Application
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import dev.ouo.replay.core.ChunkUploader
 import dev.ouo.replay.core.FileReplayStateStore
 import dev.ouo.replay.core.ReplayDelivery
 import dev.ouo.replay.core.ReplayEndReason
@@ -18,6 +17,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -27,41 +27,40 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object OuoReplay {
   private val main = Handler(Looper.getMainLooper())
-  private var sharedUploader: ChunkUploader? = null
-  private var sharedDelivery: ReplayDelivery? = null
+  private val deliveries = HashMap<File, ReplayDelivery>()
+  internal val legacyDeleted = AtomicBoolean()
   @Volatile private var recorder: ReplayRecorder? = null
   private val counters = ConcurrentHashMap<String, AtomicInteger>()
 
   /**
-   * The process's one chunk uploader, made from the first config that asks (two uploaders on one
-   * folder would send the same files). Its endpoint, credential and `holdUploads` stay for the process.
+   * The process's one OTLP replay queue of a folder (two would send the same files), in
+   * `outbox-otlp` under [directory]. A later start of the same process retargets it to its own URL,
+   * credential and transport.
    */
-  @Synchronized
-  internal fun uploader(context: Context, config: OuoReplayConfig): ChunkUploader =
-    sharedUploader ?: ChunkUploader(
-      config.endpoint,
-      config.projectId,
-      config.projectToken,
-      File(OuoReplayConfig.directory(context.applicationContext), "outbox"),
-      ChunkUploader.Config(hold = config.holdUploads),
-      logger = ReplayRecorder.logger(config.debug),
-    ).also { sharedUploader = it }
-
-  /**
-   * The process's one OTLP replay queue (two on one folder would send the same files), in
-   * `outbox-otlp` beside the legacy outbox. It sends with the `Authorization` the chunk uploader
-   * sends; a later start of the same process retargets it to its own URL and credential.
-   */
-  @Synchronized
-  internal fun delivery(context: Context, config: OuoReplayConfig, options: ReplayOTLPOptions): ReplayDelivery {
+  internal fun delivery(directory: File, config: OuoReplayConfig, options: ReplayOTLPOptions): ReplayDelivery = synchronized(deliveries) {
     val authorization = if (config.projectId.isNotEmpty() && config.projectToken.isNotEmpty()) basicAuthorization(config.projectId, config.projectToken) else ""
-    return sharedDelivery?.also { it.retarget(options.logsUrl, authorization) }
+    deliveries[directory]?.also { it.retarget(options.logsUrl, authorization, config.transport) }
       ?: ReplayDelivery(
         options.logsUrl,
         authorization,
-        File(OuoReplayConfig.directory(context.applicationContext), ReplayDelivery.DIRECTORY_NAME),
+        File(directory, ReplayDelivery.DIRECTORY_NAME),
+        transport = config.transport,
         logger = ReplayRecorder.logger(config.debug),
-      ).also { sharedDelivery = it }
+      ).also { deliveries[directory] = it }
+  }
+
+  /**
+   * What the upload path before OTLP left on the device (its queue, the open chunk, the sequence
+   * file): nothing sends it any more. Looked for once per process, never on the main thread.
+   */
+  internal fun deleteLegacyFiles(context: Context) {
+    if (!legacyDeleted.compareAndSet(false, true)) return
+    try {
+      val dir = OuoReplayConfig.directory(context)
+      for (name in listOf("outbox", "open-chunk.jsonl", "seq.json")) File(dir, name).deleteRecursively()
+    } catch (e: Throwable) {
+      count("replay.errors")
+    }
   }
 
   /** Counts something the SDK dropped or could not do (ERR-7), reported by [diagnostics]. */
@@ -85,12 +84,15 @@ object OuoReplay {
   /** Starts capturing; [activity] is the one on screen now, if the host knows it. Replaces a previous start. */
   @JvmStatic
   @JvmOverloads
-  fun start(context: Context, config: OuoReplayConfig, activity: Activity? = null) {
+  fun start(context: Context, config: OuoReplayConfig, activity: Activity? = null) = start(context, config) { activity }
+
+  /** [activity] is asked on the main thread: between a call from another one and the start, a screen can come up. */
+  internal fun start(context: Context, config: OuoReplayConfig, activity: () -> Activity?) {
     val app = context.applicationContext as? Application ?: return
     onMain {
       recorder?.stop()
       recorder = null
-      recorder = ReplayRecorder(app, config, activity).also { it.start() }
+      recorder = ReplayRecorder(app, config, activity()).also { it.start() }
     }
   }
 
@@ -121,7 +123,7 @@ object OuoReplay {
    */
   @JvmStatic fun unmask(reactTag: Int) = ReplayMaskRegistry.shared.unmask(reactTag)
 
-  /** Stops and ends the stream with `ouo.replay.ended` and this reason (the OTLP recorder; the legacy recorder just stops). */
+  /** Stops, releases the window observers and ends the stream with `ouo.replay.ended` and this reason. */
   @JvmStatic
   fun stop(reason: ReplayEndReason) = onMain {
     recorder?.stop(reason)
@@ -129,18 +131,19 @@ object OuoReplay {
   }
 
   /**
-   * Deletes replay records not yet accepted by the collector and stops the OTLP recorder without
-   * an end record (consent withdrawn, PRV-4). [completion] runs, on another thread, when the files
-   * are gone.
+   * Deletes replay records not yet accepted by the collector and stops the recorder without an
+   * end record (consent withdrawn, PRV-4). [directory]: the one of the config, when it names one.
+   * [completion] runs, on another thread, when the files are gone.
    */
   @JvmStatic
   @JvmOverloads
-  fun discardPending(context: Context, completion: (() -> Unit)? = null) {
+  fun discardPending(context: Context, directory: File? = null, completion: (() -> Unit)? = null) {
     val app = context.applicationContext
     val finish = {
       try {
-        val existing = synchronized(this) { sharedDelivery }
-        val dir = OuoReplayConfig.directory(app)
+        val dir = directory ?: OuoReplayConfig.directory(app)
+        val existing = synchronized(deliveries) { deliveries[dir] }
+        deleteLegacyFiles(app)
         if (existing != null) existing.discardPending() else ReplayDelivery.discardPending(File(dir, ReplayDelivery.DIRECTORY_NAME))
         FileReplayStateStore(File(dir, FileReplayStateStore.FILE_NAME)).clear()
       } catch (e: Throwable) {
@@ -175,6 +178,21 @@ object OuoReplay {
     return out
   }
 
+  /**
+   * The process is crashing: the open chunk is on disk when this returns true, ending at the crash,
+   * and the next launch sends it (mobile SDK spec C8.3). For an uncaught exception handler, on
+   * whatever thread it runs, the main one included. It waits at most [timeoutMs] and never throws;
+   * false means there was nothing to store or no time to.
+   */
+  @JvmStatic
+  @JvmOverloads
+  fun crashed(timeoutMs: Long = 1000): Boolean =
+    try {
+      recorder?.crashed(timeoutMs) ?: false
+    } catch (e: Throwable) {
+      false
+    }
+
   /** Stops capturing and flushes; frames are not captured until [resume]. */
   @JvmStatic fun pause() = onMain { recorder?.pause() }
 
@@ -205,38 +223,21 @@ object OuoReplay {
   }
 
   /**
-   * The session rotated. Legacy: flushes the old session's chunk and restarts seq at 0 for [newId].
-   * OTLP: the stream ends with `session_end` and a new replay starts for [newId].
+   * The session rotated: the stream ends with `session_end` and a new replay starts for [newId].
    */
   @JvmStatic fun sessionDidRotate(newId: String) = onMain { recorder?.sessionDidRotate(newId) }
 
   /** A new screen is showing: its frame in `navigation` mode. */
   @JvmStatic fun screenDidChange() = onMain { recorder?.screenDidChange() }
 
-  /** Stops everything and releases the window observers. Over OTLP the stream ends with `ouo.replay.ended`, reason `stop`. */
+  /** The user sent feedback (mobile SDK spec C10): a frame of the screen as it is now, with reason `feedback`, kept even when nothing changed. */
+  @JvmStatic fun frameForFeedback() = onMain { recorder?.frameForFeedback() }
+
+  /** [stop] with reason `stop`. */
   @JvmStatic
   fun stop() {
     stop(ReplayEndReason.STOP)
   }
-
-  /**
-   * Sends the replay chunk a crash, ANR kill or force stop left open in the previous run, whether or
-   * not this run records. [start] does it too; only the first call in a process recovers. (The
-   * legacy path; over OTLP the stream the previous run left open is ended by the next [start].)
-   */
-  @JvmStatic
-  @JvmOverloads
-  fun recoverPendingChunk(context: Context, config: OuoReplayConfig, crashSessionId: String? = null, crashAt: Long? = null) =
-    ReplayRecorder.recoverSpool(context, config, crashSessionId, crashAt)
-
-  /** Finished sessions whose chunks wait on the device (`holdUploads`), after the previous run's open chunk was recovered. */
-  @JvmStatic
-  fun heldSessions(context: Context, config: OuoReplayConfig, completion: (List<ChunkUploader.HeldSession>) -> Unit) =
-    ReplayRecorder.afterRecovery(context, config) { completion(uploader(context, config).heldSessions()) }
-
-  /** Sends ([keep]) or deletes a held session's chunks. */
-  @JvmStatic
-  fun releaseHeld(context: Context, config: OuoReplayConfig, sessionId: String, keep: Boolean) = uploader(context, config).release(sessionId, keep)
 
   private fun onMain(block: () -> Unit) {
     tryMain(block)

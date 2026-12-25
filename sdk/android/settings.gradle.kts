@@ -16,4 +16,7 @@ dependencyResolutionManagement {
   }
 }
 rootProject.name = "ouo11y-android"
-include(":replay-core", ":replay-sentry-core", ":replay", ":signals-core", ":signals")
+include(":replay-core", ":replay-sentry-core", ":replay", ":signals-core", ":signals", ":sdk-core", ":sdk")
+
+// The golden app and the overhead benchmark. Not published.
+include(":sample")
