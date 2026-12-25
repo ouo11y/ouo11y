@@ -122,7 +122,7 @@ It is never made global. Another OpenTelemetry SDK in the same app keeps working
   Not covered, because the SDK cannot see it: what a view that *contains* other views draws itself, a custom `Drawable` set as a background, a view that was already in a `ViewOverlay` when recording began, a view that is added and animated out between two frames, and the picture of a leaving screen that some transitions fade out (`androidx.transition`, `MaterialContainerTransform`, shared elements). Use `mask` or `hideScreen()` there.
 
 - **URLs** lose credentials, fragments and every query value before they are recorded. Keep some with `urlQueryAllow`.
-- **Consent**: with `consentRequired = true` nothing is written or sent until `Ouo.setConsent(true)`. `setConsent(false)` deletes what was not sent.
+- **Consent**: with `consentRequired = true` nothing is written or sent until `Ouo.setConsent(true)`. `setConsent(false)` deletes what was not sent. Until the answer, the app's own requests to `propagateTo` do carry a `traceparent` (ids that are random for each request and stored nowhere), and never `baggage`.
 - **`beforeSend`** sees every record last (a failed span's error message is its `body`) and can change or drop it.
 
 ## Safety
