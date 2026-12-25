@@ -20,12 +20,14 @@ final class FakeTransport: ChunkTransport {
     private var stored: [Sent] = []
     var sent: [Sent] { lock.withLock { stored } }
     var responses: [Result<ChunkResponse, Error>] = []
+    /// The answer once `responses` is used up.
+    var otherwise: Result<ChunkResponse, Error> = .success(202)
     var onSend: (() -> Void)?
 
     func send(_ request: URLRequest, completion: @escaping (Result<ChunkResponse, Error>) -> Void) {
         lock.lock()
         stored.append(Sent(request: request, body: request.httpBody ?? Data()))
-        let result = responses.isEmpty ? Result<ChunkResponse, Error>.success(202) : responses.removeFirst()
+        let result = responses.isEmpty ? otherwise : responses.removeFirst()
         lock.unlock()
         onSend?()
         DispatchQueue.global().async { completion(result) }

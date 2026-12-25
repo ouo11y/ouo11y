@@ -178,7 +178,7 @@ import Testing
     @Test func AnUploaderThatAlwaysFailsKeepsRecordsOnDiskAndCaptureRunning() async throws {
         let dir = tempReplayDir("otlp")
         let transport = FakeTransport()
-        transport.responses = Array(repeating: .failure(TransportError()), count: 500)
+        transport.otherwise = .failure(TransportError())
         let delivery = ReplayDelivery(
             logsUrl: URL(string: "http://localhost:4318/v1/logs")!, authorization: "", directory: dir,
             config: ReplayDelivery.Config(retryDelay: { _ in 0.005 }), transport: transport
