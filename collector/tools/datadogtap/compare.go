@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,9 @@ func diffHeaders(a, b map[string][]string) []string {
 	return out
 }
 
+// unreachable is the bridge's own answer when it cannot reach the upstream (spec section 3.3).
+const unreachable = `{"errors":["upstream unreachable"]}`
+
 func key(c capture) string {
 	path, query := target(c.req.Path, c.req.RawQuery)
 	return c.req.Method + " " + path + "?" + query + " " + c.req.BodySHA256
@@ -99,7 +103,7 @@ func compare(args []string, w io.Writer) int {
 	for _, ca := range a {
 		list := byKey[key(ca)]
 		if len(list) == 0 {
-			if ca.resp.Status == 0 { // dropped before the upstream saw it: the SDK retries
+			if ca.resp.Status == 0 || ca.resp.Status == http.StatusServiceUnavailable && ca.resp.Body == unreachable { // the SDK sends it again
 				dropped++
 				continue
 			}

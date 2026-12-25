@@ -52,7 +52,7 @@ OUO_DATADOG_UPSTREAM=http://host.docker.internal:4600 ../../deploy/envs/ouo-env 
 ```
 
 ```bash
-eval "$(../../deploy/envs/ouo-env env)" && export BRIDGE_URL=$OUO_DATADOG_URL TAP_PORT=4600
+eval "$(../../deploy/envs/ouo-env env "$(../../deploy/envs/ouo-env slug)")" && export BRIDGE_URL=$OUO_DATADOG_URL TAP_PORT=4600
 ```
 
 ```bash

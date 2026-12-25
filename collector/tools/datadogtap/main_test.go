@@ -145,6 +145,20 @@ func TestCompareFindsDifferences(t *testing.T) {
 	}
 }
 
+// Only the bridge's own 503 explains a request that Datadog never got.
+func TestCompareWhileUpstreamDown(t *testing.T) {
+	for body, want := range map[string]int{unreachable: 0, `{"errors":["other"]}`: 1} {
+		a, b := t.TempDir(), t.TempDir()
+		tp := newTap(a, nil, nil)
+		tp.write(filepath.Join(a, "000001"), "request.json", mustJSON(recordedRequest{Seq: 1, Method: "POST", Path: "/"}))
+		tp.write(filepath.Join(a, "000001"), "response.json", mustJSON(recordedResponse{Status: 503, Body: body}))
+		var out bytes.Buffer
+		if code := compare([]string{a, b}, &out); code != want {
+			t.Errorf("%s: exit %d\n%s", body, code, out.String())
+		}
+	}
+}
+
 // An unreachable upstream must look like a dropped connection, not like a 502.
 func TestForwardUpstreamDown(t *testing.T) {
 	up, _ := url.Parse("http://127.0.0.1:1")
