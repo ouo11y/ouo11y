@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -114,7 +116,7 @@ func compare(args []string, w io.Writer) int {
 		cb := list[0]
 		byKey[key(ca)] = list[1:]
 		matched++
-		for _, d := range diffHeaders(ca.req.Header, cb.req.Header) {
+		for _, d := range diffHeaders(framed(ca.req, cb.req), cb.req.Header) {
 			fmt.Fprintf(w, "HEADER   A#%d vs B#%d %s\n", ca.req.Seq, cb.req.Seq, d)
 			problems++
 		}
@@ -136,6 +138,19 @@ func compare(args []string, w io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// framed returns A's request headers, with the length of its body when the SDK
+// sent it in chunks (dd-sdk-android does) and the bridge, which has it whole,
+// with its length. That is framing between two hops, not content.
+func framed(a, b recordedRequest) map[string][]string {
+	length := []string{strconv.Itoa(a.BodyLen)}
+	if a.Header["Content-Length"] != nil || !slices.Equal(b.Header["Content-Length"], length) {
+		return a.Header
+	}
+	out := maps.Clone(a.Header)
+	out["Content-Length"] = length
+	return out
 }
 
 // withLength returns B's response headers with A's Content-Length when B

@@ -44,7 +44,7 @@ A record's attributes are at most 48 KiB together, because Loki refuses more tha
 
 The target is the request's own path and query, or those in `ddforward`, percent-decoded once. It must be `/api/v<digits>/` followed by letters, digits, `.`, `_`, `-` and `/`, already in its shortest form, with a query of printable ASCII. Anything else, and any request with `ddforwardSubdomain`, is answered `404` and not forwarded. The scheme and host are the project's `upstream`. A path in front of `?ddforward=` is ignored, so the bridge can live under a path of the app's own domain.
 
-Everything else follows [sentry-bridge.md section 2](sentry-bridge.md#2-forwarding): body and query byte for byte, end-to-end headers except `Cookie`, the client address appended to `X-Forwarded-For`, the answer streamed back unchanged. A client that hangs up after sending (a beacon) does not cancel the forward.
+Everything else follows [sentry-bridge.md section 2](sentry-bridge.md#2-forwarding): body and query byte for byte, end-to-end headers except `Cookie`, the client address appended to `X-Forwarded-For`, the answer streamed back unchanged. A body that came in chunks (dd-sdk-android) goes on with its `Content-Length`: the bytes are the same, the framing is per hop. A client that hangs up after sending (a beacon) does not cancel the forward.
 
 ### 3.3 Answers
 

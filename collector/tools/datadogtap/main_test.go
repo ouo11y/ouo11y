@@ -145,6 +145,22 @@ func TestCompareFindsDifferences(t *testing.T) {
 	}
 }
 
+// A chunked body may go on with its length, but only with the right one.
+func TestCompareChunked(t *testing.T) {
+	for length, want := range map[string]int{"5": 0, "6": 1} {
+		a, b := t.TempDir(), t.TempDir()
+		for dir, h := range map[string]map[string][]string{a: {"X": {"1"}}, b: {"X": {"1"}, "Content-Length": {length}}} {
+			tp := newTap(dir, nil, nil)
+			tp.write(filepath.Join(dir, "000001"), "request.json", mustJSON(recordedRequest{Seq: 1, Method: "POST", Path: "/", BodyLen: 5, Header: h}))
+			tp.write(filepath.Join(dir, "000001"), "response.json", mustJSON(recordedResponse{Status: 202}))
+		}
+		var out bytes.Buffer
+		if code := compare([]string{a, b}, &out); code != want {
+			t.Errorf("length %s: exit %d\n%s", length, code, out.String())
+		}
+	}
+}
+
 // Only the bridge's own 503 explains a request that Datadog never got.
 func TestCompareWhileUpstreamDown(t *testing.T) {
 	for body, want := range map[string]int{unreachable: 0, `{"errors":["other"]}`: 1} {

@@ -51,13 +51,21 @@ until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
   sleep 2
 done
 
+# center <attribute value>: the middle of the first view in screen.xml that has it.
+center() {
+  tr '>' '\n' <"$work/screen.xml" | grep -F "=\"$1\"" |
+    sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1 | awk '{print int(($1+$3)/2), int(($2+$4)/2)}' || true
+}
 # press <text> [times]: taps the view with that text or hint, waiting up to 90 s for it.
 press() {
   local xy end=$((SECONDS + 90))
   while :; do
-    xy=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | tr '>' '\n' | grep -F "=\"$1\"" |
-      sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | head -1 | awk '{print int(($1+$3)/2), int(($2+$4)/2)}') || true
+    adb exec-out uiautomator dump /dev/tty >"$work/screen.xml" 2>/dev/null || true
+    xy=$(center "$1")
     [ -z "$xy" ] || break
+    # On a busy machine one of the system's own apps stops responding, and its dialog covers everything: "Wait".
+    xy=$(center android:id/aerr_wait)
+    [ -z "$xy" ] || { echo "closing a system dialog"; adb shell input tap $xy; }
     [ $SECONDS -lt $end ] || { echo "no view with text '$1'"; return 1; }
     sleep 1
   done
