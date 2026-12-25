@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -50,6 +50,7 @@ const sample = () => {
   const mem = sh(`dumpsys meminfo ${APP}`);
   samples.push({
     minute: +((Date.now() - began) / 60_000).toFixed(1),
+    host_load: +loadavg()[0].toFixed(1),
     pss_kb: +/TOTAL PSS:\s+(\d+)/.exec(mem)[1],
     java_kb: +/Java Heap:\s+(\d+)/.exec(mem)[1],
     views: +/Views:\s+(\d+)/.exec(mem)[1],

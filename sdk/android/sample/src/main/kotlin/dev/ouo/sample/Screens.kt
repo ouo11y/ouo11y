@@ -20,11 +20,10 @@ import android.widget.TextView
 /** A box that changes colour twice a second, so replay has something to record on a still screen. */
 abstract class PulseActivity(private val layout: Int) : Activity() {
   private val main = Handler(Looper.getMainLooper())
-  private var on = false
+  private var step = 0
   private val pulse = object : Runnable {
     override fun run() {
-      on = !on
-      findViewById<View>(R.id.pulse)?.setBackgroundColor(if (on) Color.rgb(230, 90, 40) else Color.rgb(40, 110, 230))
+      findViewById<View>(R.id.pulse)?.setBackgroundColor(COLORS[step++ % COLORS.size])
       main.postDelayed(this, 500)
     }
   }
@@ -49,6 +48,8 @@ abstract class PulseActivity(private val layout: Int) : Activity() {
   protected fun open(next: Class<*>) = startActivity(Intent(this, next))
 
   private companion object {
+    /** Five: two would repeat every second, as often as replay looks, and a still screen would seem not to change. */
+    val COLORS = intArrayOf(Color.rgb(230, 90, 40), Color.rgb(40, 110, 230), Color.rgb(40, 170, 90), Color.rgb(150, 60, 200), Color.rgb(240, 200, 40))
     val LABELS = mapOf(R.id.open_products to "open-products", R.id.product_1 to "product-1", R.id.cart_items to "cart-items", R.id.finish to "finish")
   }
 }

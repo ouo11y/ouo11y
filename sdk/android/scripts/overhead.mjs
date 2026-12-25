@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -24,6 +24,17 @@ const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "
 const sh = (c) => adb("shell", c);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (v) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+/** Other jobs on the host slow one variant and not the next: every measurement waits for a calm minute, and the load is kept beside the result. */
+const MAX_LOAD = 15;
+const load = [];
+async function calm() {
+  for (let i = 0; loadavg()[0] >= MAX_LOAD; i++) {
+    if (i === 60) throw new Error(`the load stayed over ${MAX_LOAD} for 10 minutes`);
+    await sleep(10_000);
+  }
+  load.push(+loadavg()[0].toFixed(1));
+}
 
 const PORT = 18329;
 let sent = { requests: 0, bytes: 0 };
@@ -100,10 +111,11 @@ for (const v of VARIANTS.slice(0, 2)) {
   }
 }
 const order = (i) => VARIANTS.map((_, k) => VARIANTS[(k + i) % VARIANTS.length]);
-for (let i = 0; i < +args.starts; i++) for (const v of order(i)) await start(v, results[v.name]);
-for (let i = 0; i < +args.scrolls; i++) for (const v of order(i)) await scroll(v, results[v.name]);
+for (let i = 0; i < +args.starts; i++) for (const v of order(i)) { await calm(); await start(v, results[v.name]); }
+for (let i = 0; i < +args.scrolls; i++) for (const v of order(i)) { await calm(); await scroll(v, results[v.name]); }
 sink.close();
 
 const summary = Object.fromEntries(VARIANTS.map((v) => [v.name, { apk_bytes: statSync(path.join(apks, v.apk)).size, ...Object.fromEntries(Object.entries(results[v.name]).map(([k, x]) => [k, x.length ? median(x) : null])) }]));
 console.table(summary);
-if (args.out) writeFileSync(args.out, JSON.stringify({ taken: new Date().toISOString(), compile: args.compile, starts: +args.starts, scrolls: +args.scrolls, summary, results }, null, 2));
+console.log(`load of the host: ${Math.min(...load)} to ${Math.max(...load)}`);
+if (args.out) writeFileSync(args.out, JSON.stringify({ taken: new Date().toISOString(), compile: args.compile, starts: +args.starts, scrolls: +args.scrolls, load: [Math.min(...load), Math.max(...load)], summary, results }, null, 2));

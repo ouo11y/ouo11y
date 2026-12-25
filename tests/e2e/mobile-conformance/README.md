@@ -41,7 +41,7 @@ The app's `endpoint` is the proxy: `http://localhost:18328` on an iOS simulator,
 Three flat screens, tracked as `Home`, `Products` and `Cart` (`url.path` is `/Home`, `/Products`, `/Cart`). `Home` is the first screen.
 
 - **Labels** (accessibility identifier, test id or `trackTap` name, whichever the SDK reads as `ouo.ui.target`): `open-products` on Home, `product-1` on Products, `cart-items` and `finish` on Cart.
-- **Pulse**: every screen shows a plain coloured box of 48 x 48 points, with no text and no image, that changes colour every 500 ms in one step, not animated. Without it a still screen sends no replay frames, and C8.3 and C10.1 cannot pass.
+- **Pulse**: every screen shows a plain coloured box of 48 x 48 points, with no text and no image, that changes colour every 500 ms in one step, not animated, through at least five colours: two repeat every second, as often as replay looks, and frames can seem equal. Without it a still screen sends no replay frames, and C8.3 and C10.1 cannot pass.
 - **For C8.2**, Home also shows a text, a text input, an image and a web view.
 - The app gets the scenario, the run id and the proxy's address as launch arguments.
 

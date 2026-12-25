@@ -52,7 +52,7 @@ The reviewer broke the first version with probes; each is now a test (`MovedView
 - `release-android.yml` has not run on GitHub before this PR; nothing was published.
 - The React Native module was compiled, not run on a device, after the replay changes.
 - Compose: run on 1.7.6 with material3 1.3.1 only.
-- Three of seven 20-minute soaks ended in an ANR; the last one passed, on a calm Mac. The app without the SDK has them as often in the same rounds (6 in 587 against 5 in 579), but the numbers are small and frames over 3 s were more common with the SDK (21 against 10). Only a phone can settle it (report, section 4).
+- Four of eight soaks ended in an ANR; the last, planned for 40 minutes, after 17.6. The app without the SDK has them as often in the same rounds (6 in 587 against 5 in 579), but the numbers are small and frames over 3 s were more common with the SDK (21 against 10). Only a phone can settle it (report, section 4).
 - A view that was in a `ViewOverlay` before recording began, and pictures of views that transitions draw, are not masked (README, Privacy).
 - No CI job compiles the React Native module's Kotlin against these sources; it was done by hand in a host app.
 
