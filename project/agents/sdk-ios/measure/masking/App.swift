@@ -264,7 +264,7 @@ final class Runner {
             window.rootViewController = page == 13 || page == 17 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || (17...19).contains(page) ? 40 : page == 25 ? 300 : page < 20 ? 4 : 1) {
+            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || (17...19).contains(page) ? 40 : page == 25 ? 120 : page < 20 ? 4 : 1) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)
