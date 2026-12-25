@@ -483,6 +483,7 @@ final class OTLPReplayRecorder {
         let look = PixelLook(image: snap.image, rects: snap.rects, width: Double(bounds.width), height: Double(bounds.height), scale: Double(snap.scale), reason: reason)
         let mainSeconds = ProcessInfo.processInfo.systemUptime - start
         pacer.spent(mainSeconds, now: start)
+        OuoReplay.captureStats.record(millis: mainSeconds * 1000)
         captureInFlight = true
         let stream = self.stream
         let logger = self.logger
