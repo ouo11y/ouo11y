@@ -1,6 +1,6 @@
 # ADR-0034 Native iOS SDK: one dependency-free core with the rules of the React Native SDK
 
-Status: **proposed** (2026-12-23, iOS SDK session). Checklist N105, N107, N94, N101; continues [ADR-0016](../adr-archive/0016-native-ios-sdk.md).
+Status: **proposed** (2026-12-23, iOS SDK session). Checklist N105, N107, N94, N101; continues [ADR-0016](../adr-archive/0016-opentelemetry-in-process.md).
 
 ## 1. Context
 
