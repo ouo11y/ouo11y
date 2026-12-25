@@ -26,6 +26,9 @@ public struct ViewNode: Sendable {
     /// A `CATransition` runs on the layer: the screen shows what was in it before, and the tree has only what is
     /// in it now (`UIView.transition` cross-dissolves). No frame, whatever is inside.
     public var transitioning = false
+    /// Where the screen shows it, when that is not `frameInWindow`: it, or something it is in, is on its way.
+    /// Only needed where `frameInWindow` is empty or outside the window.
+    public var shownFrame: CGRect?
     /// The walk stopped at its depth limit with subviews left unvisited.
     public var truncated: Bool
     public var children: [ViewNode]
@@ -193,6 +196,10 @@ public struct RedactionPlanner: Sendable {
         return out
     }
 
+    /// How far something may travel between the picture and the look at the tree, in points: a quick swipe away
+    /// makes 20 to 30 in a display frame.
+    static let travel: CGFloat = 64
+
     /// Where the walk is: outside bars, inside a system bar, or inside a SwiftUI item in a bar.
     private enum Bar { case none, bar, item }
 
@@ -204,9 +211,11 @@ public struct RedactionPlanner: Sendable {
         // navigation bars report an empty frame while their text child draws). Only a node with a
         // visible rectangle of its own can cover its subtree; otherwise keep walking.
         let visible = !(clipped.isNull || clipped.isEmpty)
+        // Text that slides out or shrinks away is already where it goes in the tree, and still on the screen.
+        let leaving = !visible && node.shownFrame.map { $0.insetBy(dx: -Self.travel, dy: -Self.travel).intersects(window) } ?? false
         // Before every rule and override: what the screen still shows may have been a password or marked to be
         // masked, and it is not in the tree any more. Before `hidden` too: hiding may be what it shows.
-        if node.transitioning, visible || node.frameInWindow.isEmpty { return false }
+        if node.transitioning, visible || leaving || node.frameInWindow.isEmpty { return false }
         // Hidden or transparent views hide their whole subtree, unless still fading out.
         if node.hidden || (node.alpha <= 0.01 && !node.animating) { return true }
         let forced = node.accessibilityIdentifier == RedactionRules.maskIdentifier || node.maskOverride == .mask
@@ -224,8 +233,8 @@ public struct RedactionPlanner: Sendable {
         let chrome = bar == .bar && RedactionRules.drawingClasses.contains(node.className)
         let byClass = !unmasked && matches(node, masked) && !chrome
         let secure = rules.strict && node.secure
-        if visible, forced || node.truncated || byClass || secure {
-            if moving { return false }
+        if visible || leaving, forced || node.truncated || byClass || secure {
+            if moving || leaving { return false }
             var area = Area(id: node.id, rect: clipped)
             area.byClass = !forced && !node.truncated && !secure
             out.append(area)

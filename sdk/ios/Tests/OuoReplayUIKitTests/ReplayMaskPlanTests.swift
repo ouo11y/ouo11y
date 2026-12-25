@@ -464,6 +464,29 @@ import OuoReplayCore
         #expect(atRest(w) == .mask([]))
     }
 
+    /// A toast, a menu, a card: at its end in the tree from the first moment, and still on the screen.
+    @Test(arguments: ["itself", "its container", "shrinks", "a layer"]) func TextThatLeavesTheWindowDropsTheFrame(_ how: String) async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let box = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 100)), text = label("Card ending 4242", CGRect(x: 10, y: 10, width: 200, height: 20))
+        if how == "a layer" { box.layer.addSublayer(text.layer) } else { box.addSubview(text) }
+        w.rootViewController!.view.addSubview(box)
+        #expect(rects(atRest(w)).count == 1)
+        CATransaction.flush()
+        UIView.animate(withDuration: 0.6, delay: 0, options: .curveLinear) {
+            switch how {
+            case "itself": text.frame.origin.x = 900
+            case "shrinks": text.bounds.size = .zero // a scale of 0 is not animated: the text is gone at once
+            default: box.frame.origin.x = 900
+            }
+        }
+        CATransaction.flush()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        #expect(atRest(w) == .drop)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        #expect(atRest(w) == .mask([]))
+    }
+
     /// With every group off, a view the app marked and a password are masked still, and so while they fade out.
     @Test(arguments: [true, false]) func ACrossDissolveOfAMarkedViewDropsTheFrameWithEveryGroupOff(_ marked: Bool) {
         ReplayMaskRegistry.shared.reset()

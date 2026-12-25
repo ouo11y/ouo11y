@@ -39,6 +39,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - Text removed, hidden or replaced in the run loop pass of a capture was readable: the picture is one pass behind the view tree. A frame now waits until every pass for 50 ms saw the same things to mask; that rule replaced the code that watched for motion. See the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
 - Text used as a `mask` (a SwiftUI gradient text on iOS 26, a label as `view.mask`) was readable (CI on iOS 26.4 found it).
 - Text hidden, removed or replaced with a cross-dissolve was readable for as long as it ran. A visible layer with a `CATransition` gives no frame.
+- Text on its way out of the window (a toast, a marquee, a card that shrinks away) was readable: the tree has its end place. The screen's place counts too now.
 - SwiftUI screens with a colour, a gradient or a bottom toolbar were black in the replay. The gallery limits that now.
 - `pixel/video` recorded once per process: the recorder was gone before its last segment was written.
 - The measuring apps were stamped with the iOS 15 and 16 SDK, so they showed only SwiftUI's old drawing. `measure/stamp.sh` sets it, and the gallery runs in both forms. Masks reach out to whole pixels (the Android session's finding).

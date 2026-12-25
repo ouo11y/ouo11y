@@ -294,4 +294,23 @@ import Testing
             #expect(planner.areas(for: box, window: window) == [], "not on the screen")
         }
     }
+
+    /// In the tree it is where it goes, on the screen where it comes from.
+    @Test func MaskedContentOnItsWayOutOfTheWindowDropsTheFrame() {
+        let window = CGRect(x: 0, y: 0, width: 100, height: 200)
+        let planner = RedactionPlanner()
+        for end in [CGRect(x: 200, y: 50, width: 80, height: 20), .zero] {
+            var text = ViewNode(className: "UILabel", frameInWindow: end)
+            #expect(planner.areas(for: text, window: window) == [], "it is there, and at rest")
+            text.shownFrame = CGRect(x: 40, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, children: [text]), window: window) == nil)
+            text.shownFrame = CGRect(x: 110, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: text, window: window) == nil, "the picture is a frame older")
+            text.shownFrame = CGRect(x: 180, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: text, window: window) == [])
+            var plain = ViewNode(className: "UIView", frameInWindow: end)
+            plain.shownFrame = CGRect(x: 40, y: 50, width: 80, height: 20)
+            #expect(planner.areas(for: plain, window: window) == [], "nothing to mask")
+        }
+    }
 }

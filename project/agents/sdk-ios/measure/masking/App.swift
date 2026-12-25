@@ -84,6 +84,7 @@ struct Gallery: View {
                 Self.gradient.frame(width: 300, height: 50).mask(Text("secret mask").font(.title))
                 Text("secret clipped").font(.title).padding().background(.yellow).clipShape(Capsule())
             }
+        case 18, 19: Leaves(kind: page)
         case 20...: Ordinary(page: page)
         case 11, 12: Blinks(remove: page == 11)
         default:
@@ -143,6 +144,27 @@ struct Jumps: View {
         }
         .font(.title).frame(height: 600, alignment: .top)
         .onReceive(tick) { _ in withAnimation(.easeInOut(duration: 0.4)) { on.toggle() } }
+    }
+}
+
+/// Text whose place in the tree is outside the window, or no place at all, while the screen shows it on its way.
+struct Leaves: View {
+    let kind: Int
+    @State var on = false
+    let tick = Timer.publish(every: 0.7, on: .main, in: .common).autoconnect()
+    var body: some View {
+        VStack(spacing: 60) {
+            if kind == 18 {
+                Text("secret marquee").offset(x: on ? 420 : -420).animation(.linear(duration: 1.5).repeatForever(autoreverses: false), value: on)
+            } else {
+                Text("secret toast").offset(y: on ? -600 : 0)
+                Text("secret shrinks").scaleEffect(on ? 0 : 1)
+                VStack { Text("secret menu"); Text("secret item") }.background(.yellow).offset(x: on ? -500 : 0)
+            }
+        }
+        .font(.title).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { if kind == 18 { on = true } }
+        .onReceive(tick) { _ in if kind == 19 { withAnimation(.easeIn(duration: 0.5)) { on.toggle() } } }
     }
 }
 
@@ -224,12 +246,12 @@ final class Runner {
     @MainActor func run() async {
         let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, _ in self?.pass() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        for page in Array(0...13) + Array(16...17) + Array(20...24) {
+        for page in Array(0...13) + Array(16...19) + Array(20...24) {
             window.rootViewController?.dismiss(animated: false)
             window.rootViewController = page == 13 || page == 17 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || page == 17 ? 40 : page < 20 ? 4 : 1) {
+            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || (17...19).contains(page) ? 40 : page < 20 ? 4 : 1) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)

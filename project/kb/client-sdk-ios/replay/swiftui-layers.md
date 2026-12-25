@@ -58,6 +58,10 @@ iOS 26 draws `Text(...).foregroundStyle(LinearGradient)` as a gradient layer wit
 
 `UIView.transition(with:options:.transitionCrossDissolve)` and a bare `CATransition` draw the **old** content of the layer for as long as they run, 0.35 s as a rule. The tree has the new content from the first moment and does not change again, so two looks agree and the text that was hidden is readable (the review: 47 of 84 frames). A visible layer with a `CATransition` gives no frame, whatever is inside it, whatever the rules and overrides are (what was there may have been a password), and also when the layer itself is what gets hidden.
 
+## Text that leaves is already gone
+
+An animated view has its **end** place in the tree from the first moment. A toast, a side menu or a marquee that ends outside the window has no rectangle on the screen, and one whose bounds shrink to nothing has no size (a scale of 0 is not animated), so "what is visible and moves" does not see them, and the text was readable on its way out (the review: 7 of 12 frames). For a masked node with no visible place the walk asks the presentation layers, up to the window, where it is shown. In the window, or within 64 pt of it (the picture is a frame older), drops the frame. Content that moves off the screen far away does not.
+
 ## SwiftUI's image view is not always an image
 
 Up to iOS 18, and in an app built with an older SDK, `SwiftUI._UIGraphicsView` also shows a plain `Color`, a gradient or a filled shape. In an app of the iOS 27 SDK its subclass `_UIInheritedView` holds a whole `NavigationStack` with a bottom toolbar. Masked by class name, such a screen is black: 93 to 100 % of it. The layer decides: no contents and a class that only shows a colour, a gradient or glass (`CALayer`, `…GradientLayer`, `…SDFLayer`) is not a picture. An unknown class still is, so masking fails closed. Ordinary screens with all text and images masked are at 7 to 21 % black; the gallery fails above 25 %.

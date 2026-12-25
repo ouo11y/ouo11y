@@ -151,6 +151,7 @@ enum ViewTreeBuilder {
         )
         made.id = id(layer)
         made.transitioning = transitions(layer)
+        made.shownFrame = shownFrame(layer, made.frameInWindow, in: view.window)
         return made
     }
 
@@ -203,6 +204,15 @@ enum ViewTreeBuilder {
         let p = shown.position, q = layer.position, b = shown.bounds, c = layer.bounds
         return max(abs(p.x - q.x), abs(p.y - q.y), abs(b.minX - c.minX), abs(b.minY - c.minY), abs(b.width - c.width), abs(b.height - c.height)) > 0.5
             || !CATransform3DEqualToTransform(shown.transform, layer.transform)
+    }
+
+    /// Where the screen shows a layer that is outside the window by the model, or empty. Nil when the model is right.
+    private static func shownFrame(_ layer: CALayer, _ frame: CGRect, in window: UIWindow?) -> CGRect? {
+        guard let window, !frame.intersects(window.bounds) || frame.isEmpty,
+              let shown = layer.presentation(), let root = window.layer.presentation() else { return nil }
+        let r = shown.convert(shown.bounds, to: root)
+        guard !r.isNull, !r.isEmpty, max(abs(r.minX - frame.minX), abs(r.minY - frame.minY), abs(r.maxX - frame.maxX), abs(r.maxY - frame.maxY)) > 0.5 else { return nil }
+        return r
     }
 
     private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
@@ -260,6 +270,7 @@ enum ViewTreeBuilder {
         )
         made.id = id(layer)
         made.transitioning = transitions(layer)
+        made.shownFrame = shownFrame(layer, made.frameInWindow, in: view.window)
         return made
     }
 }
