@@ -74,5 +74,5 @@ Future<void> main() async {
   _count('http-${r.statusCode}');
   await Ouo.flush();
   await Future<void>.delayed(const Duration(seconds: 2));
-  unawaited(const MethodChannel('golden').invokeMethod<void>('crash'));
+  unawaited(const MethodChannel('golden').invokeMethod<void>('crash', '$_dir/crash_at'));
 }

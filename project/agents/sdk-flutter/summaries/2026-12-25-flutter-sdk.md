@@ -14,9 +14,10 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 - `flutter analyze` clean; 195 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
 - Conformance: 21 of 21 on an Android emulator, 20 of 21 on an iOS simulator. The one failure, C8.3 (the replay of a crashed session), needs the replay core of the Swift pull request.
 - Masking: 0 readable pixels in 61 pictures on Android and 79 on iOS, and in 74 on Android with Skia before the review; the control finds all four colours in a plain screenshot.
-- No leak: 22 minutes of replay with a forced collection every minute stay at 82 to 84 MB.
+- No leak: 14 minutes of scrolling with replay settle at 85 to 91 MB (60 without); 22 minutes of an earlier build with a forced collection every minute stayed at 82 to 84 MB.
+- Cost, repeated on the reviewed code when the Mac was quiet (load 7.0 at most; the soak ran at a median of 6, with a peak of 152 from other work): start 300 → 282 → 332 ms (without, with, with replay), memory 65 → 66 → 81 MB. The first numbers were taken under an unknown load; note the load beside any new ones.
 - Release builds: Android with AGP 9 (both Kotlin plugins, R8, obfuscated), iOS with SwiftPM and with CocoaPods. The example compiles for web and macOS.
-- Next to `sentry_flutter` and `firebase_crashlytics` on Android: 20 of 20, whichever starts first (before the review). Next to `sentry_flutter` on iOS: native crashes in both orders, with consent taken back and given again.
+- Next to `sentry_flutter` and `firebase_crashlytics` on Android: 20 of 20, whichever starts first. Next to `sentry_flutter` on iOS: native crashes in both orders, with consent taken back and given again.
 
 ## What the device runs found, that unit tests had not
 
