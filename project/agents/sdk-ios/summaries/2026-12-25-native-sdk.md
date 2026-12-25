@@ -21,6 +21,7 @@ Numbers are in the [report](../reports/ios-sdk.html).
 
 ## Bugs the simulator runs found, all fixed
 
+- Every screen shown leaked about 600 bytes (its vitals record and that record's timer held each other). The soak found it.
 - SwiftUI text and images were readable in the replay of an app built with the SDK of iOS 26 or later. **`@ouo11y/react-native` 0.4.0 has this leak** for SwiftUI content and needs a release.
 - A crash lost the last seconds of its replay.
 - What a crash left was not sent when the next session does not record.
@@ -31,6 +32,10 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - The kill switch from the server is not built: no response for it is specified.
 - ouo started after Sentry does not see a signal crash. It is documented and logged, not worked around: that would need a Mach exception port that competes with Sentry's.
 - Dependencies: none in the package. The coexistence harness builds against Sentry, Firebase and opentelemetry-swift because those are what it tests.
+
+## Over the proposed budgets
+
+App size (+658 KiB zipped, 500 proposed), CPU on an idle screen (425 ms a minute, 300 proposed; 2368 with replay, 1000 proposed) and requests (39 a minute, 24 proposed). Idle CPU and requests are as in 0.3; the size grew with the features.
 
 ## Not verified
 

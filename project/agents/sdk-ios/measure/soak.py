@@ -4,14 +4,15 @@
 The collector goes away for two minutes in every six, and the app is sent to the background for ten seconds in every
 five minutes. At the end `leaks` reads the process, which must still be the one that was launched. Every leak counts,
 whatever its name: run it with STEP5_VARIANT=base (the same app without the SDK) to see which are the system's."""
-import collections, json, os, re, statistics, subprocess, sys, tempfile, time
+import atexit, collections, json, os, re, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "../../sdk-state/measure/ios/scripts")
 UDID, BUILD, RESULTS = sys.argv[1:4]
 MINUTES = float(sys.argv[4]) if len(sys.argv) > 4 else 20
 OUT = tempfile.mkdtemp(prefix="ouo-soak-")
-ID = "dev.step5.ouo"
+VARIANT = os.environ.get("STEP5_VARIANT", "ouo")
+ID = f"dev.step5.{VARIANT}"
 
 
 def run(*a, env=None):
@@ -27,9 +28,11 @@ def server():
 
 
 simctl("uninstall", UDID, ID)
-simctl("install", UDID, f"{BUILD}/{os.environ.get('STEP5_VARIANT', 'ouo')}/sim/Bench.app")
+simctl("install", UDID, f"{BUILD}/{VARIANT}/sim/Bench.app")
 up = server()
+atexit.register(lambda: up and up.kill())
 time.sleep(1)
+assert up.poll() is None, "port 47100 is taken"
 launch = lambda *f: simctl("launch", *f, UDID, ID, env={"SIMCTL_CHILD_STEP5_ACTION": "soak", "SIMCTL_CHILD_STEP5_REPLAY": "1", "SIMCTL_CHILD_STEP5_SINK": "http://127.0.0.1:47100"}).split()[-1]
 pid = launch("--terminate-running-process")
 box = simctl("get_app_container", UDID, ID, "data").strip()
