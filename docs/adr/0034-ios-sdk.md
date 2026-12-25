@@ -37,6 +37,12 @@ An optional product that plugs ouo into opentelemetry-swift can be added in its 
 - The session, outbox and replay rules exist once more in Swift. Tests repeat the React Native cases, and `tests/e2e/mobile-conformance` checks the result against a real stack.
 - A remote kill switch is not built: no collector response for it is specified yet (client SDK spec section 8.2).
 
+- Some costs are over the proposed budgets and are accepted for 0.4. The numbers are in the [report](../../project/agents/sdk-ios/reports/ios-sdk.html).
+  - **App size.** No dependency is left to drop; the recorder, the crash handler and their Objective-C parts are the SDK.
+  - **CPU on an idle screen.** Frames are counted with a `CADisplayLink`, which wakes the main thread for every frame, also when nothing moves. Pausing it on a still screen would miss the stall that ends the stillness, so it is a change of its own.
+  - **Requests a minute.** A batch leaves after one second, as in the React Native SDK, so a killed app loses about a second. A longer wait saves radio and loses more.
+  - **A replay capture** holds the main thread for more than a display frame. Nearly all of it is `drawHierarchy`, which UIKit allows only there. Replay is off by default, and a still screen is drawn every 4 s.
+
 ## 5. Rejected
 
 - **Depend on `opentelemetry-swift-core`**: section 3.
