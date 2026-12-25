@@ -1,0 +1,18 @@
+# xcodegen makes the project from this; ../run.mjs calls it. The app under test is built by Flutter.
+name: Journey
+targets:
+  JourneyTests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [JourneyTests.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ouo.golden.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"
+        SWIFT_VERSION: "5.0"
+schemes:
+  Journey:
+    build: { targets: { JourneyTests: [test] } }
+    test: { targets: [JourneyTests] }

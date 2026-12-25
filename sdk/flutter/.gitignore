@@ -1,0 +1,19 @@
+.dart_tool/
+build/
+pubspec.lock
+.flutter-plugins-dependencies
+
+# Copies of sdk/ios and sdk/android, written by tool/sync_native.dart. Published: see .pubignore.
+/ios/ouo11y_flutter/Sources/ouo11y_flutter/Vendor/
+/ios/ouo11y_flutter/Sources/ouo11y_flutter_native/
+/ios/NOTICE
+/ios/THIRD_PARTY_NOTICES
+/android/vendor/
+
+# Swift Package Manager and Gradle
+.build/
+.swiftpm/
+Package.resolved
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties

@@ -1,0 +1,16 @@
+# pub reads this file instead of the .gitignore beside it, so the copies written by
+# tool/sync_native.dart (gitignored) are published: without them the plugin does not compile.
+.dart_tool/
+build/
+pubspec.lock
+.flutter-plugins-dependencies
+.build/
+.swiftpm/
+Package.resolved
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+
+# Development only
+/ios/unit_tests/
+/tool/

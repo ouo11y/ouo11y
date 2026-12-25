@@ -56,11 +56,11 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 
 Every SDK follows the client SDK spec and the golden rule (the app never pays for the SDK's failures, `project/kb/client-sdk-safety/`). Shared first:
 
-- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85).
+- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85). Flutter's driver is in `tests/e2e/mobile-conformance/flutter/` (2026-12-25, by hand).
 - [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases.
 - [ ] B3 Device-cost benchmark ouo vs latest stable Sentry per SDK release, regression blocks the release (`docs/benchmarks.md`, `benchmark.yml`; #206 measures ouo replay over OTLP). **[founder]** approve the gate thresholds. Phone time stays within the budget in `docs/benchmarks.md`.
 - [ ] N50 Mobile replay bytes about 2× Sentry's at matched quality (JPEG frames): compare with `pixel/video` (React Native 0.4) and decide the default per platform.
-- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts).
+- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts). Flutter has it (`ouo.attr.<key>`, `ouo.app.bundle.*`).
 
 ### Browser (`@ouo11y/browser` 0.4.1, npm)
 
@@ -93,7 +93,7 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 ### Flutter
 
-- [ ] N111 Flutter SDK: none exists. Decide scope for the beta (spec subset, replay or not, which OTel Dart base) in an ADR before any code. **[founder]** in or out of the beta.
+- [x] N111 Flutter SDK (founder, 2026-12-23: in): `ouo11y_flutter` in `sdk/flutter` for iOS and Android ([ADR-0032](../../docs/adr/0032-flutter-sdk.md)). **[founder]** publish the first version by hand and set pub.dev's automated publishing ([releasing.md](../../docs/releasing.md), section 8).
 
 ### Debug files CLI (`@ouo11y/sourcemaps`)
 
@@ -144,7 +144,7 @@ Every SDK follows the client SDK spec and the golden rule (the app never pays fo
 
 1. GC1 to GC6: answered yes on 2026-12-04 (no client deployment runs rum-api or the MVP plugin); the founder merged GC1 on 2026-12-04.
 2. Hosted demo location (N99), website domain and host (N112).
-3. Flutter in or out of the beta (N111); Android channel and signing (N109).
+3. Android channel and signing (N109).
 4. Benchmark gate thresholds (B3); Renovate app and disclosure address (B7); source maps in tarballs (B4).
 5. Old stopped compose projects' volumes (`ouo-8a`, `ouo-sb`, `ouo-taps`, `ouo-cmp`, `ouo-flags`): keep or delete (was B2).
 

@@ -1,0 +1,28 @@
+name: ouo11y_flutter
+description: OpenTelemetry-native real user monitoring for Flutter (iOS, Android). Sessions, errors, native crashes, traces, vitals and masked session replay, sent to your own OpenTelemetry Collector.
+version: 0.1.0
+homepage: https://github.com/ouo11y/ouo11y
+repository: https://github.com/ouo11y/ouo11y/tree/main/sdk/flutter
+issue_tracker: https://github.com/ouo11y/ouo11y/issues
+topics: [observability, opentelemetry, monitoring, crash-reporting]
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.ouo.flutter
+        pluginClass: OuoFlutterPlugin
+      ios:
+        pluginClass: OuoFlutterPlugin
