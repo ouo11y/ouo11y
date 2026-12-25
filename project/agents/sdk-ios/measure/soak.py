@@ -2,8 +2,9 @@
 """Runs the bench app's soak and watches what must not grow: memory, threads, open files, files on disk. Needs build.sh first.
     python3 soak.py <udid> <build dir> <results.json> [minutes, 20]
 The collector goes away for two minutes in every six, and the app is sent to the background for ten seconds in every
-five minutes. At the end `leaks` reads the process, which must still be the one that was launched."""
-import json, os, re, statistics, subprocess, sys, tempfile, time
+five minutes. At the end `leaks` reads the process, which must still be the one that was launched. Every leak counts,
+whatever its name: run it with STEP5_VARIANT=base (the same app without the SDK) to see which are the system's."""
+import collections, json, os, re, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "../../sdk-state/measure/ios/scripts")
@@ -26,7 +27,7 @@ def server():
 
 
 simctl("uninstall", UDID, ID)
-simctl("install", UDID, f"{BUILD}/ouo/sim/Bench.app")
+simctl("install", UDID, f"{BUILD}/{os.environ.get('STEP5_VARIANT', 'ouo')}/sim/Bench.app")
 up = server()
 time.sleep(1)
 launch = lambda *f: simctl("launch", *f, UDID, ID, env={"SIMCTL_CHILD_STEP5_ACTION": "soak", "SIMCTL_CHILD_STEP5_REPLAY": "1", "SIMCTL_CHILD_STEP5_SINK": "http://127.0.0.1:47100"}).split()[-1]
@@ -65,6 +66,6 @@ open(f"{OUT}/leaks.txt", "w").write(leaks)
 ends = lambda k: [round(statistics.median(r[k] for r in rows[a:b])) for a, b in ((3, 12), (-9, None))]
 res = {"minutes": MINUTES, "alive": alive, "footprint_mib_by_quarter": [part(i / 4, (i + 1) / 4) for i in range(4)], "threads_start_end": ends("threads"), "fds_start_end": ends("fds"),
        "disk_kib_max": max(r["disk_kib"] for r in rows), "disk_kib_end_online": rows[-1]["disk_kib"], "files_max": max(r["files"] for r in rows),
-       "leaks": int(m[1]) if m else None, "leaked_bytes": int(m[2]) if m else None, "leaks_naming_ouo": len(re.findall(r"(?i)ouo\w*\.", leaks.split("leaks for")[-1])), "out": OUT, "rows": rows}
+       "leaks": int(m[1]) if m else None, "leaked_bytes": int(m[2]) if m else None, "leak_roots": collections.Counter(re.findall(r"^ {4,8}\d+ \([^)]*\) (?:<<|ROOT) ?(?:LEAK|CYCLE): (<\S+|0x)", leaks, re.M)), "out": OUT, "rows": rows}
 json.dump(res, open(RESULTS, "w"), indent=1)
 print(json.dumps({k: v for k, v in res.items() if k != "rows"}, indent=1))

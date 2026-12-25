@@ -6,6 +6,20 @@ import Testing
 /// The risks of the kb's table (project/kb-archive/ios-native-sdk.md), each with a test that fails when the
 /// handling is removed.
 @Suite struct RobustnessTests {
+    /// Every screen used to leave its record behind: the record held the timer, the timer the record.
+    @Test func AScreensRecordIsFreedOnceSent() {
+        var sent = 0
+        let frame: (@escaping (Double) -> Void) -> Void = { $0(2) }
+        let v = Vitals(deps: .init(now: { 1 }, frameStats: { nil }, nextFrame: frame, after: Core.Hooks().after, emit: { name, _, _ in if name == "ouo.screen.display" { sent += 1 } }, log: { _ in }), appStart: nil, launchedInForeground: true)
+        v.navigated("Home")
+        v.navigated("Cart")
+        weak var record = v.display
+        #expect(record?.cancelTimer != nil)
+        v.navigated("Home")
+        #expect(sent == 1)
+        #expect(record == nil, "the record of Cart is still held")
+    }
+
     /// B1: the launch kind comes from the task role, not `applicationState` (which is `.background`
     /// in `didFinishLaunching` of every scene-based app).
     @Test func LaunchKindFromTheTaskRole() {
