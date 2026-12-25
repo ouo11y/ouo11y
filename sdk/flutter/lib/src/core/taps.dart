@@ -8,6 +8,8 @@ import '../widgets/widgets.dart';
 import 'util.dart';
 
 /// [target] is the control itself: the named or known widget, else what was hit.
+///
+/// Null inside an `OuoMask`: which key of a PIN pad it was, or that it was the same one again.
 typedef Touched = ({String? label, String? path, String viewType, Object? target});
 
 const longPressMs = 500;
@@ -35,14 +37,20 @@ Touched touchedWidget(Element root, Offset position, int viewId) {
   final labels = <String>[];
   String? role;
   Element? control;
+  var masked = false;
   for (final e in target == null ? const <Element>[] : _pathTo(root, target)) {
     final w = e.widget;
+    if (w is OuoMask) {
+      masked = true;
+      // A name around the mask stays: the app gave it to the whole.
+      labels.clear();
+    }
     role ??= _roleOf(w);
     final l = _labelOf(w);
     if (role != null || (l != null && l.isNotEmpty)) control ??= e;
     if (l != null && l.isNotEmpty && labels.length < 20 && (labels.isEmpty || labels.last != l)) labels.add(l);
   }
-  return (label: labels.firstOrNull, path: labels.length > 1 ? labels.join(' > ') : null, viewType: role ?? 'View', target: control ?? target);
+  return (label: labels.firstOrNull, path: labels.length > 1 ? labels.join(' > ') : null, viewType: role ?? 'View', target: masked ? null : control ?? target);
 }
 
 /// The elements from the one that made [target] up to [root], innermost first.

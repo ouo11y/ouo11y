@@ -89,12 +89,16 @@ Map<String, Object> exceptionAttributes(Object error, StackTrace? stack, {requir
   };
 }
 
-/// Marks per object, for the values that can carry one (not strings, numbers or records).
+/// Marks per object, for the values that can carry one (not strings, numbers or records). They
+/// last two seconds: `throw const NoNetwork()` is the same object each time.
 class ObjectMarks<T extends Object> {
-  final _marks = Expando<T>();
+  ObjectMarks(this._clock);
+  final Clock _clock;
+  final _marks = Expando<({T value, int us})>();
   T? operator [](Object? o) {
     try {
-      return o == null ? null : _marks[o];
+      final m = o == null ? null : _marks[o];
+      return m == null || _clock.elapsedUs() - m.us > 2000000 ? null : m.value;
     } catch (_) {
       return null;
     }
@@ -102,7 +106,7 @@ class ObjectMarks<T extends Object> {
 
   void set(Object o, T value) {
     try {
-      _marks[o] = value;
+      _marks[o] = (value: value, us: _clock.elapsedUs());
     } catch (_) {
       // A string, a number: cannot be told apart from an equal one, so not marked.
     }
@@ -114,13 +118,13 @@ class ReportedErrors {
   ReportedErrors(this._clock, this._drops);
   final Clock _clock;
   final Drops _drops;
-  final _seen = ObjectMarks<bool>();
+  late final _seen = ObjectMarks<bool>(_clock);
   final _repeats = <int, ({int since, int count})>{};
 
   static const windowMs = 60000;
   static const maxPerWindow = 5;
 
-  /// False when this object was reported before.
+  /// False when this object was reported just before.
   bool add(Object error) {
     if (_seen[error] ?? false) return false;
     _seen.set(error, true);
@@ -148,7 +152,7 @@ class ReportedErrors {
 class TraceLinker {
   TraceLinker(this._clock);
   final Clock _clock;
-  final _spans = ObjectMarks<SpanContext>();
+  late final _spans = ObjectMarks<SpanContext>(_clock);
   ({SpanContext span, int at})? _lastFailed;
 
   void remember(Object error, SpanContext span) {

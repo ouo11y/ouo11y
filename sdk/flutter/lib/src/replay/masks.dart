@@ -161,11 +161,19 @@ class MaskFinder {
     // What a sliver list keeps alive but does not show is placed with a zero matrix.
     if (matrix.storage.every((v) => v == 0)) return;
     if (ro is RenderOffstage && ro.offstage) return;
-    if ((ro is RenderOpacity && ro.opacity == 0) || (ro is RenderAnimatedOpacity && ro.opacity.value == 0) || (ro is RenderSliverOpacity && ro.opacity == 0))
+    if ((ro is RenderOpacity && ro.opacity == 0) ||
+        (ro is RenderAnimatedOpacityMixin && ro.opacity.value == 0) ||
+        (ro is RenderSliverOpacity && ro.opacity == 0))
       return;
-    if (ro is RenderOpacity && ro.opacity < 1 || ro is RenderAnimatedOpacity && ro.opacity.value < 1 || ro is RenderShaderMask || ro is RenderBackdropFilter)
+    if (ro is RenderOpacity && ro.opacity < 1 ||
+        ro is RenderSliverOpacity && ro.opacity < 1 ||
+        ro is RenderAnimatedOpacityMixin && ro.opacity.value < 1 ||
+        ro is RenderShaderMask ||
+        ro is RenderBackdropFilter ||
+        w is ColorFiltered)
       s = s.copy(faded: true);
 
+    if (ro is RenderListWheelViewport && _holdsSecret(e)) s = s.copy(forced: true);
     _inspect(ro, w, matrix, s);
     if (ro is RenderListWheelViewport) return;
     if (_isOverlay(e)) {
@@ -180,6 +188,18 @@ class MaskFinder {
     } else {
       e.visitChildren((c) => _visit(c, ro, matrix, s));
     }
+  }
+
+  static bool _holdsSecret(Element e) {
+    var found = false;
+    void look(Element c) {
+      final w = c.widget;
+      found = found || w is OuoMask || (w is EditableText && w.obscureText);
+      if (!found) c.visitChildren(look);
+    }
+
+    e.visitChildren(look);
+    return found;
   }
 
   /// The multi-child element an `Overlay` builds.
@@ -207,7 +227,10 @@ class MaskFinder {
     }
     if (clip == null || !clip.isFinite) return s;
     final r = _map(parentToRoot, clip);
-    return s.copy(clip: r.inflate(1 + s.blur).intersect(s.clip));
+    // The rectangle around a clip of another shape: what is in it does not fill it.
+    final shaped =
+        parent is RenderClipPath || parent is RenderClipOval || parent is RenderClipRRect || parent is RenderPhysicalModel || parent is RenderPhysicalShape;
+    return s.copy(faded: shaped || s.faded, clip: r.inflate(1 + s.blur).intersect(s.clip));
   }
 
   void _inspect(RenderObject ro, Widget w, Matrix4 m, _Scope s) {

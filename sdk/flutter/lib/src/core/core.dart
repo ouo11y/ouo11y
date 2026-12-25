@@ -481,7 +481,11 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   // ---- errors ----
 
   void _uncaught(Object error, StackTrace? stack, Map<String, Object> extra) {
-    if (!_reported.add(error)) return;
+    if (!_reported.add(error)) {
+      // Recorded as handled when it left `withSpan`; now it is known that nobody caught it.
+      _frustration.error();
+      return _when(() => _replay?.trigger('error'));
+    }
     final a = {...exceptionAttributes(error, stack, handled: false, kind: 'uncaught'), ...extra};
     if (_reported.allow(a)) _exception(error, a);
   }
@@ -589,7 +593,14 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   late final _frustration = Frustration(_clock, (a, at) => _guard.run('frustration', () => _emit('ouo.user_action.frustration', a, at: at)));
 
   @override
-  void pointer(PointerEvent e, Element root) {
+  void screenBelow(String? path) => _guard.run('screenBelow', () {
+    if (!_off) _replay?.below(path == null ? null : _pathOf(path));
+  });
+
+  String _pathOf(String path) => _sanitize(path.startsWith('/') ? path : '/$path');
+
+  @override
+  void pointer(PointerEvent e, Element? root) {
     if (_off) return;
     _guard.run('pointer', () {
       _replay?.pointer(e);
@@ -598,7 +609,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
           _down.add(e.pointer);
           _when(_session.touch);
           _touch = null;
-          if (_down.length == 1 && config.timeline.taps) {
+          if (_down.length == 1 && config.timeline.taps && root != null) {
             _touchedLast = e.position;
             _touch = (pointer: e.pointer, at: e.position, time: _clock.now(), touched: touchedWidget(root, e.position, e.viewId), screen: screenName(_path));
           }
@@ -708,7 +719,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   @override
   void trackNavigation(String path, Attributes? attributes) => _guard.run('api.trackNavigation', () {
     if (_off || path.isEmpty) return;
-    final to = _sanitize(path.startsWith('/') ? path : '/$path');
+    final to = _pathOf(path);
     if (to == _path) return;
     final from = _path;
     _path = to;
@@ -760,7 +771,9 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
       final Future<Object?> future = result;
       unawaited(future.then<void>((_) => span.end(), onError: span._fail));
       // `whenComplete` keeps the type of the app's future, and an error nobody handles stays one.
-      return future.whenComplete(() {}) as T;
+      final Object same = future.whenComplete(() {});
+      // A client's own kind of future (gRPC) has to stay what it is.
+      return same is T ? same as T : result;
     }
     span.end();
     return result;
@@ -877,6 +890,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
 
   /// Stops at once; what is stored goes right after.
   void _denied() {
+    if (_telemetryConsent == true && config.errors.native) _unawaited(_native.call<Object>('stopCrash'));
     _telemetryConsent = false;
     _telemetry.enabled = false;
     _outbox.hold();

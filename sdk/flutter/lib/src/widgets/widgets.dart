@@ -13,23 +13,26 @@ class OuoRoot extends StatefulWidget {
 }
 
 class OuoRootState extends State<OuoRoot> {
+  static final _all = <OuoRootState>[];
+
   /// The one on screen; the last one wins when an app has two.
-  static OuoRootState? current;
+  static OuoRootState? get current => _all.lastOrNull;
   final boundary = GlobalKey(debugLabel: 'OuoRoot');
 
   @override
   void initState() {
     super.initState();
-    current = this;
+    _all.add(this);
   }
 
   @override
   void dispose() {
-    if (identical(current, this)) current = null;
+    _all.remove(this);
     super.dispose();
   }
 
-  void _pointer(PointerEvent event) => Ouo.engine?.pointer(event, context as Element);
+  /// A finger that was down when this left the tree still ends here.
+  void _pointer(PointerEvent event) => Ouo.engine?.pointer(event, mounted ? context as Element : null);
 
   @override
   Widget build(BuildContext context) => Listener(

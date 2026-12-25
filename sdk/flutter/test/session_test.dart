@@ -20,7 +20,8 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  Store store() => Store(Future.value(dir), const DebugLog(false), persist: true);
+  late Store last;
+  Store store() => last = Store(Future.value(dir), const DebugLog(false), persist: true);
   SessionManager make({double rate = 1, OuoUser? user, Store? s}) => SessionManager(
     store: s ?? store(),
     clock: clock,
@@ -39,7 +40,7 @@ void main() {
   }
 
   /// The writes that were queued have landed.
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
+  Future<void> settle() => last.read('nothing');
   Map<String, Object> end() => events.lastWhere((e) => e.$1 == 'session.end').$2;
 
   test('a start, then ends at the earliest deadline, dated to it', () async {

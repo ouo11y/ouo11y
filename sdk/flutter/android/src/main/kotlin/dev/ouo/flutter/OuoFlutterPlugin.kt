@@ -119,6 +119,10 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
         if (session == null || startedAt == null) return answer.now(null)
         io(answer) { installCrash(session, startedAt) }
       }
+      "stopCrash" -> io(answer) {
+        unwantedCrash = File(app.noBackupFilesDir, "ouo/signals/crash.json")
+        true
+      }
       "setSession" -> {
         val session = args.string("sessionId")
         val startedAt = args.time("startedAtMs")
@@ -255,14 +259,19 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
 
     private var crashInstalled = false
 
+    /** Set after a withdrawn consent: where `Signals` writes a report nobody may keep. */
+    @Volatile private var unwantedCrash: File? = null
+
     /** On [worker]. Signals writes the report first, then the replay gets a moment, then whoever was there before. */
     fun installCrash(session: String, startedAt: Long): Boolean {
+      unwantedCrash = null
       if (!crashInstalled) {
         crashInstalled = true
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         if (previous != null) {
           Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            guarded { replay?.crashed(500) }
+            // `Signals` cannot be taken out of the chain; it wrote its report just before this.
+            guarded { unwantedCrash?.delete() ?: replay?.crashed(500) }
             previous.uncaughtException(thread, error)
           }
         }

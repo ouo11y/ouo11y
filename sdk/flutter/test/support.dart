@@ -262,3 +262,11 @@ class Rig {
     core = null;
   }
 }
+
+/// Until [done], for at most ten seconds: how long something takes depends on the machine.
+Future<void> eventually(FutureOr<bool> Function() done) async {
+  final watch = Stopwatch()..start();
+  while (!await done() && watch.elapsed < const Duration(seconds: 10)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}

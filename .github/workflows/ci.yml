@@ -377,8 +377,8 @@ jobs:
         with:
           persist-credentials: false
       - run: .github/scripts/install-flutter.sh ${{ matrix.version }} ${{ matrix.commit }}
-      - name: JDK 17 (the Gradle of Flutter 3.35 does not run on the image's default)
-        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: JDK 21 (the image's default is too new for the Gradle of Flutter 3.35, 17 too old for lint)
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: copy the native sources, analyse, test
         working-directory: sdk/flutter
         run: |

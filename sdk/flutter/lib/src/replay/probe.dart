@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 /// A canvas that draws nothing and notes whether a painter draws something that could be read:
 /// text, an image, a picture, a shader that samples one, or a call this class does not know.
 class ProbeCanvas implements Canvas {
+  ProbeCanvas(this._size);
+  final Size _size;
   bool readable = false;
   int _saves = 1;
 
@@ -48,9 +50,9 @@ class ProbeCanvas implements Canvas {
   @override
   void clipPath(Path path, {bool doAntiAlias = true}) {}
   @override
-  Rect getLocalClipBounds() => Rect.largest;
+  Rect getLocalClipBounds() => Offset.zero & _size;
   @override
-  Rect getDestinationClipBounds() => Rect.largest;
+  Rect getDestinationClipBounds() => Offset.zero & _size;
   @override
   void drawColor(Color color, BlendMode blendMode) {}
   @override
@@ -91,10 +93,10 @@ class ProbeCanvas implements Canvas {
 class PaintProbe {
   final _readable = <Type>{};
 
-  bool _ask(Object painter, void Function(Canvas canvas) paint) {
+  bool _ask(Object painter, Size size, void Function(Canvas canvas) paint) {
     final type = painter.runtimeType;
     if (_readable.contains(type)) return true;
-    final canvas = ProbeCanvas();
+    final canvas = ProbeCanvas(size);
     try {
       paint(canvas);
     } catch (_) {
@@ -107,12 +109,12 @@ class PaintProbe {
   /// The "DEBUG" banner of `WidgetsApp` lies over the whole app and would hide all of it.
   static bool _isDebugBanner(CustomPainter p) => p is BannerPainter && p.message == 'DEBUG';
 
-  bool painter(CustomPainter? p, Size size) => p != null && !_isDebugBanner(p) && _ask(p, (c) => p.paint(c, size));
+  bool painter(CustomPainter? p, Size size) => p != null && !_isDebugBanner(p) && _ask(p, size, (c) => p.paint(c, size));
 
   bool decoration(Decoration d, ImageConfiguration configuration) => switch (d) {
     BoxDecoration(:final image) => image != null,
     ShapeDecoration(:final image) => image != null,
-    _ => _ask(d, (c) {
+    _ => _ask(d, configuration.size ?? Size.zero, (c) {
       final box = d.createBoxPainter(() {});
       try {
         box.paint(c, Offset.zero, configuration);

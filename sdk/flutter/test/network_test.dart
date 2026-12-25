@@ -43,6 +43,14 @@ void main() {
 
   Map<Object?, Object?> attrs(Map<String, Object?> span) => span['attributes']! as Map<Object?, Object?>;
 
+  test('url.path comes from the cleaned URL', () async {
+    await rig.start(config(rig.collector.url, sanitizeUrl: (u) => u.replaceAll(RegExp('/reset/[^/?]+'), '/reset/:token')));
+    await send(HttpClient(), 'GET', '/reset/abc123secret');
+    await Ouo.flush();
+    expect(attrs(rig.collector.spans.single)['url.path'], '/reset/:token');
+    expect(jsonEncode(rig.collector.requests.map((r) => r.body).toList()), isNot(contains('abc123secret')));
+  });
+
   test('one client span and one step per request, trace headers only where listed', () async {
     await rig.start(config(rig.collector.url, tracing: OuoTracing(propagateTo: ['$url/api'], sessionBaggage: true)));
     final c = HttpClient();
@@ -93,8 +101,10 @@ void main() {
     expect(seen.single['traceparent'], isNull);
     expect(seen.single['baggage'], isNull);
     Ouo.setConsent(telemetry: true);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    await send(HttpClient(), 'GET', '/');
+    await eventually(() async {
+      await send(HttpClient(), 'GET', '/');
+      return seen.last['traceparent'] != null;
+    });
     expect(seen.last['traceparent'], isNotNull);
   });
 
@@ -148,7 +158,7 @@ void main() {
       final r = await HttpClient().getUrl(Uri.parse('$url/slow'));
       unawaited(r.close());
       r.abort();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await eventually(() => errors.isNotEmpty);
     }, (e, _) => errors.add(e));
     expect(errors, hasLength(1));
   });

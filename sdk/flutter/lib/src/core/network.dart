@@ -48,17 +48,19 @@ class RequestTracer {
       if (_own.any((o) => url == o || url.startsWith('$o?')) || matchesAny(url, config.tracing.ignoreUrls)) return null;
       final verb = method.toUpperCase();
       final recorded = sanitizeUrl(url);
+      // The parts come from what may be recorded, not from the request.
+      final shown = Uri.tryParse(recorded);
       final span = telemetry.startSpan(
         'HTTP $verb',
         kind: OuoSpanKind.client,
         attributes: {
           'http.request.method': verb,
           'url.full': recorded,
-          if (uri.host.isNotEmpty) ...{
-            'server.address': uri.host,
-            'url.scheme': uri.scheme,
-            'url.path': uri.path.isEmpty ? '/' : uri.path,
-            if (uri.port > 0) 'server.port': uri.port,
+          if (shown != null && shown.host.isNotEmpty) ...{
+            'server.address': shown.host,
+            'url.scheme': shown.scheme,
+            'url.path': shown.path.isEmpty ? '/' : shown.path,
+            if (shown.port > 0) 'server.port': shown.port,
           },
         },
       );

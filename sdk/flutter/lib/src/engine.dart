@@ -33,8 +33,11 @@ abstract interface class OuoEngine {
   String? feedback(String message, String? contact, bool screenshot);
   OuoReplayEngine get replay;
 
-  /// From [OuoRoot].
-  void pointer(PointerEvent event, Element root);
+  /// From [OuoRoot]; without [root] when that has left the tree under the finger.
+  void pointer(PointerEvent event, Element? root);
+
+  /// From [OuoNavigatorObserver]: the page a swipe back uncovers, null when the swipe is over.
+  void screenBelow(String? path);
 }
 
 abstract interface class OuoReplayEngine {

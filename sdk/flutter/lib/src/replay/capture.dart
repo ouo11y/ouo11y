@@ -64,9 +64,14 @@ class Capturer {
   /// Goes up when what may be recorded changes; a picture begun before that is thrown away.
   int _epoch = 0;
   int _faults = 0;
-  List<Rect> _sensitive = const [];
+
+  /// Null: not known for what is on the screen now.
+  List<Rect>? _sensitive;
 
   static const _maxFaults = 20;
+
+  /// Zero or less is no interval: the default. Never more than ten pictures a second.
+  late final int _intervalUs = options.frameInterval > Duration.zero ? math.max(options.frameInterval.inMicroseconds, 100000) : 1000000;
 
   /// Flutter 3.50.0 to 3.50.2 can read back another texture's pixels on Vulkan (flutter/flutter
   /// 196627, 198223): a picture the masks were not made for.
@@ -97,7 +102,7 @@ class Capturer {
     _epoch++;
     _timer?.cancel();
     _timer = null;
-    _sensitive = const [];
+    _sensitive = null;
     if (identical(_current, this)) _current = null;
   }
 
@@ -109,7 +114,25 @@ class Capturer {
     _wait(0);
   }
 
-  bool isSensitive(Offset p) => _sensitive.any((r) => r.contains(p));
+  /// The screen changed, or a finger came down: the places of the last picture may be old.
+  void forgetSensitive() => _sensitive = null;
+
+  /// Whether a touch at [p] must not be told. In doubt it must not.
+  bool isSensitive(Offset p) {
+    try {
+      return (_sensitive ??= _find()?.sensitive ?? const [Rect.largest]).any((r) => r.contains(p));
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// The masks of what was laid out last.
+  Masks? _find() {
+    final context = OuoRootState.current?.boundary.currentContext;
+    final ro = context?.findRenderObject();
+    if (context is! Element || ro is! RenderRepaintBoundary || !ro.attached || !ro.hasSize || ro.size.isEmpty) return null;
+    return _finder.find(context, ro);
+  }
 
   /// Asks for a frame in [us]: the last change of a burst gets its picture too.
   void _wait(int us) {
@@ -149,7 +172,7 @@ class Capturer {
           })
           .whenComplete(() {
             _busy = false;
-            _nextAtUs = clock.elapsedUs() + options.frameInterval.inMicroseconds;
+            _nextAtUs = clock.elapsedUs() + _intervalUs;
           }),
     );
   }

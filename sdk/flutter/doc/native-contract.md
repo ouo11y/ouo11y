@@ -9,6 +9,7 @@ One `MethodChannel`, `dev.ouo/flutter`, standard codec (and `dev.ouo/flutter/ear
 | `attach` | `{sessionId, startedAtMs}` when crashes may be recorded, else none: the first attach of a process installs the crash handler with them, unless `arm` did | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
 | `arm` | `{sessionId, startedAtMs}` | none. Sent by `init` itself, when crashes may be recorded, on the channel `dev.ouo/flutter/early`, whose handler does not wait for the main thread. The first one of a process with a screen installs the crash handler; `attach` still hands over the previous report |
 | `installCrash` | `{sessionId, startedAtMs}` | bool. Also starts the hang watchdog |
+| `stopCrash` | none | bool. Consent was withdrawn: no crash is kept from now on, until the next `installCrash` |
 | `setSession` | `{sessionId, startedAtMs}` | none |
 | `errorContext` | none | `{memoryFootprintBytes?, memoryAvailableBytes?, networkType?}` |
 | `replayStart` | `{sessionId, projectId, projectToken, logsUrl, resource, schemaUrl, scopeVersion, previousExit?, bufferSeconds?, debug}` | bool |

@@ -63,12 +63,12 @@ void main() {
     Ouo.setUser('early');
     Ouo.recordEvent('first');
     final span = Ouo.startSpan('boot')..end();
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     await core.ready;
     await Ouo.flush();
     final e = rig.collector.named('first').single;
     expect(e['user.id'], 'early');
-    expect(e['ms'], closeTo(before, 20));
+    expect(e['ms'], closeTo(before, 250));
     expect(rig.collector.named('session.start').single['ms'], lessThanOrEqualTo(e['ms']! as int));
     expect((rig.collector.spans.single['attributes']! as Map)['session.id'], Ouo.sessionId);
     expect(rig.collector.spans.single['traceId'], span.traceId);
@@ -112,6 +112,18 @@ void main() {
       expect(PlatformDispatcher.instance.onError, same(appP));
     });
 
+    test('a const exception is a new error each time', () async {
+      final clock = FakeClock();
+      await rig.start(config(rig.collector.url), clock: clock);
+      for (var i = 0; i < 3; i++) {
+        Ouo.engine!.unhandledError(const _NoNet(), StackTrace.empty);
+        Ouo.engine!.unhandledError(const _NoNet(), StackTrace.empty); // a second hook
+        clock.advance(const Duration(minutes: 5));
+      }
+      await Ouo.flush();
+      expect(rig.collector.named('exception'), hasLength(3));
+    });
+
     test('a handler set after ours stays, and ours only passes on once it is off', () async {
       final before = FlutterError.onError;
       addTearDown(() => FlutterError.onError = before);
@@ -143,8 +155,10 @@ void main() {
       final seen = <Object>[];
       Ouo.runZonedGuarded(() => Timer.run(() => throw StateError('zone')), (e, _) => seen.add(e));
       Ouo.isolateErrorPort!.send(['isolate broke', '#0 x']);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      await Ouo.flush();
+      await eventually(() async {
+        await Ouo.flush();
+        return seen.isNotEmpty && rig.collector.named('exception').length >= 2;
+      });
       expect(seen, hasLength(1));
       expect(rig.collector.named('exception').map((e) => e['exception.message']), containsAll(['Bad state: zone', 'isolate broke']));
     });
@@ -228,6 +242,15 @@ void main() {
   });
 
   group('spans', () {
+    test('withSpan gives back a future of the kind the app made', () async {
+      await rig.start(config(rig.collector.url));
+      final Future<int> plain = Ouo.withSpan('plain', (_) async => 1);
+      expect(await plain, 1);
+      final own = Ouo.withSpan<_Call<int>>('grpc', (_) => _Call(Future.value(2)));
+      expect(await own, 2);
+      await Ouo.flush();
+      expect(rig.collector.spans.map((s) => s['name']), ['plain', 'grpc']);
+    });
     test('withSpan: children, logs, errors, sync and async', () async {
       await rig.start(config(rig.collector.url));
       expect(Ouo.withSpan('sync', (_) => 7), 7);
@@ -334,6 +357,15 @@ void main() {
 
   group('consent', () {
     Set<String> stored() => {for (final f in rig.native.directory.listSync(recursive: true).whereType<File>()) f.uri.pathSegments.last};
+    test('a withdrawn yes stops the native crash capture, once', () async {
+      await rig.start(config(rig.collector.url));
+      Ouo.setConsent(telemetry: false);
+      await eventually(() => rig.native.of('stopCrash').isNotEmpty);
+      expect(rig.native.of('stopCrash'), hasLength(1));
+      Ouo.setConsent(telemetry: true);
+      await eventually(() => rig.native.calls.last.method == 'installCrash');
+      expect(rig.native.calls.lastWhere((c) => c.method.endsWith('Crash')).method, 'installCrash');
+    });
     test('pending: nothing stored, sent or installed; a yes sends all of it', () async {
       await rig.start(config(rig.collector.url, consentRequired: true));
       Ouo.recordEvent('early');
@@ -342,7 +374,7 @@ void main() {
       expect(stored(), isEmpty);
       expect(rig.native.of('installCrash'), isEmpty);
       Ouo.setConsent(telemetry: true);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await eventually(() => rig.native.of('installCrash').isNotEmpty);
       await Ouo.flush();
       expect(rig.collector.named('early'), hasLength(1));
       expect(rig.collector.named('session.start'), hasLength(1));
@@ -351,10 +383,10 @@ void main() {
     test('a no first: what an earlier run recorded goes too, with replay off as well', () async {
       await rig.start(config(rig.collector.url, consentRequired: true));
       Ouo.setConsent(telemetry: true, replay: false);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await eventually(() => rig.native.of('replayDiscard').isNotEmpty);
       expect(rig.native.of('replayDiscard'), hasLength(1));
       Ouo.setConsent(telemetry: false);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await eventually(() => rig.native.of('replayDiscard').length > 1);
       expect(rig.native.of('replayDiscard'), hasLength(2));
     });
     test('withdrawn: deleted, silent, and a new session after a new yes', () async {
@@ -367,14 +399,16 @@ void main() {
       Ouo.setConsent(telemetry: false);
       Ouo.recordEvent('after');
       Ouo.engine!.unhandledError(StateError('x'), null);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await eventually(() => stored().isEmpty);
       await Ouo.flush();
       expect(rig.collector.requests, isEmpty);
       expect(stored(), isEmpty);
       expect(Ouo.sessionId, isNull);
       Ouo.setConsent(telemetry: true);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await Ouo.flush();
+      await eventually(() async {
+        await Ouo.flush();
+        return rig.collector.named('session.start').isNotEmpty;
+      });
       final start = rig.collector.named('session.start').single;
       expect(start['session.id'], isNot(id));
       expect(start.containsKey('session.previous_id'), isFalse);
@@ -400,7 +434,7 @@ void main() {
       for (final s in [AppLifecycleState.resumed, AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
         b.handleAppLifecycleStateChanged(s);
       }
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await eventually(() => rig.collector.named('app.lifecycle').length > 1);
       expect(rig.collector.named('app.lifecycle').map((l) => l['ouo.app.state']), ['inactive', 'background']);
       for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
         b.handleAppLifecycleStateChanged(s);
@@ -461,7 +495,7 @@ void main() {
       expect(rig.collector.requests, isEmpty);
       rig.native.granted = true;
       await rig.native.send('onOwnershipAvailable');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await eventually(() => Ouo.sessionId != null);
       Ouo.recordEvent('mine');
       await Ouo.flush();
       expect(rig.collector.named('lost'), isEmpty);
@@ -580,7 +614,12 @@ void main() {
     expect(taps, 4);
     Ouo.engine!.unhandledError(StateError('x'), null);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1200)));
-    await tester.runAsync(Ouo.flush);
+    await tester.runAsync(
+      () => eventually(() async {
+        await Ouo.flush();
+        return rig.collector.named('ouo.user_action.frustration').length > 1;
+      }),
+    );
     final [error, rage] = rig.collector.named('ouo.user_action.frustration');
     expect((error['ouo.user_action.frustration.type'], error['ouo.ui.target']), ('error', 'pay'));
     expect((rage['ouo.user_action.frustration.type'], rage['ouo.user_action.frustration.click_count'], rage['ouo.ui.view_type']), ('rage', 4, 'button'));
@@ -616,4 +655,24 @@ void main() {
 class _Bad {
   @override
   String toString() => throw StateError('toString');
+}
+
+class _NoNet implements Exception {
+  const _NoNet();
+}
+
+/// A client's own future, as gRPC's `ResponseFuture`.
+class _Call<T> implements Future<T> {
+  _Call(this._f);
+  final Future<T> _f;
+  @override
+  Stream<T> asStream() => _f.asStream();
+  @override
+  Future<T> catchError(Function onError, {bool Function(Object error)? test}) => _f.catchError(onError, test: test);
+  @override
+  Future<R> then<R>(FutureOr<R> Function(T value) onValue, {Function? onError}) => _f.then(onValue, onError: onError);
+  @override
+  Future<T> timeout(Duration timeLimit, {FutureOr<T> Function()? onTimeout}) => _f.timeout(timeLimit, onTimeout: onTimeout);
+  @override
+  Future<T> whenComplete(FutureOr<void> Function() action) => _f.whenComplete(action);
 }

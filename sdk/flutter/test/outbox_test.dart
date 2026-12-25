@@ -40,7 +40,7 @@ void main() {
   );
   Uint8List body(int tag, [int size = 10]) => Uint8List(size)..[0] = tag;
   Future<void> put(Outbox o, int tag, {bool keep = false, int size = 10}) => o.put(Signal.log, body(tag, size), records: 1, keep: keep);
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 200));
   int files() => dir.listSync().length;
 
   test('sent in order, then gone from disk', () async {

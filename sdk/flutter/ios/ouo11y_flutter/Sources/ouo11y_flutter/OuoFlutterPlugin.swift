@@ -102,6 +102,11 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         guard Self.ownership.owner === self else { return result(nil) }
         let replay = Self.replay
         switch call.method {
+        case "stopCrash":
+            Self.io.async {
+                OuoCrash.uninstall()
+                self.answer(result, true)
+            }
         case "installCrash":
             guard let session = Args.string(args["sessionId"]), let startedAt = Args.time(args["startedAtMs"]) else { return result(nil) }
             Self.io.async {

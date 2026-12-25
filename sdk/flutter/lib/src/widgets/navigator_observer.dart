@@ -20,12 +20,24 @@ class OuoNavigatorObserver extends NavigatorObserver {
 
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
-    if (topRoute is! PageRoute) return;
+    if (_name(topRoute) case final name?) Ouo.trackNavigation(name);
+  }
+
+  /// A swipe back shows the page below before the route changes.
+  @override
+  void didStartUserGesture(Route<dynamic> route, Route<dynamic>? previousRoute) => Ouo.engine?.screenBelow(_name(previousRoute));
+
+  @override
+  void didStopUserGesture() => Ouo.engine?.screenBelow(null);
+
+  String? _name(Route<dynamic>? route) {
+    if (route is! PageRoute) return null;
     try {
-      final name = nameOf == null ? topRoute.settings.name : nameOf!(topRoute);
-      if (name != null && name.isNotEmpty) Ouo.trackNavigation(name);
+      final name = nameOf == null ? route.settings.name : nameOf!(route);
+      return name == null || name.isEmpty ? null : name;
     } catch (_) {
       // The app's callback threw: this route has no name.
+      return null;
     }
   }
 }

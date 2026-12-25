@@ -68,7 +68,7 @@ Call `Ouo.reportFullyDisplayed()` when a screen shows its content.
 
 Off by default. Needs `OuoRoot`. At most one picture per second, none while nothing changes.
 
-Black by default: text, inputs, images, video, camera, web views, maps, and every custom painter that draws text or an image. A leaf the SDK does not know is black. When it cannot tell where a mask goes, there is no picture.
+Black by default: text, inputs, images, video, camera, web views, maps, and every custom painter that draws text or an image. A render object without room for children that the SDK does not know is black. When it cannot tell where a mask goes, there is no picture.
 
 | | |
 |---|---|
@@ -81,7 +81,7 @@ Black by default: text, inputs, images, video, camera, web views, maps, and ever
 Put `OuoMask` around these yourself:
 
 - a signature pad or another drawing made of lines;
-- a widget from a package that has children **and** draws text by itself in its own render object.
+- a widget that takes a child **and** draws text in its own render object, with or without that child.
 
 On Android, replay stays off on Flutter 3.50.0 to 3.50.2: an engine fault there can hand out pixels of another texture. Update to 3.50.3 or later.
 
@@ -102,6 +102,8 @@ await Ouo.flush();
 **Other isolates.** Do not call `init` in them. `Isolate.spawn(work, message, onError: Ouo.isolateErrorPort)` reports their uncaught errors.
 
 **Clients outside of `dart:io`** (`cronet_http`, `cupertino_http`, gRPC): `Ouo.startRequest(method, url)`, send its `headers`, then `finished(status)` or `failed(error)`.
+
+**Error handlers of others**: the SDK passes every error on to the handler that was there before it. `FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError` does not: it replaces what was there. Put such lines before `Ouo.init`, also when that means `init` is not the first line.
 
 **Your own `HttpOverrides`**: set them before `Ouo.init`. Set later, they replace the SDK's and requests are no longer recorded.
 

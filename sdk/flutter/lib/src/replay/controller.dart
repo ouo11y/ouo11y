@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/gestures.dart';
 
@@ -13,8 +14,9 @@ import 'capture.dart';
 
 const _schemaUrl = 'https://opentelemetry.io/schemas/client-side-dev/0.1.0-dev';
 
-/// After the last hidden screen was left, the transition out of it can still show it.
-const showDelay = Duration(milliseconds: 500);
+/// After the last hidden screen was left, the transition out of it can still show it. The one of
+/// iOS takes 500 ms.
+const showDelay = Duration(seconds: 1);
 
 enum _Plan { session, buffer }
 
@@ -66,6 +68,9 @@ class ReplayController implements OuoReplayEngine {
   bool _allowed;
   bool _foreground = true;
   bool _screenHidden = false, _manualHidden = false;
+
+  /// The two reasons of [_screenHidden].
+  bool _pathHidden = false, _belowHidden = false;
   Timer? _showing;
   final _lastCounters = <String, int>{};
 
@@ -105,7 +110,7 @@ class ReplayController implements OuoReplayEngine {
       'schemaUrl': _schemaUrl,
       'scopeVersion': scopeVersion,
       'previousExit': ?previousExit,
-      if (plan == _Plan.buffer) 'bufferSeconds': options.bufferDuration.inSeconds,
+      if (plan == _Plan.buffer) 'bufferSeconds': options.bufferDuration > Duration.zero ? max(1, options.bufferDuration.inSeconds) : 60,
       'debug': config.debug,
     });
     previousExit = null;
@@ -166,7 +171,17 @@ class ReplayController implements OuoReplayEngine {
   }
 
   /// First thing on a navigation: a hidden screen stops the pictures before it is drawn.
-  void setScreen(String path) => _setHidden(screen: screenExcluded(options.excludeScreens, path), manual: _manualHidden);
+  void setScreen(String path) {
+    _capturer.forgetSensitive();
+    _pathHidden = screenExcluded(options.excludeScreens, path);
+    _setHidden(screen: _pathHidden || _belowHidden, manual: _manualHidden);
+  }
+
+  /// The page below shows while the one on top is dragged away; null when that is over.
+  void below(String? path) {
+    _belowHidden = path != null && screenExcluded(options.excludeScreens, path);
+    _setHidden(screen: _pathHidden || _belowHidden, manual: _manualHidden);
+  }
 
   void screenChanged() {
     if (_active == null) return;
@@ -232,6 +247,7 @@ class ReplayController implements OuoReplayEngine {
     };
     if (phase == null) return;
     if (phase == 'began') {
+      _capturer.forgetSensitive();
       if (_pointer != null || _capturer.isSensitive(e.localPosition)) return;
       _pointer = e.pointer;
     }

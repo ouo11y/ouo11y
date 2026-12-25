@@ -3,8 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 import 'package:ouo11y_flutter/src/core/taps.dart';
+import 'package:ouo11y_flutter/src/engine.dart';
+import 'package:ouo11y_flutter/src/widgets/widgets.dart';
 
 import 'support.dart';
+
+class _Pointers implements OuoEngine {
+  _Pointers(this.seen);
+  final List<Element?> seen;
+  @override
+  void pointer(PointerEvent event, Element? root) => seen.add(root);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   test('gestures', () {
@@ -146,6 +157,43 @@ void main() {
     expect(at(find.byKey(const ValueKey('moved'))).label, 'moved');
     expect(at(find.byKey(const ValueKey('row2'))).label, 'row2');
     expect(at(find.byKey(const ValueKey('item'))).path, 'item > menu');
+  });
+
+  testWidgets('inside OuoMask nothing tells which control it was', (tester) async {
+    final pad = OuoTag(
+      'pin-pad',
+      child: OuoMask(
+        child: Column(
+          children: [TextButton(key: const ValueKey('pin-4'), onPressed: () {}, child: const Text('4'))],
+        ),
+      ),
+    );
+    final t = await touch(tester, pad, find.byKey(const ValueKey('pin-4')));
+    expect((t.label, t.path, t.viewType, t.target), ('pin-pad', null, 'button', null));
+  });
+
+  testWidgets('OuoRoot replaced while a finger is down, and two roots', (tester) async {
+    final seen = <Element?>[];
+    Ouo.engine = _Pointers(seen);
+    addTearDown(() => Ouo.engine = null);
+    await tester.pumpWidget(OuoRoot(key: UniqueKey(), child: const SizedBox.expand()));
+    final g = await tester.startGesture(const Offset(10, 10));
+    await tester.pumpWidget(OuoRoot(key: UniqueKey(), child: const SizedBox.expand()));
+    await g.up();
+    expect(tester.takeException(), isNull);
+    expect((seen.first == null, seen.last == null), (false, true));
+    Widget two(bool both) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
+        children: [
+          const OuoRoot(key: Key('a'), child: SizedBox()),
+          if (both) const OuoRoot(key: Key('b'), child: SizedBox()),
+        ],
+      ),
+    );
+    await tester.pumpWidget(two(true));
+    await tester.pumpWidget(two(false));
+    expect(OuoRootState.current, same(tester.state(find.byKey(const Key('a')))));
   });
 
   testWidgets('a touch with no target', (tester) async {

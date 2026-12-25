@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 import 'package:ouo11y_flutter/src/replay/capture.dart';
 import 'package:ouo11y_flutter/src/replay/masks.dart';
+import 'package:ouo11y_flutter/src/replay/probe.dart';
 
 /// The colour of everything secret in these tests. No pixel of a masked picture may lean to it.
 const secret = Color(0xffff0000);
@@ -48,6 +49,16 @@ Future<Shot> shoot(WidgetTester tester, {OuoReplayOptions options = const OuoRep
   }))!;
 }
 
+class _Corner extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) => Path()
+    ..lineTo(size.width, size.height)
+    ..lineTo(0, size.height)
+    ..close();
+  @override
+  bool shouldReclip(_) => false;
+}
+
 Widget app(Widget body) => OuoRoot(
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -75,6 +86,56 @@ void main() {
     expect(s.black, lessThan(s.total), reason: 'not the whole screen');
   });
 
+  // A page with the secret, and one over it that hides only a part of it.
+  for (final (name, over) in <(String, Widget Function(Widget))>[
+    ('ClipPath', (c) => ClipPath(clipper: _Corner(), child: c)),
+    (
+      'ClipOval',
+      (c) => Center(
+        child: ClipOval(child: SizedBox(width: 500, height: 500, child: c)),
+      ),
+    ),
+    ('ClipRRect', (c) => ClipRRect(borderRadius: BorderRadius.circular(280), child: c)),
+    ('rounded Material', (c) => Material(clipBehavior: Clip.antiAlias, borderRadius: BorderRadius.circular(280), type: MaterialType.transparency, child: c)),
+    ('ColorFiltered', (c) => ColorFiltered(colorFilter: const ColorFilter.mode(Color(0x80ffffff), BlendMode.modulate), child: c)),
+  ])
+    masked(
+      'below a page inside $name',
+      () => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('SECRET SECRET SECRET SECRET', style: red),
+          Spacer(),
+          Text('SECRET', style: red),
+        ],
+      ),
+      act: (tester) async {
+        Navigator.of(tester.element(find.byType(Column))).push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            transitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => over(const Material(color: Colors.white, child: SizedBox.expand())),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      },
+    );
+  masked(
+    'OuoMask in a picker inside OuoUnmask',
+    () => OuoUnmask(
+      child: SizedBox(
+        height: 200,
+        child: ListWheelScrollView(
+          itemExtent: 60,
+          children: const [
+            OuoMask(child: Text('SECRET', style: red)),
+            Text('b'),
+          ],
+        ),
+      ),
+    ),
+  );
   masked('text', () => const Text('SECRET', style: red));
   masked('one letter, and an icon stays', () => const Text('S', style: red));
   masked(
@@ -449,6 +510,12 @@ void main() {
     expect(s.after, 0);
   });
 
+  testWidgets('a painter that fills its clip bounds ends', (tester) async {
+    final p = _Grid();
+    expect(PaintProbe().painter(p, const Size(200, 200)), isFalse);
+    expect(p.steps, lessThan(200));
+  });
+
   testWidgets('sensitive places: inputs and OuoMask, not text', (tester) async {
     await tester.pumpWidget(
       app(
@@ -568,4 +635,18 @@ class _RenderOwn extends RenderBox {
   void performLayout() => size = constraints.constrain(const Size(70, 70));
   @override
   void paint(PaintingContext context, Offset offset) => context.canvas.drawRect(offset & size, Paint()..color = secret);
+}
+
+class _Grid extends CustomPainter {
+  int steps = 0;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final b = canvas.getLocalClipBounds();
+    for (var x = b.left; x < b.right && steps < 100000; x += 20, steps++) {
+      canvas.drawLine(Offset(x, b.top), Offset(x, b.bottom), Paint());
+    }
+  }
+
+  @override
+  bool shouldRepaint(_) => false;
 }
