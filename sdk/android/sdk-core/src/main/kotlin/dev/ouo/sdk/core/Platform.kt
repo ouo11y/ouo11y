@@ -86,6 +86,9 @@ class ThreadWorker(private val guard: Guard, private val maxQueued: Int = 2048, 
       false
     }
 
+  /** Whether everything it had to do is over, after [close]; waits for it. */
+  fun awaitEnd(timeoutMs: Long): Boolean = executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)
+
   /** Behind what is queued; timers do not run any more. */
   override fun close() {
     // `shutdown` at once would drop the queue too: to this executor a task is a timer of 0 ms.

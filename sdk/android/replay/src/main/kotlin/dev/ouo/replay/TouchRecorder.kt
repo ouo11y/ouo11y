@@ -23,9 +23,13 @@ internal class TouchRecorder(private val density: () -> Float, private val onTou
   private var lastMoveAt = 0L
   private val moveIntervalMs = 50L
 
-  /** When a finger was last seen (uptime ms), and whether one on [root] would be. */
-  var touchedAt = Long.MIN_VALUE / 2
-    private set
+  private var touchedAt = Long.MIN_VALUE / 2
+  private var down = false
+
+  /** A finger is on a window (one that holds still sends no events), or was within the last [ms]. */
+  fun touched(ms: Long): Boolean = down || SystemClock.uptimeMillis() - touchedAt < ms
+
+  /** Whether a finger on [root] would be seen. */
 
   fun sees(root: View): Boolean = attached.keys.any { it.peekDecorView() === root }
 
@@ -76,6 +80,7 @@ internal class TouchRecorder(private val density: () -> Float, private val onTou
 
   private fun record(window: Window, e: MotionEvent) {
     touchedAt = SystemClock.uptimeMillis()
+    down = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
     val phase = when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> TouchPhase.BEGAN
       MotionEvent.ACTION_MOVE -> TouchPhase.MOVED

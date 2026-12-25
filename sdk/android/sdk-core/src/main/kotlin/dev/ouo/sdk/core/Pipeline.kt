@@ -16,7 +16,7 @@ import org.json.JSONObject
  * `<signal>.<records>[.b]`, `b` when a record of the bypass set is inside (evicted last, TRN-11).
  */
 class Outbox(
-  directory: File,
+  private val directory: File,
   private val tracesUrl: String,
   private val logsUrl: String,
   private val authorization: String,
@@ -54,8 +54,13 @@ class Outbox(
     done()
   }
 
+  /** Also after [close]: a denial may come through late, and what it is about must go. */
   fun clear() {
-    queue.removeAll()
+    try {
+      queue.removeAll()
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      DiskQueue.list(directory).forEach { it.file.delete() }
+    }
   }
 
   val count: Int get() = queue.count

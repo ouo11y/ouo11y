@@ -497,7 +497,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
   /** Masks of the tree as it is, in window pixels; null when the walk failed. */
   private fun plan(root: View): List<Box>? =
     try {
-      walker.mayStretch = SystemClock.uptimeMillis() - touches.touchedAt < STRETCH_MS || !touches.sees(root)
+      walker.mayStretch = touches.touched(STRETCH_MS) || !touches.sees(root)
       planner.rects(walker.walk(root), Box(0f, 0f, root.width.toFloat(), root.height.toFloat()))
     } catch (e: Throwable) {
       // PRV-8: the masked state of this window is not known.

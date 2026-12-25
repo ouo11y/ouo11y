@@ -6,8 +6,8 @@ A mask follows a view's box. These are drawn somewhere else, or drawn although t
 |---|---|---|
 | A running `View.animation` (a fragment's `slide_in`), also on a view that is already `GONE` | `view.animation != null`, not only alpha. Do not call `getTransformation`: it moves the animation on | cover the area its parent can draw in, if anything in it is masked |
 | A removed child that animates out (`mDisappearingChildren`, `startViewTransition`) | seen in an earlier walk, still `isAttachedToWindow`, in no parent's list, and has an animation or still names its parent | the same |
-| A view moved into a `ViewOverlay` | attached, its parent chain ends in no `ViewRootImpl` | the same |
-| Stretch overscroll (Android 12) | a scroll container at one end, a finger on the window in the last 5 s | widen the masks by 3.5 % of the container; `EdgeEffect` moves a point by 3.2 % at most |
+| A view moved into a `ViewOverlay` | the fields `View.mOverlay` and `ViewOverlay.mOverlayViewGroup` (`getOverlay()` would create one in every view); where Android refuses them, attached with a parent chain that ends in no `ViewRootImpl` | mask it where it is, in its host's pixels; without the fields as above |
+| Stretch overscroll (Android 12) | a scroll container at one end, a finger on the window, or one in the last 5 s (a finger that holds still sends no events) | widen the masks by 3.5 % of the container; `EdgeEffect` moves a point by 3.2 % at most |
 | Items a lazy list fades out (`animateItem`) | `LazyLayoutItemAnimator.disappearingItems` by reflection; unreadable counts as yes | cover the list while there are any |
 | A transition's bitmap or drawable of a view | not visible from outside | documented; `hideScreen()` |
 

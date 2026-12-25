@@ -123,8 +123,13 @@ class HarmlessTest {
   fun anotherCrashReporterKeepsItsPlace() {
     val system = Thread.getDefaultUncaughtExceptionHandler()
     val got = CopyOnWriteArrayList<String>()
+    var written = false
     try {
-      Thread.setDefaultUncaughtExceptionHandler { _, e -> got.add("before:${e.message}") }
+      Thread.setDefaultUncaughtExceptionHandler { _, e ->
+        // `crash-early.json` when the start was not through yet. Written by now: the usual handler ends the process.
+        if (e.message == "one") written = folder.walk().any { it.name.startsWith("crash") }
+        got.add("before:${e.message}")
+      }
       Ouo.start(app, config(b))
       val ours = Thread.getDefaultUncaughtExceptionHandler()!!
       Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -134,8 +139,7 @@ class HarmlessTest {
       val theirs = Thread.getDefaultUncaughtExceptionHandler()
       Thread { throw IllegalStateException("one") }.also { it.start() }.join()
       assertEquals(listOf("after:one", "before:one"), got)
-      // `crash-early.json` when the start was not through yet.
-      assertTrue(folder.walk().any { it.name.startsWith("crash") })
+      assertTrue(written)
       // It leaves without taking out who came after it.
       shutdown()
       assertSame(theirs, Thread.getDefaultUncaughtExceptionHandler())
@@ -252,6 +256,7 @@ class HarmlessTest {
   fun anErrorTheAppsHandlerSwallowsIsNoEnd() {
     val before = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+    val a = launch<FirstActivity>() // a process in the background has no session to end
     try {
       Ouo.start(app, config(b))
       Ouo.addEvent("ready")
@@ -267,6 +272,7 @@ class HarmlessTest {
       assertEquals(listOf<Any?>("shutdown"), b.records().filter { it.name == "session.end" }.map { it.attributes["ouo.session.end_reason"] })
     } finally {
       Thread.setDefaultUncaughtExceptionHandler(before)
+      finish(a)
     }
   }
 

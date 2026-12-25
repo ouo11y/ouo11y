@@ -3,6 +3,7 @@ package dev.ouo.sdk
 import android.content.Context
 import android.util.Log
 import android.view.View
+import java.util.Objects
 import dev.ouo.sdk.core.Consent
 import dev.ouo.sdk.core.Settings
 import dev.ouo.sdk.core.User
@@ -36,7 +37,8 @@ object Ouo {
       try {
         i.block()
       } catch (e: NullPointerException) {
-        // Java gave null for something that has to be there: the call does nothing.
+        // Java gave null for something that has to be there: the call does nothing. What is only
+        // used on another thread is checked here first.
         i.guard.hostFailed(name, e)
         null
       }
@@ -149,7 +151,10 @@ object Ouo {
   @JvmStatic
   @JvmOverloads
   fun captureError(error: Throwable, attributes: Map<String, Any> = emptyMap()) {
-    on("captureError") { captureError(error, attributes, manual = true) }
+    on("captureError") {
+      Objects.requireNonNull(error)
+      captureError(error, attributes, manual = true)
+    }
   }
 
   @JvmStatic
@@ -161,7 +166,10 @@ object Ouo {
   /** The screen the user sees now, for navigation the SDK cannot see. The same name again is ignored. */
   @JvmStatic
   fun trackScreen(name: String) {
-    on("trackScreen") { onMain { screens.track(name) } }
+    on("trackScreen") {
+      Objects.requireNonNull(name)
+      onMain { screens.track(name) }
+    }
   }
 
   /** A tap on something the SDK cannot see (a game's canvas). */

@@ -253,6 +253,8 @@ class SdkTest {
 
   @Test
   fun startAndStopAgainAndAgain() {
+    // The masking tests make recorders of their own in this process.
+    val before = Thread.getAllStackTraces().keys
     val a = launch<FirstActivity>() // a process in the background has no session to put the events in
     repeat(15) {
       assertTrue(Ouo.start(app, config(b) { replaySampleRate = 1.0 }))
@@ -263,7 +265,7 @@ class SdkTest {
     assertEquals(15, records("round").size)
     // One per process however often the SDK starts, idle after a shutdown; everything else has ended.
     val perProcess = listOf("ouo-frames", "ouo-queue-outbox-otlp", "ouo-replay-compose", "ouo-replay-notify", "ouo-send-outbox-otlp", "ouo-signals")
-    fun left() = Thread.getAllStackTraces().keys.map { it.name }.filter { it.startsWith("ouo") }.sorted()
+    fun left() = Thread.getAllStackTraces().filterKeys { it.name.startsWith("ouo") && (it !in before || it.name == "ouo-sdk") }.map { (t, stack) -> t.name.also { if (it == "ouo-sdk") println("alive: $it ${stack.joinToString("\n")}") } }.sorted()
     fun ended() = left().let { it.size == it.toSet().size && perProcess.containsAll(it) }
     runCatching { eventually("threads gone") { ended() } }
     assertTrue(left().toString(), ended())

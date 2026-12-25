@@ -207,7 +207,8 @@ internal class ViewWalker(
         val inside = if (group.clipChildren) frame.intersect(area) else area
         areas[group] = inside
         val s = if (mayStretch) stretched(group, slack) else slack
-        (0 until group.childCount).mapNotNull { i -> group.getChildAt(i)?.let { visit(it, m, depth + 1, overrides, inside, s) } }
+        fun of(g: ViewGroup) = (0 until g.childCount).mapNotNull { i -> g.getChildAt(i)?.let { visit(it, m, depth + 1, overrides, inside, s) } }
+        of(group) + (overlay(group)?.let(::of) ?: emptyList())
       }
     // A container's own drawing is a decoration of what is in it.
     val drawer = coverOwnDrawing && (group == null || group.childCount == 0) && drawsItself(view.javaClass)
@@ -225,6 +226,20 @@ internal class ViewWalker(
       secure = isSecure(view),
       maskOverride = overrides.override(view.id.takeIf { it > 0 }, tag),
     )
+  }
+
+  /**
+   * The group that holds the views in [view]'s overlay, whose parent is not in the tree. Null when it
+   * has none, or when this Android does not let us look: then [left] finds those it saw before.
+   */
+  private fun overlay(view: ViewGroup): ViewGroup? {
+    val field = OVERLAY ?: return null
+    return try {
+      val o = field.get(view) ?: return null
+      (OVERLAY_VIEW ?: return null).get(o) as? ViewGroup
+    } catch (e: Throwable) {
+      null
+    }
   }
 
   /** A list at one of its ends (or one too short to scroll) can be pulled past it. */
@@ -362,6 +377,17 @@ internal class ViewWalker(
 
     /** The class name of a Compose view whose content was read: no rule masks it as a whole. */
     const val COMPOSE_READ = "ouo.ComposeView"
+
+    /** `View.getOverlay()` would make one for every view. */
+    private val OVERLAY = field(View::class.java, "mOverlay")
+    private val OVERLAY_VIEW = field(android.view.ViewOverlay::class.java, "mOverlayViewGroup")
+
+    private fun field(c: Class<*>, name: String): java.lang.reflect.Field? =
+      try {
+        c.getDeclaredField(name).apply { isAccessible = true }
+      } catch (e: Throwable) {
+        null
+      }
 
     const val WINDOW = "ouo.Window"
     const val CHIP = "com.google.android.material.chip.Chip"

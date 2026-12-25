@@ -164,4 +164,45 @@ class MovedViewsTest {
     assertHidden(shots)
     ReplayLab.assertSeen(shots, Color.GREEN, "the list")
   }
+
+  /** Gone sooner than two walks are apart. */
+  @Test fun leavesBeforeItWasEverSeen() = screen { a ->
+    val lab = ReplayLab()
+    lab.start(a)
+    Thread.sleep(600)
+    // Laid out and shown for a frame or two, less than the time between two walks.
+    val t = a.secret()
+    ins.runOnMainSync { a.root.addView(t, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) }
+    Thread.sleep(50)
+    ins.runOnMainSync {
+      check(t.width > 0)
+      t.startAnimation(AlphaAnimation(1f, 0.8f).apply { duration = 3_000 })
+      a.root.removeView(t)
+    }
+    Thread.sleep(3_500)
+    assertHidden(lab.finish())
+  }
+
+  /** A finger that holds a pulled list still sends no events, and the list stays stretched. */
+  @Test fun overscrollHeldStill() = screen { a ->
+    ins.runOnMainSync {
+      a.root.addView(ScrollView(a).apply {
+        addView(LinearLayout(a).apply {
+          orientation = LinearLayout.VERTICAL
+          repeat(60) { addView(a.secret(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 60 }) }
+        })
+      })
+      // Something on the screen changes, so frames keep coming.
+      a.root.addView(android.widget.ProgressBar(a), FrameLayout.LayoutParams(80, 80))
+    }
+    val lab = ReplayLab()
+    lab.start(a)
+    val t0 = SystemClock.uptimeMillis()
+    var y = 400f
+    ins.sendPointerSync(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 500f, y, 0))
+    repeat(60) { y += 20f; ins.sendPointerSync(MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 500f, y, 0)); Thread.sleep(16) }
+    Thread.sleep(8_000)
+    ins.sendPointerSync(MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 500f, y, 0))
+    assertHidden(lab.finish())
+  }
 }

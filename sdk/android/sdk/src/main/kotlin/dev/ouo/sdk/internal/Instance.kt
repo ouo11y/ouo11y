@@ -110,8 +110,6 @@ internal class Instance(
   private var stopNetwork: () -> Unit = {}
   private val booted = AtomicBoolean()
   private val stopped = AtomicBoolean()
-  /** Nothing of this run touches its files any more. */
-  private val ended = CountDownLatch(1)
   private var replayConsent = !settings.consentRequired
   private val attributeLock = Any()
   private var session: Attrs = emptyMap()
@@ -147,7 +145,8 @@ internal class Instance(
 
   /** On the worker, once: the previous run's end, this run's start, then what waited for them. */
   private fun boot() {
-    previous?.let { it.ended.await(it.settings.shutdownTimeoutMs + ENDED_MS, TimeUnit.MILLISECONDS) }
+    // Until it ended it writes and deletes in the same folder.
+    previous?.worker?.awaitEnd(ENDED_MS)
     previous = null
     Targets.installCompose()
     pipeline.serviceVersion = settings.serviceVersion ?: device.version.first ?: "unknown"
@@ -532,7 +531,6 @@ internal class Instance(
       pipeline.open = false
       // `boot` may still be waiting in the queue: then the outbox is closed behind it.
       if (booted.get()) runCatching { pipeline.outbox.close() } else worker.post { pipeline.outbox.close() }
-      worker.post { ended.countDown() }
       worker.close()
       done()
     }
@@ -560,7 +558,6 @@ internal class Instance(
     runCatching { unhook() }
     worker.close()
     if (booted.get()) runCatching { pipeline.outbox.close() }
-    ended.countDown()
     onStopped(this)
   }
 
@@ -596,6 +593,6 @@ internal class Instance(
     const val EARLY_CRASH_MS = 10_000L
     const val FLUSH_MS = 10_000L
     const val EXIT_RECORD_MS = 1_000L
-    const val ENDED_MS = 1_000L
+    const val ENDED_MS = 30_000L
   }
 }
