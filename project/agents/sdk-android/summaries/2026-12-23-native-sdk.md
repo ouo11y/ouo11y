@@ -44,9 +44,14 @@ The reviewer broke the first version with probes; each is now a test (`MovedView
 - Baggage was sent while the user's consent was pending. `traceparent` still is, as in the browser SDK: its ids are random per request and are stored nowhere.
 - A `start` that failed half way left its hooks.
 - A denial that waited for the disk queue while a shutdown closed it waited for ever: one thread leaked, and the next start waited 10 s for it.
+- Text that had just left a screen with a spinner was readable in replay, about 1 capture in 20 (`LeavingTextTest`, [kb](../../../kb/client-sdk-android/replay/surface-behind-the-tree.md)). A capture now waits until the frame its masks belong to is on the surface. `@ouo11y/react-native` 0.4.0 has the same rule, so probably the same leak: it needs a release with these sources.
+- After an internal error during a capture the next one could write into the same bitmap (found while fixing the one above).
+
+And one that a conformance run found: when the main thread was held up during the start, the worker looked for a session before there was one, and `session.start` was never sent (`SessionTest`).
 
 ## Not verified
 
+- Android 8 and 9: no image here. Their way of waiting for the frame is tested on Android 15 with the commit callback switched off.
 - No physical phone, no app of a client. The overhead numbers are an emulator's.
 - The conformance suite does not run in CI, and the instrumented tests are only compiled there.
 - `release-android.yml` has not run on GitHub before this PR; nothing was published.
