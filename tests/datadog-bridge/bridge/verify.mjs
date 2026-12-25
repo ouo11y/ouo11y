@@ -4,7 +4,7 @@
 //   bytes    what the SDK sent is what Datadog got, and the SDK got its answer (datadogtap compare)
 //   records  every event Datadog took has the ouo records it should have in Loki, by its id, with its
 //            session; none twice, none that no event explains
-//   views    one navigation per view, and its last state in datadog.view
+//   views    one navigation per view, and its last state in datadog.view, with its counts
 //   vitals   the numbers of each page load, once
 //   logs     every log record
 //   traces   every request and every span of the SDK's tracing is in Tempo under Datadog's ids
@@ -129,6 +129,7 @@ function expected(requests) {
         x.views.set(hex(ev.view.id), v);
         const full = ev.type === "view";
         if (ev._dd.document_version < v.version || (ev._dd.document_version === v.version && (!full || v.full))) continue; // Android sends an update, then the same state in full
+        v.partial = !full && (v.partial || ev._dd.document_version > v.version + 1); // Android skips versions: only the next full view has it all
         v.full = full;
         v.version = ev._dd.document_version;
         v.at = at;
@@ -213,7 +214,7 @@ async function verify(platform, scenario) {
     if (l.event_name === "session.start") count(starts, l.session_id);
     else if (l.event_name === "session.end") count(ends, l.session_id);
     else if (/^(browser\.)?navigation$/.test(l.event_name)) count(navigations, l.ouo_view_id);
-    else if (l.event_name === "datadog.view") views.set(l.ouo_view_id, [...(views.get(l.ouo_view_id) ?? []), Number(l.ouo_datadog_view_document_version)]);
+    else if (l.event_name === "datadog.view") views.set(l.ouo_view_id, [...(views.get(l.ouo_view_id) ?? []), l]);
     else if (l.event_name === "browser.web_vital") count(vitals, `${l.ouo_view_id} ${l.browser_web_vital_name}`);
     else if (l.event_name === "log" || l.event_name === "console") count(logs, `${l.session_id} ${l.event_name}`);
     else byID.set(l.ouo_datadog_event_id, [...(byID.get(l.ouo_datadog_event_id) ?? []), l]);
@@ -235,11 +236,15 @@ async function verify(platform, scenario) {
   problems = [];
   let reported = 0, waiting = 0;
   for (const [id, v] of x.views) {
-    const versions = views.get(id) ?? [];
+    const records = views.get(id) ?? [], versions = records.map((l) => Number(l.ouo_datadog_view_document_version));
+    const last = records.find((l) => Number(l.ouo_datadog_view_document_version) === v.version);
+    const counts = (get) => ["action", "error", "crash", "resource", "long_task"].map((k) => `${k} ${get(k) ?? "-"}`).join(", ");
+    const wantCounts = counts((k) => v.state.view[k]?.count), haveCounts = last && counts((k) => last[`ouo_datadog_view_${k}_count`]);
+    if (last && (haveCounts !== wantCounts || Boolean(last.ouo_datadog_view_partial) !== v.partial)) problems.push(`view ${id}: ${haveCounts}, partial ${last.ouo_datadog_view_partial}; want ${wantCounts}, partial ${v.partial}`);
     if (navigations.get(id) !== 1 && !["ApplicationLaunch", "Background"].includes(v.state.view.name)) problems.push(`view ${id}: ${navigations.get(id) ?? 0} navigations`);
     if (new Set(versions).size !== versions.length) problems.push(`view ${id}: versions ${versions}`);
     if (Math.max(0, ...versions) === v.version) (reported++, (v.vitals ??= vitalNames(v))); // idle: with the vitals nothing announced
-    else if (!v.ended && Date.now() - v.at < IDLE_MS) waiting++;
+    else if ((!v.ended || v.partial) && Date.now() - v.at < IDLE_MS) waiting++;
     else problems.push(`view ${id}: datadog.view ${versions}, want version ${v.version}`);
     views.delete(id), navigations.delete(id);
   }
