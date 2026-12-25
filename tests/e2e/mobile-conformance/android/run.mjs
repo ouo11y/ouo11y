@@ -3,7 +3,7 @@
 //
 //   eval "$(deploy/envs/ouo-env env <env>)"
 //   (cd sdk/android && ./gradlew :sample:assembleWithRelease)
-//   node tests/e2e/mobile-conformance/android/run.mjs --serial emulator-5580 [--only journey,crash] [--out dir] [--check C1.1]
+//   node tests/e2e/mobile-conformance/android/run.mjs --serial emulator-5580 [--only journey,crash] [--out dir] [--check C1.1] [--port 18328]
 //
 // The emulator must be one with `adb root` (a google_apis image, not google_play): the `kill`
 // scenario ends the process with a signal, as the system does.
@@ -19,6 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../../..");
 const { values: args } = parseArgs({ options: {
   serial: { type: "string" }, only: { type: "string" }, out: { type: "string" }, check: { type: "string" }, run: { type: "string" },
+  port: { type: "string", default: "18328" },
   apk: { type: "string", default: path.join(root, "sdk/android/sample/build/outputs/apk/with/release/sample-with-release.apk") },
 } });
 if (!args.serial) throw new Error("--serial is needed: another session's emulator may be running");
@@ -31,7 +32,7 @@ const RUN = args.run ?? randomBytes(4).toString("hex");
 const OUT = args.out ?? mkdtempSync(path.join(tmpdir(), "ouo-conformance-"));
 mkdirSync(OUT, { recursive: true });
 const TOKEN = process.env.OUO_PROJECT_TOKEN ?? "pt_dev_demo_0000000000000000";
-const PORT = 18328;
+const PORT = Number(args.port);
 
 const adb = (...a) => execFileSync(ADB, ["-s", args.serial, ...a], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
 const sh = (cmd) => adb("shell", cmd);
@@ -140,6 +141,8 @@ const SCENARIOS = {
 
 const names = args.only?.split(",") ?? Object.keys(SCENARIOS);
 const proxy = spawn(process.execPath, [path.join(here, "../proxy.mjs"), "--run", RUN, "--log", path.join(OUT, "requests.jsonl"), "--port", String(PORT)], { stdio: ["ignore", "ignore", "inherit"] });
+// Another suite on this machine has the port: say so now, not after the run.
+proxy.once("exit", (code) => { if (code) { console.error(`the proxy ended (${code}): is port ${PORT} taken? pass --port`); process.exit(1); } });
 const observed = {
   crash_at: {},
   // The pixels are asserted by the instrumented tests of sdk/android; here the options the recorder got.
