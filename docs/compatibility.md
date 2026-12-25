@@ -85,16 +85,16 @@ A new SDK version is supported once its journey is captured (a React Native app 
 ## Datadog SDKs through the bridge
 
 Which Datadog SDK versions the `ouodatadog` bridge (collector) is tested against
-([`specs/datadog-bridge.md`](specs/datadog-bridge.md)). Every version marked **supported** has golden
-fixtures in `collector/receiver/ouodatadogreceiver/testdata/golden/` and was run end to end against a
-stack with [`tests/datadog-bridge`](../tests/datadog-bridge/README.md). Replay is stored and listed for
+([`specs/datadog-bridge.md`](specs/datadog-bridge.md)). Every version marked **captured** has golden
+fixtures in `collector/receiver/ouodatadogreceiver/testdata/golden/`; its end-to-end run against a stack
+([`tests/datadog-bridge`](../tests/datadog-bridge/README.md)) is still to be done. Replay is stored and listed for
 all of them; no player reads it yet.
 
 | SDK | Version | Status | Notes |
 |---|---|---|---|
-| @datadog/browser-rum, @datadog/browser-logs | 7.22.0 (Chromium, Firefox, WebKit) | **supported** | sessions, navigation, clicks, rage and dead clicks, errors, web vitals, requests as spans, custom events, logs |
-| dd-sdk-ios | 3.24.0 (iOS Simulator) | **supported** | sessions, screens, taps, errors, crashes, hangs, requests, tracing, app start, custom events, logs |
-| dd-sdk-android | 3.18.0 (emulator) | **supported** | as dd-sdk-ios, with native crashes and ANRs |
+| @datadog/browser-rum, @datadog/browser-logs | 7.22.0 (Chromium, Firefox, WebKit) | **captured** | sessions, navigation, clicks, rage and dead clicks, errors, web vitals, requests as spans, custom events, logs |
+| dd-sdk-ios | 3.24.0 (iOS Simulator) | **captured** | sessions, screens, taps, errors, crashes, hangs, requests, tracing, app start, custom events, logs |
+| dd-sdk-android | 3.18.0 (emulator) | **captured** | as dd-sdk-ios, with native crashes and ANRs |
 | @datadog/mobile-react-native, datadog_flutter_plugin | | untested | built on the ones above; capture them before relying on it |
 
 ## Rules of thumb

@@ -207,3 +207,12 @@ It is a source of `logs/datadog` (to `routing/replay`) and `traces/datadog`. Met
 | Static resources | kept | left out by default |
 | Replay | plays | stored; does not play yet |
 | Profiles, flags, heatmaps, accounts | Datadog features | not translated |
+
+## 12. Verification
+
+1. **Capture.** browser-rum and browser-logs 7.22.0 (Chromium, Firefox, WebKit), dd-sdk-ios 3.24.0 (iOS 27.0 Simulator) and dd-sdk-android 3.18.0 (Android 15 emulator) drove a scripted journey against a recording fake intake ([`tests/datadog-bridge`](../../tests/datadog-bridge/README.md)). The captures are the golden fixtures under `collector/receiver/ouodatadogreceiver/testdata/golden/`.
+2. **Unit tests** (in CI): forwarding against a fake upstream, the targets a request may name, `upstream: none`, every table above, resends, limits on time, memory and state with hostile input, fuzzing of the translator and of the target parser, and golden tests on the captures.
+3. **Failure cases** (`npm run failures`): the collector binary with an upstream that is down, slow or answers 429 and 500, oversized, compressed and garbage bodies, unknown tokens, two projects, attempts to use it as an open proxy.
+4. **End to end** on an `ouo-env` stack, with a tap before the bridge and the fake intake behind it: **not done yet**.
+
+Not done: a real Datadog intake (no account), React Native and Flutter (sections 2 and 7 say what their source says), physical devices, a player for either replay format.
