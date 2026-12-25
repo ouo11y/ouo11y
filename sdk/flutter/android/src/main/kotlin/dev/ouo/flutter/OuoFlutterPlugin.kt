@@ -98,7 +98,7 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
 
   private fun handle(method: String, args: Args, answer: Answer) {
     val app = context ?: return answer.now(null)
-    if (method == "attach") return attach(app, answer)
+    if (method == "attach") return attach(app, args, answer)
     if (ownership.owner !== this) return answer.now(null)
     val replay = replay ?: return answer.now(null)
     when (method) {
@@ -106,10 +106,7 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
         val session = args.string("sessionId")
         val startedAt = args.time("startedAtMs")
         if (session == null || startedAt == null) return answer.now(null)
-        io(answer) {
-          // One watchdog per process; its report goes to whoever owns the SDK when the hang is over.
-          Signals.install(session, startedAt) { report -> (ownership.owner as? OuoFlutterPlugin)?.send("onHang", mapOf("report" to report)) }
-        }
+        io(answer) { installCrash(session, startedAt) }
       }
       "setSession" -> {
         val session = args.string("sessionId")
@@ -155,7 +152,7 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
     }
   }
 
-  private fun attach(app: Context, answer: Answer) {
+  private fun attach(app: Context, args: Args, answer: Answer) {
     val first = when (val a = ownership.attach(this)) {
       Ownership.Answer.OtherEngine -> return answer.now(mapOf("granted" to false, "reason" to "other_engine"))
       Ownership.Answer.Headless -> return answer.now(mapOf("granted" to false, "reason" to "headless"))
@@ -167,9 +164,12 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
     val now = System.currentTimeMillis()
     val startedAt = if (attached) now else screenAt ?: now
     attached = true
+    val session = args.string("sessionId")
+    val sessionStart = args.time("startedAtMs")
     io {
       Signals.init(app)
       val report = Signals.takePendingReport()
+      if (first && session != null && sessionStart != null) installCrash(session, sessionStart)
       // Asking for this folder reads the disk. `ouo/replay` is that of the native recorders too.
       val files = File(app.noBackupFilesDir, "ouo")
       val known = mutableMapOf<String, Any?>(
@@ -224,11 +224,29 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
     val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "ouo-flutter").apply { isDaemon = true } }
     val compose = Executors.newSingleThreadExecutor { r -> Thread(r, "ouo-replay-compose").apply { isDaemon = true } }
 
-    /** Made by the first `attach`, whose answer comes before any replay call. Main thread. */
-    var replay: ReplayFeed? = null
+    /** Made by the first `attach`, whose answer comes before any replay call. Main thread, and the one that crashes. */
+    @Volatile var replay: ReplayFeed? = null
 
     /** The previous run's report, until a Dart side has received it. Main thread. */
     var pendingReport: String? = null
+
+    private var crashInstalled = false
+
+    /** On [worker]. Signals writes the report first, then the replay gets a moment, then whoever was there before. */
+    fun installCrash(session: String, startedAt: Long): Boolean {
+      if (!crashInstalled) {
+        crashInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous != null) {
+          Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            guarded { replay?.crashed(500) }
+            previous.uncaughtException(thread, error)
+          }
+        }
+      }
+      // One watchdog per process; its report goes to whoever owns the SDK when the hang is over.
+      return Signals.install(session, startedAt) { report -> (ownership.owner as? OuoFlutterPlugin)?.send("onHang", mapOf("report" to report)) }
+    }
 
     fun io(body: () -> Unit) {
       guarded { worker.execute { guarded(body) } }

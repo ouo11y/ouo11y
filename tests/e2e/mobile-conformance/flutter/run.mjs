@@ -109,7 +109,7 @@ const device = ios
         writeFileSync(path.join(OUT, "launch.json"), config(scenario, relaunch));
         sh(`mkdir -p ${FILES}`);
         adb("push", path.join(OUT, "launch.json"), `${FILES}/launch.json`);
-        sh(`chmod -R 777 ${FILES}`);
+        sh(`chmod -R 777 ${path.dirname(FILES)}`);
         sh(`am start -W -n ${ID}/.MainActivity`);
       },
       home: () => sh("input keyevent HOME"),
@@ -118,22 +118,25 @@ const device = ios
       kill: () => sh(`kill -9 $(pidof ${ID})`),
       crashedAt: (s) => sh(`cat ${FILES}/crash_at_${s}`),
       async journey() {
-        const at = (name) => {
-          const p = JSON.parse(sh(`cat ${FILES}/places.json`))[name];
-          if (!p) throw new Error(`no ${name} on the screen`);
-          return p;
+        const at = async (name) => {
+          for (let last, i = 0; i < 40; i++, await sleep(0.7)) {
+            const p = JSON.parse(sh(`cat ${FILES}/places.json 2>/dev/null || echo {}`))[name];
+            if (p && String(p) === last) return p; // twice the same: the transition is over
+            last = String(p);
+          }
+          throw new Error(`no ${name} on the screen`);
         };
         this.launch("journey");
         await sleep(4);
-        sh(`input tap ${at("open-products").join(" ")}`);
+        sh(`input tap ${(await at("open-products")).join(" ")}`);
         await sleep(3);
-        const p = at("product-1").join(" ");
+        const p = (await at("product-1")).join(" ");
         sh(`input swipe ${p} ${p} 900`);
         await sleep(3);
-        const [x, y] = at("cart-items");
+        const [x, y] = await at("cart-items");
         sh(`input swipe ${x} ${y + 200} ${x} ${y - 200} 300`);
         await sleep(1);
-        sh(`input tap ${at("finish").join(" ")}`);
+        sh(`input tap ${(await at("finish")).join(" ")}`);
         await sleep(7);
         await end();
       },
@@ -204,7 +207,7 @@ const SCENARIOS = {
 /** Looks for the colours of Home's text, input, image and web view in every picture of it (C8.2). */
 async function masking() {
   const get = async (p) => {
-    const r = await fetch(`${process.env.OUO_MUNINN_URL}/api/v1/projects/demo${p}`, { headers: { authorization: `Bearer ${process.env.OUO_MUNINN_READ_TOKEN}` } });
+    const r = await fetch(`${process.env.OUO_MUNINN_URL}/api/v1/projects/demo${p}`, { headers: { authorization: `Bearer ${process.env.OUO_MUNINN_READ_TOKEN ?? "mrt_dev_0000000000000000"}` } });
     if (!r.ok) throw new Error(`${p}: ${r.status}`);
     return r;
   };

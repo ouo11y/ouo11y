@@ -1,9 +1,10 @@
+// ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 
@@ -498,6 +499,51 @@ void main() {
       (id, 'It is slow', 'me@x.y', false),
     );
     expect(f['ouo.last_events'], contains('Tap buy'));
+  });
+
+  test('feedback right after an error knows that error', () async {
+    await rig.start(config(rig.collector.url));
+    Ouo.recordException(StateError('no cart'));
+    Ouo.log(OuoLogLevel.info, 'line');
+    Ouo.feedback('It broke');
+    await Ouo.flush();
+    final f = rig.collector.named('feedback').single;
+    expect(f['ouo.last_events'], matches('no cart.*line'));
+  });
+
+  test('native code knows the session of a crash before it starts', () async {
+    await rig.start(config(rig.collector.url));
+    final id = Ouo.sessionId;
+    expect((rig.native.of('attach').single.arguments as Map)['sessionId'], id);
+    await rig.stop();
+    await rig.start(config(rig.collector.url, consentRequired: true));
+    expect(rig.native.of('attach').last.arguments, isEmpty);
+  });
+
+  // A navigation cancels the touch that caused it, and that event has no position.
+  testWidgets('a long press that navigates is a long press', (tester) async {
+    await tester.runAsync(() => rig.start(config(rig.collector.url)));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      OuoRoot(
+        child: MaterialApp(
+          navigatorKey: navigator,
+          home: GestureDetector(
+            key: const ValueKey('row'),
+            onLongPress: () => navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const SizedBox())),
+            child: const ColoredBox(color: Color(0xFF00FF00)),
+          ),
+        ),
+      ),
+    );
+    final touch = await tester.startGesture(const Offset(300, 300));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 520)));
+    await tester.pump(const Duration(milliseconds: 520));
+    await tester.pumpAndSettle();
+    await touch.cancel();
+    await tester.runAsync(Ouo.flush);
+    final tap = rig.collector.named('ui.tap').single;
+    expect((tap['ouo.ui.target'], tap['ouo.ui.gesture']), ('row', 'long_press'));
   });
 }
 

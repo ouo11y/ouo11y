@@ -308,7 +308,11 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   }
 
   Future<void> _attach() async {
-    final answer = await _native.call<Map<Object?, Object?>>('attach');
+    final startsAt = _waiting ? _clock.now() : _initAt;
+    final answer = await _native.call<Map<Object?, Object?>>('attach', {
+      // For a crash before the session below exists: it becomes the first session's (`SessionManager.start`).
+      if (config.errors.native && _telemetryConsent == true) ...{'sessionId': _session.firstId, 'startedAtMs': startsAt},
+    });
     if (_off || _running) return;
     if (answer == null || answer['granted'] != true) {
       _log('waiting: ${answer == null ? 'the native plugin does not answer' : answer['reason']}');
@@ -318,7 +322,6 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
       _finishReady();
       return;
     }
-    final again = _waiting;
     _waiting = false;
     final directory = answer['directory'];
     if (directory is! String) throw StateError('no directory');
@@ -337,7 +340,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
 
     // Read before this run writes its own.
     final previousContext = _store.read(_contextKey);
-    await _session.start(now: again ? _clock.now() : _initAt, coldStart: answer['firstAttach'] != false, crash: report?.marker);
+    await _session.start(now: startsAt, coldStart: answer['firstAttach'] != false, crash: report?.marker);
     if (_off) return;
     if (report != null) _reportPrevious(report, await previousContext);
     if (_off) return;
@@ -481,6 +484,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
       if (own['ouo.exception.handled'] == false) _replay?.trigger(own['ouo.exception.kind'] == 'hang' ? 'hang' : 'error');
       final a = {..._screenContext(), if (_locale case final l?) 'ouo.device.locale': l, ...own, if (link != null) 'ouo.exception.trace_link': link.link};
       final id = _session.active()?.id;
+      final order = _telemetry.recent.place();
       late final Future<void> done;
       done = _guard
           .runAsync('exception', () async {
@@ -491,7 +495,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
             if (c?['networkType'] case final String v when v.isNotEmpty) a['network.connection.type'] = v;
             // The session it happened in, should it have ended meanwhile.
             if (id != null && id != _session.current?.id) a['session.id'] = id;
-            _telemetry.emit('exception', a, severity: OuoLogLevel.error, at: time, span: link?.span);
+            _telemetry.emit('exception', a, severity: OuoLogLevel.error, at: time, span: link?.span, order: order);
           })
           .whenComplete(() => _describing.remove(done));
       _describing.add(done);
@@ -569,6 +573,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   // ---- taps ----
 
   ({int pointer, Offset at, int time, Touched touched, String screen})? _touch;
+  Offset _touchedLast = Offset.zero;
   final _down = <int>{};
 
   @override
@@ -582,8 +587,11 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
           _when(_session.touch);
           _touch = null;
           if (_down.length == 1 && config.timeline.taps) {
+            _touchedLast = e.position;
             _touch = (pointer: e.pointer, at: e.position, time: _clock.now(), touched: touchedWidget(root, e.position, e.viewId), screen: screenName(_path));
           }
+        case PointerMoveEvent():
+          if (_touch case final t? when t.pointer == e.pointer) _touchedLast = e.position;
         case PointerUpEvent() || PointerCancelEvent():
           _down.remove(e.pointer);
           final t = _touch;
@@ -593,7 +601,8 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
           _tap(
             label ?? t.touched.viewType,
             config.timeline.tapLabels ? t.touched.path : null,
-            gestureOf(_clock.now() - t.time, e.position - t.at),
+            // A cancel has no position: a navigation cancels the touch that caused it.
+            gestureOf(_clock.now() - t.time, (e is PointerUpEvent ? e.position : _touchedLast) - t.at),
             t.touched.viewType,
             t.time,
             t.screen,
@@ -754,19 +763,33 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     final text = cutUtf8(message.trim(), maxStringBytes);
     if (_off || text.isEmpty) return null;
     final id = newId();
-    _when(() {
+    final at = _clock.now();
+    void send() {
       // First: after a long pause this starts a new session, and all of it belongs there.
       _session.touch();
       final picture = screenshot && (_replay?.isRecording ?? false);
       final from = contact?.trim() ?? '';
-      _telemetry.emit('feedback', {
-        'ouo.feedback.message': text,
-        'ouo.feedback.id': id,
-        if (from.isNotEmpty) 'ouo.feedback.contact': cutUtf8(from, maxStringBytes),
-        if (picture) 'ouo.feedback.screenshot': true,
-        'ouo.last_events': RecentEvents.encode(_telemetry.recent.read(_session.active()?.id ?? '')),
-      }, body: text);
+      _telemetry.emit(
+        'feedback',
+        {
+          'ouo.feedback.message': text,
+          'ouo.feedback.id': id,
+          if (from.isNotEmpty) 'ouo.feedback.contact': cutUtf8(from, maxStringBytes),
+          if (picture) 'ouo.feedback.screenshot': true,
+          'ouo.last_events': RecentEvents.encode(_telemetry.recent.read(_session.active()?.id ?? '')),
+        },
+        body: text,
+        at: at,
+      );
       if (picture) _replay?.feedbackSent();
+    }
+
+    _when(() {
+      // An error just before it still waits for its context, and the feedback is often about that error.
+      if (_describing.isEmpty) return send();
+      late final Future<void> done;
+      done = Future.wait(_describing.toList()).then((_) => _guard.run('feedback', send)).whenComplete(() => _describing.remove(done));
+      _describing.add(done);
     });
     return id;
   });

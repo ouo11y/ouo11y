@@ -63,7 +63,7 @@ const start = (c, scroll, soak = false) => {
   writeFileSync(cfg, JSON.stringify({ endpoint: `http://10.0.2.2:${args.port}`, replay: !!c.replay, scroll, soak }));
   sh(`am force-stop ${id(c.v)}; mkdir -p ${files}; rm -f ${files}/result.json`);
   adb("push", cfg, `${files}/launch.json`);
-  sh(`chmod -R 777 ${files}`);
+  sh(`chmod -R 777 ${path.dirname(files)}`);
   return Number(/TotalTime: (\d+)/.exec(sh(`am start -W -n ${id(c.v)}/.MainActivity`))?.[1]);
 };
 

@@ -99,6 +99,21 @@ class ReplayFeedTest {
   }
 
   @Test
+  fun `a crash puts the open chunk on disk and never waits long`() {
+    status = 503
+    feed.start(Args(options + ("bufferSeconds" to 60)))
+    feed.frame(picture())
+    feed.crashed(5_000)
+    assertEquals(1, File(directory, ReplayDelivery.DIRECTORY_NAME).walk().count { it.name.contains(".chunk.") })
+    val block = CountDownLatch(1)
+    queue.execute { block.await() }
+    val from = System.nanoTime()
+    feed.crashed(50)
+    assertTrue(System.nanoTime() - from < 2_000_000_000)
+    block.countDown()
+  }
+
+  @Test
   fun `bad options do not start`() {
     for (key in listOf("sessionId", "projectId", "projectToken", "logsUrl")) assertFalse(key, feed.start(Args(options + (key to 7))))
     assertFalse(feed.start(Args(null)))

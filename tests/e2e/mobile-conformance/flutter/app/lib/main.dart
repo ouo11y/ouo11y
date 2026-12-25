@@ -5,6 +5,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
@@ -86,7 +87,7 @@ void _open(String screen) => _navigator.currentState!.pushNamed(screen);
 
 /// What the user asked for at the end of the journey, one after the other.
 Future<void> _finish() async {
-  Ouo.recordException(StateError('golden handled error'), stackTrace: StackTrace.current);
+  Ouo.recordException(Exception('golden handled error'), stackTrace: StackTrace.current);
   final client = HttpClient();
   Future<void> get(String path) async => (await (await client.getUrl(Uri.parse('$_proxy$path'))).close()).drain<void>();
   await Ouo.withSpan('golden.checkout', (_) async {
@@ -164,17 +165,26 @@ class Located extends StatefulWidget {
 
 class _LocatedState extends State<Located> {
   static final _places = <String, List<int>>{};
+  Timer? _timer;
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) Timer(const Duration(seconds: 1), _write);
+    if (Platform.isAndroid) _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _write());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   void _write() {
     final box = mounted ? context.findRenderObject() : null;
-    if (box is! RenderBox || !box.hasSize) return;
+    if (box is! RenderBox || !box.hasSize || ModalRoute.of(context)?.isCurrent != true) return;
     final c = box.localToGlobal(box.size.center(Offset.zero)) * MediaQuery.devicePixelRatioOf(context);
-    _places[widget.name] = [c.dx.round(), c.dy.round()];
+    final place = [c.dx.round(), c.dy.round()];
+    if (listEquals(_places[widget.name], place)) return;
+    _places[widget.name] = place;
     File('$_out/places.json').writeAsStringSync(jsonEncode(_places));
   }
 

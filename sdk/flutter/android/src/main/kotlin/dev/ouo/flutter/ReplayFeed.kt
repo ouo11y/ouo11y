@@ -12,7 +12,9 @@ import dev.ouo.replay.core.ReplayTrigger
 import dev.ouo.replay.core.Touch
 import dev.ouo.replay.core.basicAuthorization
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The main thread's timer, replaced in tests. */
@@ -51,7 +53,7 @@ internal class ReplayFeed(
     var owesKeyframe = false
   }
 
-  private var live: Live? = null
+  @Volatile private var live: Live? = null
   private var makeStream: ((String) -> ReplayStream)? = null
 
   /** One per process: two on one folder would send the same files. */
@@ -201,6 +203,18 @@ internal class ReplayFeed(
         delivery.drain(completion)
       }
     }
+  }
+
+  /** The process is about to die, on any thread: puts the open chunk on disk, the buffered ones too. Waits at most [timeoutMs]. */
+  fun crashed(timeoutMs: Long) {
+    val live = live ?: return
+    val done = CountDownLatch(1)
+    post(finally = { done.countDown() }) {
+      if (live.discarded) return@post
+      live.stream.capture(ReplayTrigger.CRASH)
+      live.stream.flush()
+    }
+    done.await(timeoutMs, TimeUnit.MILLISECONDS)
   }
 
   // ---- diagnostics ----

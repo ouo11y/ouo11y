@@ -18,17 +18,25 @@ typedef RecentEvent = ({int ts, String name, String body});
 /// The last 20 records of the session's timeline: what an error and a feedback carry.
 class RecentEvents {
   static const max = 20;
-  final _entries = <(String, RecentEvent)>[];
+  final _entries = <({String session, int order, RecentEvent event})>[];
+  int _order = 0;
 
-  void add(String session, LogRecord r) {
-    _entries.add((session, (ts: r.timeMs, name: r.name, body: cutUtf8(_summary(r), 200))));
+  /// The place of something that happened now and is recorded a moment later.
+  int place() => _order++;
+
+  void add(String session, LogRecord r, {int? order}) {
+    _entries.add((session: session, order: order ?? place(), event: (ts: r.timeMs, name: r.name, body: cutUtf8(_summary(r), 200))));
     if (_entries.length > max) _entries.removeAt(0);
   }
 
-  List<RecentEvent> read(String session) => [
-    for (final e in _entries)
-      if (e.$1 == session) e.$2,
-  ]..sort((a, b) => a.ts - b.ts);
+  /// Oldest first; in one millisecond, in the order they happened.
+  List<RecentEvent> read(String session) {
+    final mine = [
+      for (final e in _entries)
+        if (e.session == session) e,
+    ]..sort((a, b) => a.event.ts != b.event.ts ? a.event.ts - b.event.ts : a.order - b.order);
+    return [for (final e in mine) e.event];
+  }
 
   void clear() => _entries.clear();
 
@@ -100,6 +108,7 @@ class Telemetry {
     int? at,
     SpanContext? span,
     bool previousRun = false,
+    int? order,
   }) {
     if (!enabled) return;
     if (guard.disabled) return drops.count('log', 'self_disabled');
@@ -131,7 +140,7 @@ class Telemetry {
       truncateAttributes(a);
       final id = a['session.id'];
       if (id is! String) return;
-      recent.add(id, record);
+      recent.add(id, record, order: order);
       onRecord(record);
       if (session.sampledFor(id) == false) {
         if (!_bypass(id, a)) {

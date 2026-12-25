@@ -82,15 +82,14 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
-        if call.method == "attach" { return attach(result) }
+        if call.method == "attach" { return attach(args, result) }
         guard Self.ownership.owner === self else { return result(nil) }
         let replay = Self.replay
         switch call.method {
         case "installCrash":
             guard let session = Args.string(args["sessionId"]), let startedAt = Args.time(args["startedAtMs"]) else { return result(nil) }
             Self.io.async {
-                let ok = OuoCrash.install()
-                if !session.isEmpty { OuoCrash.setSession(session, startedAtMs: startedAt) }
+                let ok = Self.installCrash(session, startedAt)
                 // One watchdog per process; its report goes to whoever owns the SDK when the hang is over.
                 OuoCrash.startHangTracking { report in
                     DispatchQueue.main.async { (Self.ownership.owner as? OuoFlutterPlugin)?.send("onHang", ["report": report]) }
@@ -148,7 +147,7 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         }
     }
 
-    private func attach(_ result: @escaping FlutterResult) {
+    private func attach(_ args: [String: Any], _ result: @escaping FlutterResult) {
         let first: Bool
         switch Self.ownership.attach(self) {
         case .otherEngine: return result(["granted": false, "reason": "other_engine"])
@@ -162,11 +161,13 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         attached = true
         var known: [String: Any] = ["granted": true, "firstAttach": first, "resource": Self.resource(), "simulator": Self.isSimulator]
         if let locale = Locale.preferredLanguages.first { known["locale"] = locale }
+        let session = Args.string(args["sessionId"]), sessionStart = Args.time(args["startedAtMs"])
         Self.io.async { [known] in
             var answer = known
             ErrorContext.start()
             answer["directory"] = Self.directory()
             let report = OuoCrash.takePendingReport()
+            if first, let session, let sessionStart { _ = Self.installCrash(session, sessionStart) }
             if let start = Self.appStart(startedAt) {
                 answer["appStart"] = ["processStartMs": start.startMs, "type": start.type.rawValue, "prewarmed": start.prewarmed]
             }
@@ -178,6 +179,12 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
                 result(answer)
             }
         }
+    }
+
+    private static func installCrash(_ session: String, _ startedAt: Double) -> Bool {
+        let ok = OuoCrash.install()
+        if !session.isEmpty { OuoCrash.setSession(session, startedAtMs: startedAt) }
+        return ok
     }
 
     // MARK: device

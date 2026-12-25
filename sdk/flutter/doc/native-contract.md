@@ -6,7 +6,7 @@ One `MethodChannel`, `dev.ouo/flutter`, standard codec. Dart owns the session, t
 
 | Method | Arguments | Answer |
 |---|---|---|
-| `attach` | none | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
+| `attach` | `{sessionId, startedAtMs}` when crashes may be recorded, else none: the first attach of a process installs the crash handler with them | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
 | `installCrash` | `{sessionId, startedAtMs}` | bool. Also starts the hang watchdog |
 | `setSession` | `{sessionId, startedAtMs}` | none |
 | `errorContext` | none | `{memoryFootprintBytes?, memoryAvailableBytes?, networkType?}` |

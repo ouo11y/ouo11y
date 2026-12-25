@@ -118,6 +118,10 @@ class SessionManager {
   int _persistedAt = 0;
   Timer? _timer;
 
+  /// The id of the next session, for native code that must know it before the session starts.
+  String get firstId => _firstId ??= newId();
+  String? _firstId;
+
   Session? get current => _current;
   Session? get lastEnded => _last;
   String get userId => _user?.id ?? '';
@@ -339,7 +343,8 @@ class SessionManager {
   }
 
   Session _create(int now) {
-    final id = newId();
+    final id = _firstId ?? newId();
+    _firstId = null;
     final s = Session(
       id: id,
       startedAt: now,

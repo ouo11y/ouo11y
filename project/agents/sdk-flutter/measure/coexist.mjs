@@ -60,7 +60,7 @@ const start = (order, play) => {
   writeFileSync(cfg, JSON.stringify({ order, play, ouo: `http://10.0.2.2:${args.port}`, sentry: `http://abc@10.0.2.2:${args.port}/1` }));
   sh(`mkdir -p ${files}`);
   adb("push", cfg, `${files}/launch.json`);
-  sh(`chmod -R 777 ${files}`);
+  sh(`chmod -R 777 ${path.dirname(files)}`);
   sh(`am start -W -n ${ID}/.MainActivity`);
 };
 let failed = 0;
