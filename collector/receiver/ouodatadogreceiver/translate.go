@@ -45,7 +45,7 @@ func newTranslator(cfg *Config, count func(*project, string, bool), drop func(*p
 
 func (t *translator) translate(j job) []batch {
 	before := t.sweep(j.receivedAt)
-	out := &output{project: j.project, info: j.info, observed: j.receivedAt}
+	out := &output{project: j.project, info: j.info, observed: j.receivedAt, drop: t.drop}
 	left := budget(t.limit)
 	body, err := left.inflate(j.body)
 	if err == nil {
@@ -63,35 +63,39 @@ func (t *translator) translate(j job) []batch {
 	if err != nil {
 		t.drop(j.project, err.Error())
 	}
-	return append(before, out.batches...)
+	return append(before, out.close()...)
 }
 
 // sweep reports the views nothing will be added to any more and forgets the
-// sessions that are too old, or too many.
+// sessions that are too old, or too many. When many views are due, the rest
+// waits for the next step: there is one with every request and every minute.
 func (t *translator) sweep(now time.Time) []batch {
 	outs := outputs{}
 	for e := t.sessions.pending.Back(); e != nil; e = t.sessions.pending.Back() {
 		v := e.Value.(*view)
-		if now.Sub(v.updated) < t.sessions.cfg.ViewIdle && t.sessions.pendingBytes <= maxPendingBytes {
+		if t.sessions.pendingBytes <= maxPendingBytes && (now.Sub(v.updated) < t.sessions.cfg.ViewIdle || outs.size() >= maxBatchBytes) {
 			break
 		}
-		t.finish(v, outs.of(v.sess.project, now))
+		t.finish(v, outs.of(t, v.sess.project, now))
+		t.sessions.settle(v)
 	}
 	for x := t.sessions.stale(now); x != nil; x = t.sessions.stale(now) {
 		for _, v := range x.views {
-			t.finish(v, outs.of(x.project, now))
+			t.finish(v, outs.of(t, x.project, now))
 		}
 		t.sessions.forget(x)
 	}
 	return outs.batches()
 }
 
-// finishAll reports every view that has something to report, on shutdown.
+// finishAll reports the views that have something to report, on shutdown: a
+// batch or so at a time, and nothing once all are out.
 func (t *translator) finishAll() []batch {
 	outs := outputs{}
-	for e := t.sessions.pending.Back(); e != nil; e = t.sessions.pending.Back() {
+	for e := t.sessions.pending.Back(); e != nil && outs.size() < maxBatchBytes; e = t.sessions.pending.Back() {
 		v := e.Value.(*view)
-		t.finish(v, outs.of(v.sess.project, time.Now()))
+		t.finish(v, outs.of(t, v.sess.project, time.Now()))
+		t.sessions.settle(v)
 	}
 	return outs.batches()
 }
@@ -257,7 +261,9 @@ func (t *translator) rum(j job, body []byte, out *output) error {
 		}
 	}
 	for _, v := range ended {
-		t.finish(v, out)
+		if !v.data.partial { // else the whole view may still come; the sweep reports it when not
+			t.finish(v, out)
+		}
 	}
 	for _, line := range others {
 		r := t.record(j, line, skew, out)
@@ -369,7 +375,7 @@ func (r *record) clock(ms *float64) time.Time {
 // emit adds a record at the event's time.
 func (r *record) emit(name string, sev plog.SeverityNumber) plog.LogRecord {
 	lr := r.out.event(r.about, r.sess, name, r.at, sev)
-	putStr(lr.Attributes(), "ouo.datadog.event_id", r.id)
+	putStr(lr.Attributes(), "ouo.datadog.event_id", truncate(r.id, maxNameBytes))
 	return lr
 }
 
@@ -579,16 +585,17 @@ func newResource(source, ddtags string) resource {
 	if res.source == "browser" {
 		res.platform = platformWeb
 	}
+	short := func(v string) string { return strings.Clone(truncate(v, maxNameBytes)) } // it outlives the tags
 	for tag := range strings.SplitSeq(truncate(ddtags, 4<<10), ",") {
 		switch k, v, _ := strings.Cut(tag, ":"); k {
 		case "env":
-			res.env = truncate(v, maxNameBytes)
+			res.env = short(v)
 		case "service":
-			res.service = truncate(v, maxNameBytes)
+			res.service = short(v)
 		case "version":
-			res.version = truncate(v, maxNameBytes)
+			res.version = short(v)
 		case "sdk_version":
-			res.sdkVersion = truncate(v, maxNameBytes)
+			res.sdkVersion = short(v)
 		}
 	}
 	return res
@@ -618,21 +625,35 @@ type batch struct {
 	isSpans bool
 }
 
-// maxBatchBytes cuts a request with much replay into several exports: Muninn
-// takes at most 16 MiB in one.
-const maxBatchBytes = 8 << 20
+const (
+	// maxBatchBytes cuts what one request gives into several exports: Muninn
+	// takes at most 16 MiB in one.
+	maxBatchBytes = 8 << 20
+	// maxOutputBytes bounds what one request may become.
+	maxOutputBytes = 64 << 20
+	// maxRecordBytes bounds the attributes of a record: Loki refuses one with
+	// more than 64 KiB, the resource's included.
+	maxRecordBytes = 48 << 10
+	// recordBytes and resourceBytes are about what the rest of one takes.
+	recordBytes   = 256
+	resourceBytes = 1 << 10
+)
 
 // output collects the records of one project, grouped by resource and scope.
+// Every record and span passes seal, when the next one is asked for.
 type output struct {
 	project  *project
 	info     client.Info
 	observed time.Time
+	drop     func(p *project, reason string)
 	batches  []batch
 	groups   map[group]plog.LogRecordSlice
 	logs     plog.Logs // the batch the groups are in
 	spans    map[resource]ptrace.SpanSlice
 	traces   ptrace.Traces
-	bytes    int
+	open     func() int // seals the latest record or span
+	bytes    int        // in the current batches
+	total    int
 }
 
 type group struct {
@@ -643,29 +664,99 @@ type group struct {
 // outputs are those of a sweep, which is about several projects.
 type outputs map[*project]*output
 
-func (o outputs) of(p *project, now time.Time) *output {
+func (o outputs) of(t *translator, p *project, now time.Time) *output {
 	if o[p] == nil {
-		o[p] = &output{project: p, info: client.Info{Auth: projectAuth(p.OuoProjectID)}, observed: now}
+		o[p] = &output{project: p, info: client.Info{Auth: projectAuth(p.OuoProjectID)}, observed: now, drop: t.drop}
 	}
 	return o[p]
 }
 
+func (o outputs) size() (n int) {
+	for _, out := range o {
+		n += out.total
+	}
+	return n
+}
+
 func (o outputs) batches() (all []batch) {
 	for _, out := range o {
-		all = append(all, out.batches...)
+		all = append(all, out.close()...)
 	}
 	return all
 }
 
-// reserve starts a new batch when n more bytes do not fit in the current one.
-func (o *output) reserve(n int) {
-	if o.bytes > 0 && o.bytes+n > maxBatchBytes {
-		o.groups, o.bytes = nil, 0
+func (o *output) close() []batch {
+	o.seal()
+	return o.batches
+}
+
+func (o *output) charge(n int) { o.bytes, o.total = o.bytes+n, o.total+n }
+
+func (o *output) seal() {
+	if o.open != nil {
+		o.charge(o.open())
+		o.open = nil
 	}
-	o.bytes += n
+}
+
+// next makes room for one more record or span; false when the request has
+// become too much already.
+func (o *output) next() bool {
+	o.seal()
+	if o.total >= maxOutputBytes {
+		o.drop(o.project, "output_too_large")
+		return false
+	}
+	if o.bytes >= maxBatchBytes {
+		o.groups, o.spans, o.bytes = nil, nil, 0
+	}
+	return true
+}
+
+// seal makes the attributes of a finished record fit to leave: no text has a
+// URL with query values, and together they are not too much for Loki. It
+// returns their size.
+func seal(a pcommon.Map) (size int) {
+	for k, v := range a.All() {
+		size += len(k) + 8
+		if v.Type() == pcommon.ValueTypeStr {
+			if !strings.HasSuffix(k, "url.full") && strings.Contains(v.Str(), "://") { // those went through sanitizeURL
+				v.SetStr(sanitizeText(v.Str()))
+			}
+			size += len(v.Str())
+		}
+	}
+	for size > maxRecordBytes {
+		var name string
+		var longest pcommon.Value
+		n := 0
+		for k, v := range a.All() {
+			if v.Type() == pcommon.ValueTypeStr && len(v.Str()) > n {
+				name, longest, n = k, v, len(v.Str())
+			}
+		}
+		if n == 0 {
+			break
+		}
+		if name == "ouo.crash.frames" || name == "ouo.crash.images" { // JSON, and one is nothing without the other
+			for _, k := range []string{"ouo.crash.frames", "ouo.crash.images"} {
+				if v, ok := a.Get(k); ok {
+					size -= len(v.Str())
+					a.Remove(k)
+				}
+			}
+			continue
+		}
+		longest.SetStr(truncate(longest.Str(), max(0, n-(size-maxRecordBytes))))
+		size -= n - len(longest.Str())
+	}
+	return size
 }
 
 func (o *output) record(res resource, scope string) plog.LogRecord {
+	if !o.next() {
+		return plog.NewLogRecord() // goes nowhere
+	}
 	if o.groups == nil {
 		o.groups = map[group]plog.LogRecordSlice{}
 		o.logs = plog.NewLogs()
@@ -683,13 +774,28 @@ func (o *output) record(res resource, scope string) plog.LogRecord {
 		}
 		lrs = sl.LogRecords()
 		o.groups[g] = lrs
+		o.charge(resourceBytes)
 	}
 	lr := lrs.AppendEmpty()
+	o.open = func() int {
+		size := recordBytes + seal(lr.Attributes())
+		switch body := lr.Body(); body.Type() {
+		case pcommon.ValueTypeStr:
+			body.SetStr(sanitizeText(body.Str()))
+			size += len(body.Str())
+		case pcommon.ValueTypeBytes:
+			size += body.Bytes().Len()
+		}
+		return size
+	}
 	lr.SetObservedTimestamp(pcommon.NewTimestampFromTime(o.observed))
 	return lr
 }
 
 func (o *output) span(res resource) ptrace.Span {
+	if !o.next() {
+		return ptrace.NewSpan()
+	}
 	if o.spans == nil {
 		o.spans, o.traces = map[resource]ptrace.SpanSlice{}, ptrace.NewTraces()
 		o.batches = append(o.batches, batch{project: o.project, info: o.info, traces: o.traces, isSpans: true})
@@ -703,12 +809,16 @@ func (o *output) span(res resource) ptrace.Span {
 		ss.SetSchemaUrl(schemaURL)
 		spans = ss.Spans()
 		o.spans[res] = spans
+		o.charge(resourceBytes)
 	}
-	return spans.AppendEmpty()
+	sp := spans.AppendEmpty()
+	o.open = func() int { return recordBytes + seal(sp.Attributes()) }
+	return sp
 }
 
 // event adds a log record with the attributes every record has (spec section 5).
 func (o *output) event(who about, sess *session, name string, at time.Time, sev plog.SeverityNumber) plog.LogRecord {
+	name = sanitizeText(name)
 	lr := o.record(who.res, scopeRUM)
 	lr.SetEventName(name)
 	lr.SetTimestamp(pcommon.NewTimestampFromTime(at))

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
@@ -79,6 +80,32 @@ func items(raw []byte, n int) (out []json.RawMessage) {
 		out = append(out, v)
 	}
 	return out
+}
+
+// exactKeys leaves out the members whose name is not written as the SDKs write
+// theirs. In a log the app's own attributes lie beside the SDK's fields, and
+// encoding/json would take the app's "Status" for the SDK's "status".
+func exactKeys(line []byte) []byte {
+	foreign := func(k string) bool {
+		return strings.ContainsFunc(k, func(c rune) bool { return c >= 'A' && c <= 'Z' || c > unicode.MaxASCII })
+	}
+	out, found := []byte{'{'}, false
+	members(line, func(k string, v json.RawMessage) bool {
+		if foreign(k) {
+			found = true
+			return true
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		name, _ := json.Marshal(k)
+		out = append(append(append(out, name...), ':'), v...)
+		return true
+	})
+	if !found {
+		return line
+	}
+	return append(out, '}')
 }
 
 // members calls f for each member of a JSON object until it returns false.
@@ -236,7 +263,7 @@ func hexID(s string) string {
 
 var (
 	urlUserRe   = regexp.MustCompile(`(?i)^([a-z][a-z\d+.-]*:)?//[^/@]*@`)
-	urlInTextRe = regexp.MustCompile(`(?i)\b(?:https?|wss?|file|blob|[a-z-]+-extension)://[^\s()<>"']+`)
+	urlInTextRe = regexp.MustCompile(`(?i)\b[a-z][a-z\d+.-]*://[^\s()<>"']+`)
 	lineColRe   = regexp.MustCompile(`(?::\d+){1,2}$`)
 )
 
@@ -260,6 +287,9 @@ func sanitizeURL(s string) string {
 
 // sanitizeText sanitises every URL in a text and keeps a stack's :line:column.
 func sanitizeText(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
 	return urlInTextRe.ReplaceAllStringFunc(s, func(u string) string {
 		pos := lineColRe.FindString(u)
 		return sanitizeURL(strings.TrimSuffix(u, pos)) + pos

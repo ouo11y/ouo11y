@@ -134,8 +134,9 @@ func (t *translator) view(r *record, line []byte, start float64, leaving bool) (
 		}
 		r.screen, r.url, r.user = firstString(r.screen, v.about.screen), firstString(r.url, v.about.url), firstString(r.user, v.about.user)
 	}
+	r.url = strings.Clone(r.url) // sanitised, it is a part of the whole
 	v.about, r.sess.res = r.about, r.res
-	t.sessions.touch(v, size, r.out.observed)
+	t.sessions.touch(v, size+len(r.url), r.out.observed)
 	if level := v.data.Privacy.ReplayLevel; level != "" {
 		r.sess.masked = level != "allow"
 	}
@@ -316,12 +317,13 @@ func (t *translator) vitals(v *view, out *output) {
 // finish reports a view's last state as one datadog.view record. A view that
 // goes on after all (a laptop that slept) reports again, with a higher version.
 func (t *translator) finish(v *view, out *output) {
-	defer t.sessions.settle(v)
 	if v.data == nil || v.reported == v.version && v.version > 0 {
 		return
 	}
 	t.vitals(v, out)
-	v.reported = v.version
+	if !v.data.partial {
+		v.reported = v.version
+	}
 	d := &v.data.View
 	a := out.event(v.about, v.sess, "datadog.view", v.end(out.observed), plog.SeverityNumberInfo).Attributes()
 	a.PutBool("ouo.event.custom", true)

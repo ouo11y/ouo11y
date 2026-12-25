@@ -36,7 +36,9 @@ React Native and Flutter are read from their sources, not tested.
 
 ### 3.1 Limits
 
-`max_request_body_size` 20 MiB (`413` above it, not forwarded; the SDKs stop at 10 MiB or less). Of an accepted request at most `max_translate_bytes` (40 MiB) are inflated, over all its parts together (`too_large`), at most 10 000 events are read (`too_many_events`), and none over 1 MiB (`event_too_large`). There is no write timeout: it would count the upload, so a slow phone would get no answer to a batch Datadog had taken.
+`max_request_body_size` 20 MiB (`413` above it, not forwarded; the SDKs stop at 10 MiB or less). Of an accepted request at most `max_translate_bytes` (40 MiB) are inflated, over all its parts together (`too_large`), at most 10 000 events are read (`too_many_events`; the spans of all envelopes count together), and none over 1 MiB (`event_too_large`). What a request becomes is bounded too: 64 MiB of records (`output_too_large`), sent in exports of about 8 MiB. There is no write timeout for the whole request: it would count the upload, so a slow phone would get no answer to a batch Datadog had taken. Each write of the answer has `upstream_timeout`.
+
+A record's attributes are at most 48 KiB together, because Loki refuses more than 64 KiB: a stack trace is cut at 32 KiB, 256 native frames are kept, and when the sum is still too much the longest text is cut. The states of views (section 7.1) take at most 128 MiB: above it the oldest are reported early and forgotten.
 
 ### 3.2 Target
 
@@ -50,6 +52,7 @@ Everything else follows [sentry-bridge.md section 2](sentry-bridge.md#2-forwardi
 |---|---|
 | Datadog answered | its answer, unchanged; translated when `2xx` |
 | Datadog unreachable, or no headers within `upstream_timeout` (30 s) | `503` with `Access-Control-Allow-Origin: *`; not translated. Every SDK sends the batch again |
+| Datadog's answer stops coming for `upstream_timeout` after its headers | cut off there, as when Datadog cuts it; translated by its status |
 | unknown or missing client token | forwarded to `passthrough_upstream` and not translated; without one `403` |
 | `upstream: none` | `202 {}` (`204` with CORS headers to a preflight), then translated. dd-sdk-android takes only `202` for success |
 
@@ -98,14 +101,16 @@ Every event is counted in `ouo_datadog_events_total{event, translated}`.
 
 ### 7.1 `view`, `view_update`
 
-A state is taken in when its `_dd.document_version` is higher than the known one, or the same and it is a full `view` where the known one is an update: Android sends every tenth state and the last one twice, first as an update, and only the full one says that the session is over. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. When the bridge does not have that state (after a restart, or when the view goes on after it was reported) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view.
+A state is taken in when its `_dd.document_version` is higher than the known one, or the same and it is a full `view` where the known one is an update: Android sends every tenth state and the last one twice, first as an update, and only the full one says that the session is over. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. The state is kept until the view is quiet for `view_idle`, also after it was reported. When the bridge does not have it (after a restart, or when a view goes on after that) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view; a partial end waits for one until `view_idle`.
+
+An update that arrives after a newer one is not taken in: the bridge cannot tell which of its values are older. What only it said is missing, without a mark, until the next full view. The bridge cannot see the gap either, because Android skips versions in normal use.
 
 | When | Record |
 |---|---|
 | first state, web | `browser.navigation`: `url.full`, `browser.navigation.same_document` for a route change |
 | first state, mobile | `navigation`: `url.path` = `/` + name, `ouo.navigation.kind = screen`, `ouo.navigation.from` |
 | page first hidden or left (a beacon, or `is_active: false`), web, full page loads only | one `browser.web_vital` each for `ttfb`, `fcp`, `lcp`, `cls`, `inp` |
-| the view ends (`is_active: false`), is quiet for `view_idle` (10 min), or the collector stops | `datadog.view` (`ouo.event.custom`), attributes `ouo.datadog.view.*`: `document_version`, `started_at`, `loading_type`, times in ms, counts, memory, CPU, refresh rates; `ouo.datadog.timing.*`, `ouo.datadog.feature_flag.*`. A view that goes on is reported again with a higher version: the highest one counts |
+| the view ends (`is_active: false`), is quiet for `view_idle` (10 min), or the collector stops | `datadog.view` (`ouo.event.custom`), attributes `ouo.datadog.view.*`: `document_version`, `started_at`, `loading_type`, times in ms, counts, memory, CPU, refresh rates; `ouo.datadog.timing.*`, `ouo.datadog.feature_flag.*`. A view that goes on is reported again with a higher version: the highest one counts, and of two with the same version the one that is not `partial` |
 
 ### 7.2 `action`
 
@@ -166,14 +171,14 @@ One segment becomes one `ouo.replay.chunk` on the Muninn wire ([muninn.md](munin
 | `ouo.replay.format` | `datadog-browser/1`, `datadog-mobile/1` |
 | `ouo.replay.id` | the session |
 | `ouo.replay.stream.id`, `ouo.replay.sequence` | browser: the view and its own `index_in_view`, so a restart or a late segment changes nothing. Mobile SDKs number nothing: a random stream per view and a counter in the order Datadog accepted the segments |
-| `ouo.replay.keyframe`, `ouo.replay.segment.index` | `has_full_snapshot`, the sequence of the latest one |
+| `ouo.replay.keyframe`, `ouo.replay.segment.index` | `has_full_snapshot`, the sequence of the latest one; a segment that arrives after a later keyframe has its own |
 | `ouo.replay.masked` | `false` only when the view's `privacy.replay_level` is `allow`; `true` when unknown |
 
 A segment over 1 MiB compressed is dropped (`replay_too_large`). Images of mobile replays are uploaded apart from the segments and are dropped (`replay_image`): Muninn has no place for them yet.
 
 ## 9. Privacy
 
-Only what sections 5 to 8 name is produced. Never copied: `usr.name`, `usr.email` and other user attributes, `account`, element text, the names the browser SDK derives from it, geo and IP data, query values and fragments of URLs, response texts. App-chosen content reaches ouo in custom events and context (`copy_context`), logs, feature flags and in the recording as the SDK masked it.
+Only what sections 5 to 8 name is produced. Never copied: `usr.name`, `usr.email` and other user attributes, `account`, element text, the names the browser SDK derives from it, geo and IP data, query values and fragments of URLs (every text of every record is searched for them, on all platforms), response texts. App-chosen content reaches ouo in custom events and context (`copy_context`), logs, feature flags and in the recording as the SDK masked it.
 
 ## 10. Configuration
 

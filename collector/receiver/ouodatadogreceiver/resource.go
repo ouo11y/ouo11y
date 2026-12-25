@@ -131,7 +131,7 @@ func (r *record) requestSpan(res ddResource) (pcommon.TraceID, pcommon.SpanID) {
 	}
 	putNum(a, "http.response.body.size", res.Size)
 	putStr(a, "ouo.datadog.resource.type", truncate(string(res.Type), maxNameBytes))
-	putStr(a, "ouo.datadog.event_id", r.id)
+	putStr(a, "ouo.datadog.event_id", truncate(r.id, maxNameBytes))
 	if s := number(res.StatusCode); s >= 500 || s <= 0 {
 		sp.Status().SetCode(ptrace.StatusCodeError)
 	}
@@ -206,6 +206,7 @@ func (t *translator) spans(j job, body []byte, out *output) error {
 	if err != nil {
 		return err
 	}
+	left := maxEvents // of spans, over all lines
 	for _, line := range lines {
 		var envelope struct {
 			Spans json.RawMessage `json:"spans"`
@@ -215,8 +216,17 @@ func (t *translator) spans(j job, body []byte, out *output) error {
 			t.drop(j.project, "malformed")
 			continue
 		}
-		for _, raw := range items(envelope.Spans, maxEvents) {
+		spans := items(envelope.Spans, left+1)
+		if len(spans) > left {
+			t.drop(j.project, "too_many_events")
+			spans = spans[:left]
+		}
+		left -= len(spans)
+		for _, raw := range spans {
 			t.count(j.project, "span", t.span(j, raw, string(envelope.Env), out))
+		}
+		if left == 0 {
+			break
 		}
 	}
 	return nil
@@ -272,7 +282,7 @@ func (t *translator) span(j job, raw []byte, env string, out *output) bool {
 	}
 	a := sp.Attributes()
 	who.put(a, sess)
-	putStr(a, "ouo.datadog.resource.name", sanitizeText(truncate(string(s.Resource), maxAttrBytes)))
+	putStr(a, "ouo.datadog.resource.name", truncate(string(s.Resource), maxAttrBytes))
 	if u := s.meta["http.url"]; u != "" {
 		status, err := strconv.ParseFloat(s.meta["http.status_code"], 64)
 		if err != nil {

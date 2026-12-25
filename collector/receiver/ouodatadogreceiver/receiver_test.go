@@ -369,6 +369,31 @@ func TestCutAnswerStaysCut(t *testing.T) {
 }
 
 // A page that unloads hangs up right after its beacon.
+// An answer whose body stops coming holds neither the SDK nor the translation.
+func TestStalledAnswer(t *testing.T) {
+	release := make(chan struct{})
+	up := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, "{")
+		_ = http.NewResponseController(w).Flush()
+		<-release
+	})
+	defer close(release)
+	h := start(t, up.URL, func(c *Config) { c.UpstreamTimeout = 100 * time.Millisecond })
+	resp, err := http.Post(h.base+rumPath, "text/plain", strings.NewReader(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Error("the answer looks complete")
+	}
+	h.stop()
+	if got := h.names(); got != "signup" {
+		t.Errorf("records %q", got)
+	}
+}
+
 func TestClientHangUpDoesNotCancelTheForward(t *testing.T) {
 	arrived, done := make(chan struct{}), make(chan error, 1)
 	up := newUpstream(t, func(w http.ResponseWriter, req *http.Request) {

@@ -127,7 +127,7 @@ func (t *translator) segment(j job, m segmentMeta, plain []byte, out *output) {
 	}
 	sess := t.sessions.get(j.project, string(m.Session.ID), j.receivedAt)
 	v := t.sessions.view(sess, string(m.View.ID))
-	seq, ok := v.stream.advance(v.id, m)
+	seq, keyframe, ok := v.stream.advance(v.id, m)
 	if !ok {
 		t.drop(j.project, "replay_malformed")
 		return
@@ -154,7 +154,6 @@ func (t *translator) segment(j job, m segmentMeta, plain []byte, out *output) {
 		end = start
 	}
 
-	out.reserve(gz.Len())
 	lr := out.record(res, scopeReplay)
 	lr.SetEventName("ouo.replay.chunk")
 	lr.SetTimestamp(pcommon.NewTimestampFromTime(start))
@@ -167,7 +166,7 @@ func (t *translator) segment(j job, m segmentMeta, plain []byte, out *output) {
 	a.PutStr("ouo.replay.id", sess.id)
 	a.PutStr("ouo.replay.stream.id", v.stream.id)
 	a.PutInt("ouo.replay.sequence", seq)
-	a.PutInt("ouo.replay.segment.index", v.stream.keyframe)
+	a.PutInt("ouo.replay.segment.index", keyframe)
 	a.PutBool("ouo.replay.keyframe", m.full())
 	a.PutInt("ouo.replay.start_time", start.UnixMilli())
 	a.PutInt("ouo.replay.end_time", end.UnixMilli())
@@ -202,12 +201,12 @@ func (m segmentMeta) full() bool { return m.HasFullSnapshot != nil && *m.HasFull
 
 // advance returns the sequence number of the view's next segment. A browser
 // numbers them itself, so a chunk keeps its place whatever the bridge
-// remembers. A mobile SDK does not, and Muninn refuses a second chunk for a
+// remembers; one that comes late does not know its keyframe and names itself. A mobile SDK does not, and Muninn refuses a second chunk for a
 // number, so a bridge that forgot the view goes on in a new stream.
-func (s *stream) advance(viewID string, m segmentMeta) (seq int64, ok bool) {
+func (s *stream) advance(viewID string, m segmentMeta) (seq, keyframe int64, ok bool) {
 	if m.IndexInView != nil {
 		if *m.IndexInView < 0 || *m.IndexInView > maxSequence {
-			return 0, false
+			return 0, 0, false
 		}
 		s.id, seq = viewID, int64(*m.IndexInView)
 	} else {
@@ -219,8 +218,11 @@ func (s *stream) advance(viewID string, m segmentMeta) (seq int64, ok bool) {
 		seq = s.sequence
 		s.sequence++
 	}
-	if m.full() || seq < s.keyframe {
+	if seq < s.keyframe {
+		return seq, seq, true
+	}
+	if m.full() {
 		s.keyframe = seq
 	}
-	return seq, true
+	return seq, s.keyframe, true
 }

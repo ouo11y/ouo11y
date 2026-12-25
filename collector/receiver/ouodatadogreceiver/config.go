@@ -29,7 +29,7 @@ type Config struct {
 	// silently drops every sibling key (project/kb-archive/collector-components.md).
 	ServerConfig confighttp.ServerConfig `mapstructure:",squash"`
 
-	// UpstreamTimeout bounds the time to the upstream's response headers.
+	// UpstreamTimeout bounds the time to the headers of the upstream's answer and every pause in its body.
 	UpstreamTimeout time.Duration `mapstructure:"upstream_timeout"`
 	// MaxTranslateBytes bounds a request's decoded payload; larger ones are only forwarded.
 	MaxTranslateBytes int64 `mapstructure:"max_translate_bytes"`

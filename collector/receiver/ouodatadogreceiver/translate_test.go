@@ -14,6 +14,7 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
 func testProject() *project {
@@ -257,11 +258,21 @@ func TestViewVersions(t *testing.T) {
 	got = tr.send("rum", update)
 	wantAttrs(t, got.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.action_count": 2, "ouo.datadog.view.time_spent_ms": 3000.0, "ouo.datadog.view.document_version": 3})
 	wantAttrs(t, got.one(t, "browser.web_vital").Attributes(), map[string]any{"browser.web_vital.name": "lcp", "browser.web_vital.value": 2600.0, "browser.web_vital.rating": "needs-improvement"})
-	// An update to a view that was reported and forgotten says that it is one.
-	got = tr.send("rum", strings.Replace(strings.Replace(update, `"document_version":3`, `"document_version":4`, 1), "3000000000", "3500000000", 1))
-	wantAttrs(t, got.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.partial": true, "ouo.datadog.view.time_spent_ms": 3500.0, "ouo.datadog.view.action_count": nil})
+	// A view that goes on is reported again, with all the bridge knows of it.
+	later := func(version int) string {
+		return strings.NewReplacer(`"document_version":3`, fmt.Sprintf(`"document_version":%d`, version), "3000000000", "3500000000").Replace(update)
+	}
+	wantAttrs(t, tr.send("rum", later(4)).one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.partial": nil, "ouo.datadog.view.time_spent_ms": 3500.0, "ouo.datadog.view.action_count": 2})
+	// Once idle it is forgotten, and an update says that it is only one.
+	tr.sweep(testNow.Add(time.Hour))
+	var partial records
+	if got = tr.send("rum", later(5)); len(got.logs) != 0 {
+		t.Error("the whole view may still come: ", got.names())
+	}
+	partial.add(tr.sweep(testNow.Add(time.Hour)))
+	wantAttrs(t, partial.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.partial": true, "ouo.datadog.view.time_spent_ms": 3500.0, "ouo.datadog.view.action_count": nil})
 	// Later states are reported again; the web vitals are not.
-	if got = tr.send("rum", viewEvent("browser", 5, `,"largest_contentful_paint":2600000000,"is_active":false`, "")); got.names() != "datadog.view" {
+	if got = tr.send("rum", viewEvent("browser", 6, `,"largest_contentful_paint":2600000000,"is_active":false`, "")); got.names() != "datadog.view" {
 		t.Error(got.names())
 	}
 	var idle records
@@ -313,6 +324,23 @@ func TestSessionEnd(t *testing.T) {
 			t.Error("ended twice")
 		}
 	}
+}
+
+// After a restart the end of a view may come as an update first.
+func TestWholeViewAfterItsUpdate(t *testing.T) {
+	whole := viewEvent("android", 20, `,"is_active":false,"action":{"count":7}`, "")
+	update := strings.Replace(viewEvent("android", 20, `,"is_active":false`, ""), `"view"`, `"view_update"`, 1)
+	want := map[string]any{"ouo.datadog.view.partial": nil, "ouo.datadog.view.action_count": 7, "ouo.datadog.view.document_version": 20}
+	tr := newTestTranslator()
+	tr.send("rum", update)
+	wantAttrs(t, tr.send("rum", whole).one(t, "datadog.view").Attributes(), want)
+	// Even after the update alone was reported.
+	tr = newTestTranslator()
+	tr.send("rum", update)
+	var got records
+	got.add(tr.sweep(testNow.Add(time.Hour)))
+	wantAttrs(t, got.one(t, "datadog.view").Attributes(), map[string]any{"ouo.datadog.view.partial": true})
+	wantAttrs(t, tr.send("rum", whole).one(t, "datadog.view").Attributes(), want)
 }
 
 // Android writes a state as an update and then, with the same version, in full.
@@ -490,6 +518,145 @@ func TestStateIsBounded(t *testing.T) {
 	}
 }
 
+// No query value of a URL leaves, wherever the SDK or the app wrote it.
+func TestNoQueryValues(t *testing.T) {
+	const u = `https://api.shop/x?token=SECRET#SECRET`
+	for _, source := range []string{"browser", "android", "ios"} {
+		for name, in := range map[string][2]string{
+			"network error": {"rum", event(source, "error", `"error":{"id":"e","source":"network","message":"GET `+u+`","resource":{"method":"GET","url":"`+u+`","status_code":0}}`)},
+			"exception":     {"rum", event(source, "error", `"error":{"id":"e","source":"source","message":"bad `+u+`","stack":"X: `+u+`\n at a","causes":[{"message":"`+u+`"}]}`)},
+			"custom":        {"rum", event(source, "action", `"action":{"type":"custom","target":{"name":"`+u+`"}},"context":{"link":"shop://pay?token=SECRET"}`)},
+			"log":           {"logs", fmt.Sprintf(`{"date":%d,"message":"GET %s","status":"error","link":%q,"error":{"message":%q,"stack":%q}}`, at, u, u, u, u)},
+			"span":          {"spans", `{"spans":[{"trace_id":"1","span_id":"2","name":"a","resource":"GET ` + u + `","start":1,"meta":{"http.url":"` + u + `","link":"` + u + `"}}]}`},
+		} {
+			out := newTestTranslator().translate(job{project: testProject(), target: target{track: in[0]}, source: source, body: []byte(in[1]), receivedAt: testNow})
+			if len(out) == 0 {
+				t.Errorf("%s %s: nothing translated", source, name)
+			}
+			for _, b := range out {
+				raw, _ := (&plog.JSONMarshaler{}).MarshalLogs(b.logsOrEmpty())
+				spans, _ := (&ptrace.JSONMarshaler{}).MarshalTraces(b.tracesOrEmpty())
+				if strings.Contains(string(raw)+string(spans), "SECRET") {
+					t.Errorf("%s %s: %s%s", source, name, raw, spans)
+				}
+			}
+		}
+	}
+}
+
+func (b batch) logsOrEmpty() plog.Logs {
+	if b.isSpans {
+		return plog.NewLogs()
+	}
+	return b.logs
+}
+
+func (b batch) tracesOrEmpty() ptrace.Traces {
+	if b.isSpans {
+		return b.traces
+	}
+	return ptrace.NewTraces()
+}
+
+// An app's own attributes lie beside the SDK's fields.
+func TestLogFieldsAreExact(t *testing.T) {
+	tr := newTestTranslator()
+	got := tr.send("logs", fmt.Sprintf(`{"date":%d,"message":"payment failed","status":"error","session_id":%q,"Message":"app","Status":"debug","\u017ftatus":"debug","Date":5,"Session_id":"zzz","ERROR":{"stack":"x"}}`, at, sid))
+	lr := got.one(t, "log")
+	if lr.Body().Str() != "payment failed" || lr.SeverityText() != "ERROR" || lr.Timestamp().AsTime().UnixMilli() != at {
+		t.Error(lr.Body().Str(), lr.SeverityText(), lr.Timestamp())
+	}
+	wantAttrs(t, lr.Attributes(), map[string]any{"session.id": sidHex, "exception.stacktrace": nil, "ouo.datadog.context.Message": "app", "ouo.datadog.context.Status": "debug"})
+}
+
+// Loki refuses a record with more than 64 KiB of attributes.
+func TestRecordsFitLoki(t *testing.T) {
+	var stack, images strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&stack, `%d   Lib%d   0x%016x 0x%x + 16\n`, i, i, 0x100000000+i*4096+16, 0x100000000+i*4096)
+		fmt.Fprintf(&images, `{"uuid":"480EC830-2694-3017-BEA4-230C8818DDED","name":"%s%d","load_address":"0x%x","max_address":"0x%x"},`, strings.Repeat("L", 100), i, 0x100000000+i*4096, 0x100000000+i*4096+4095)
+	}
+	long := strings.Repeat("x", 900_000)
+	for name, body := range map[string]string{
+		"crash":    event("ios", "error", `"error":{"id":"`+long[:9000]+`","is_crash":true,"message":"`+long[:90_000]+`","stack":"`+stack.String()+`","binary_images":[`+strings.TrimSuffix(images.String(), ",")+`]}`),
+		"event id": event("browser", "action", `"action":{"id":"`+long+`","type":"custom","target":{"name":"x"}}`),
+		"urls":     event("ios", "error", `"error":{"source":"network","message":"`+long+`","resource":{"url":"https://a/?`+strings.Repeat("a=&", 5000)+`"}}`),
+	} {
+		got := newTestTranslator().send("rum", body)
+		if len(got.logs) == 0 {
+			t.Errorf("%s: no record", name)
+		}
+		for _, lr := range got.logs {
+			size := 0
+			for k, v := range lr.Attributes().All() {
+				size += len(k) + len(v.AsString())
+			}
+			if size > maxRecordBytes {
+				t.Errorf("%s: %s has %d bytes", name, lr.EventName(), size)
+			}
+			if name == "crash" && lr.EventName() == "exception" {
+				_, frames := lr.Attributes().Get("ouo.crash.frames")
+				_, images := lr.Attributes().Get("ouo.crash.images")
+				if frames != images {
+					t.Error("frames without images")
+				}
+			}
+			if id, ok := lr.Attributes().Get("ouo.datadog.event_id"); ok && len(id.AsString()) > maxNameBytes {
+				t.Errorf("%s: an id of %d bytes", name, len(id.AsString()))
+			}
+		}
+	}
+}
+
+// Many short sessions with long URLs: little to send, much to keep and to write.
+func TestLongURLs(t *testing.T) {
+	tr := newTestTranslator()
+	tr.sessions.cfg.MaxSessions = 100_000
+	long := "https://a/" + strings.Repeat("a", 16_000)
+	before := inUse()
+	for q := range 4 {
+		var b strings.Builder
+		for i := range 2500 {
+			r := strings.NewReplacer(sid, fmt.Sprintf("s%d-%d", q, i), "https://shop.example/", long)
+			b.WriteString(r.Replace(viewEvent("browser", 1, `,"is_active":false,"first_byte":1`, "")) + "\n")
+		}
+		size := 0
+		for _, batch := range tr.translate(job{project: testProject(), target: target{track: "rum"}, body: gz(t, b.String()), receivedAt: testNow}) {
+			n := (&plog.ProtoMarshaler{}).LogsSize(batch.logs)
+			if size += n; n > maxBatchBytes+maxReplayChunk {
+				t.Errorf("an export of %d MiB", n>>20)
+			}
+		}
+		if size > maxOutputBytes*5/4 {
+			t.Errorf("%d MiB from one request", size>>20)
+		}
+	}
+	if tr.drops["output_too_large"] == 0 {
+		t.Error("nothing was cut")
+	}
+	tr.sweep(testNow)
+	if n := tr.sessions.pendingBytes; n > maxPendingBytes {
+		t.Errorf("%d MiB of states", n>>20)
+	}
+	for range 50 {
+		tr.sweep(testNow.Add(time.Hour))
+	}
+	if n := tr.sessions.pendingBytes; n != 0 || tr.sessions.views != 10_000 {
+		t.Errorf("%d bytes, %d views", n, tr.sessions.views)
+	}
+	if n := int64(inUse()-before) >> 20; n > 50 {
+		t.Errorf("%d MiB kept for idle views", n)
+	}
+	runtime.KeepAlive(tr)
+}
+
+func inUse() uint64 {
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
+}
+
 func allocated(f func()) uint64 {
 	var a, b runtime.MemStats
 	runtime.ReadMemStats(&a)
@@ -509,6 +676,7 @@ func TestMemory(t *testing.T) {
 		"empty objects":    {"logs", "[" + strings.Repeat("{},", 5<<20) + "{}]", 500 << 20},
 		"causes":           {"rum", event("browser", "error", `"error":{"causes":[`+strings.Repeat("{},", 300_000)+`{}]}`), 60 << 20},
 		"context":          {"rum", event("ios", "action", `"action":{"type":"custom"},"context":{`+strings.Repeat(`"a":1,`, 150_000)+`"b":1}`), 60 << 20},
+		"empty spans":      {"spans", string(gz(t, strings.Repeat(`{"spans":[`+strings.Repeat("{},", 9999)+"{}]}\n", 1000))), 500 << 20},
 		"many short lines": {"rum", strings.Repeat("{}\n", 5<<20), 200 << 20},
 	} {
 		tr := newTestTranslator()

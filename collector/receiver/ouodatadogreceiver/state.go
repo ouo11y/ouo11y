@@ -12,9 +12,9 @@ const (
 	maxSeenRequests = 20000
 	// viewsPerSession bounds, on average, the views the bridge remembers.
 	viewsPerSession = 4
-	// maxPendingBytes bounds the states not reported yet; the oldest are
-	// reported early above it.
-	maxPendingBytes = 256 << 20
+	// maxPendingBytes bounds the states kept; above it the oldest are reported
+	// early and forgotten.
+	maxPendingBytes = 128 << 20
 )
 
 // sessions is what the translator remembers per Datadog session: an LRU with a
@@ -25,7 +25,7 @@ type sessions struct {
 	lru    *list.List          // of *session, newest first
 	latest map[string]*session // the last session of a project's device
 	views  int
-	// pending are the views with a state not reported yet, latest update first.
+	// pending are the views with a state, latest update first.
 	pending      *list.List
 	pendingBytes int
 	seen         map[[sha256.Size]byte]struct{}
@@ -59,10 +59,10 @@ type view struct {
 	start     time.Time
 	version   float64
 	full      bool      // that version came as a whole view, not as an update
-	reported  float64   // the version of the last datadog.view record
+	reported  float64   // the version of the last datadog.view record that was not partial
 	navigated bool      // the navigation record is out
 	vitals    bool      // the web vitals are out
-	data      *viewData // nil once reported and idle
+	data      *viewData // nil once idle
 	elem      *list.Element
 	updated   time.Time
 	size      int // of data, about
@@ -140,7 +140,7 @@ func (s *sessions) forget(x *session) {
 	}
 }
 
-// touch remembers that v has a state to report.
+// touch remembers that v has a new state.
 func (s *sessions) touch(v *view, size int, now time.Time) {
 	s.pendingBytes += size - v.size
 	v.updated, v.size = now, size
@@ -151,12 +151,12 @@ func (s *sessions) touch(v *view, size int, now time.Time) {
 	}
 }
 
-// settle forgets the state of a view that was reported.
+// settle forgets the state of a view, and of what it is about all but the screen.
 func (s *sessions) settle(v *view) {
 	if v.elem != nil {
 		s.pending.Remove(v.elem)
 		s.pendingBytes -= v.size
-		v.elem, v.data, v.size = nil, nil, 0
+		v.elem, v.data, v.size, v.about = nil, nil, 0, about{screen: v.about.screen}
 	}
 }
 

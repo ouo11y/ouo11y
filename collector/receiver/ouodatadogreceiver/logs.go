@@ -6,6 +6,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 )
 
+const maxLogBytes = 64 << 10 // of a message; Loki takes 256 KiB
+
 // ddLog is a log event beyond what it shares with RUM events. The mobile SDKs
 // write some objects as dotted names ("view.id").
 type ddLog struct {
@@ -55,6 +57,8 @@ func (t *translator) logs(j job, body []byte, out *output) error {
 }
 
 func (t *translator) log(j job, line []byte, out *output) bool {
+	raw := line
+	line = exactKeys(raw)
 	var l ddLog
 	if decode(line, &l) != nil {
 		t.drop(j.project, "malformed")
@@ -88,13 +92,10 @@ func (t *translator) log(j job, line []byte, out *output) bool {
 	if !ok {
 		sev = plog.SeverityNumberInfo
 	}
-	msg := truncate(string(l.Message), maxStackBytes)
+	msg := truncate(string(l.Message), maxLogBytes)
 	stack := frameLines(string(firstOf(l.Error.Stack, l.ErrorStack)))
 	if l.Origin == "network" {
 		stack = "" // the text of the server's answer
-	}
-	if r.web() {
-		msg, stack = sanitizeText(msg), sanitizeText(stack)
 	}
 	lr := r.emit(name, sev)
 	lr.Body().SetStr(msg)
@@ -102,10 +103,10 @@ func (t *translator) log(j job, line []byte, out *output) bool {
 	putStr(a, "ouo.datadog.log.origin", truncate(string(l.Origin), maxNameBytes))
 	putStr(a, "ouo.datadog.log.logger", truncate(string(firstOf(l.Logger.Name, l.LoggerName)), maxNameBytes))
 	putStr(a, "exception.type", truncate(string(firstOf(l.Error.Kind, l.ErrorKind)), maxNameBytes))
-	putStr(a, "exception.message", sanitizeText(truncate(string(firstOf(l.Error.Message, l.ErrorMessage)), maxAttrBytes)))
+	putStr(a, "exception.message", truncate(string(firstOf(l.Error.Message, l.ErrorMessage)), maxAttrBytes))
 	putStr(a, "exception.stacktrace", stack)
 	if j.project.copyContext() {
-		putScalars(a, contextPrefix, line, knownLogField)
+		putScalars(a, contextPrefix, raw, knownLogField)
 	}
 	return true
 }

@@ -133,10 +133,23 @@ func TestReplayDrops(t *testing.T) {
 }
 
 // Muninn takes 16 MiB in one export.
+// A segment that comes late does not move the keyframe back for the next ones.
+func TestLateSegment(t *testing.T) {
+	var s stream
+	for _, c := range []struct {
+		seq, keyframe float64
+		full          bool
+	}{{0, 0, true}, {5, 5, true}, {3, 3, false}, {6, 5, false}} {
+		if seq, keyframe, ok := s.advance("v", segmentMeta{IndexInView: &c.seq, HasFullSnapshot: &c.full}); !ok || float64(seq) != c.seq || float64(keyframe) != c.keyframe {
+			t.Errorf("%v: got %d, %d, %v", c, seq, keyframe, ok)
+		}
+	}
+}
+
 func TestReplayIsSplit(t *testing.T) {
 	var parts []part
 	var metas []string
-	for i := range 20 {
+	for i := range 24 {
 		b := make([]byte, 400_000)
 		_, _ = rand.Read(b)
 		parts = append(parts, part{"segment", `{"a":"` + hex.EncodeToString(b) + `"}`})
@@ -148,7 +161,7 @@ func TestReplayIsSplit(t *testing.T) {
 	batches := newTestTranslator().translate(j)
 	var r records
 	r.add(batches)
-	if len(batches) < 2 || len(r.logs) != 20 {
+	if len(batches) < 2 || len(r.logs) != 24 {
 		t.Errorf("%d batches, %d chunks", len(batches), len(r.logs))
 	}
 }

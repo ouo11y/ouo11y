@@ -330,9 +330,9 @@ func (r *datadogReceiver) proxy(w http.ResponseWriter, req *http.Request, base *
 	// on page unload) must not cancel it: Datadog would have received it.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(req.Context()))
 	defer cancel()
-	// The timeout covers the time to the headers only; bodies stream.
-	headerTimer := time.AfterFunc(r.cfg.UpstreamTimeout, cancel)
-	defer headerTimer.Stop()
+	// The timeout covers the time to the headers, then every pause of the body.
+	timer := time.AfterFunc(r.cfg.UpstreamTimeout, cancel)
+	defer timer.Stop()
 
 	to := *base
 	to.Path, to.RawPath, to.RawQuery = base.Path+t.path, "", t.rawQuery
@@ -349,7 +349,6 @@ func (r *datadogReceiver) proxy(w http.ResponseWriter, req *http.Request, base *
 		return 0, err
 	}
 	defer resp.Body.Close()
-	headerTimer.Stop()
 	onHeaders()
 
 	h := w.Header()
@@ -365,9 +364,13 @@ func (r *datadogReceiver) proxy(w http.ResponseWriter, req *http.Request, base *
 	w.WriteHeader(resp.StatusCode)
 	rc := http.NewResponseController(w)
 	buf := make([]byte, 32<<10)
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	for {
+		timer.Reset(r.cfg.UpstreamTimeout)
 		n, readErr := resp.Body.Read(buf)
+		timer.Stop()
 		if n > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(r.cfg.UpstreamTimeout)) // or a client that stops reading
 			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
 				return resp.StatusCode, nil // the client has gone; Datadog has the request
 			}
@@ -435,7 +438,14 @@ func (r *datadogReceiver) work() {
 		select {
 		case j, ok := <-r.queue:
 			if !ok {
-				r.guard(nil, func() []batch { return r.translator.finishAll() })
+				for more := true; more; {
+					more = false // also when it panics
+					r.guard(nil, func() []batch {
+						batches := r.translator.finishAll()
+						more = len(batches) > 0
+						return batches
+					})
+				}
 				return
 			}
 			r.guard(j.project, func() []batch { return r.translator.translate(j) })

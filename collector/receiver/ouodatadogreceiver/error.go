@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	maxStackBytes = 64 << 10
+	maxStackBytes = 32 << 10 // as ouosentry
 	maxCauses     = 10
-	maxFrames     = 512
+	maxFrames     = 256
 	maxImages     = 2000 // read; only those the stack points into are kept
 )
 
@@ -58,15 +58,11 @@ func (r *record) error() {
 		sev = plog.SeverityNumberFatal
 	}
 	typ, msg := firstString(truncate(string(e.Type), maxNameBytes*2), "Error"), truncate(string(e.Message), maxStackBytes/4)
-	stack := e.stacktrace()
-	if r.web() {
-		msg, stack = sanitizeText(msg), sanitizeText(stack)
-	}
 	lr := r.emit("exception", sev)
 	a := lr.Attributes()
 	a.PutStr("exception.type", typ)
 	a.PutStr("exception.message", msg)
-	putStr(a, "exception.stacktrace", stack)
+	putStr(a, "exception.stacktrace", e.stacktrace())
 	a.PutBool("ouo.exception.handled", !crash && e.Handling != "unhandled")
 	putStr(a, "ouo.datadog.error.source", truncate(string(e.Source), maxNameBytes))
 	putStr(a, "ouo.datadog.error.source_type", truncate(string(e.SourceType), maxNameBytes))
