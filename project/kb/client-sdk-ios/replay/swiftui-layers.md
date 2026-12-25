@@ -12,7 +12,7 @@ Up to iOS 18 SwiftUI put a text in a view (`SwiftUI.CGDrawingView`) and an image
 
 - `ViewTreeBuilder.drawing` walks the layers no view owns. `CGDrawingLayer` is text; any other SwiftUI layer with contents, or of a class of its own, is an image. An unknown drawing is masked, a plain colour is not.
 - `@ouo11y/react-native` compiles the same file: SwiftUI inside a React Native app (Expo UI, a native module) had the same leak in 0.4.0.
-- **Check it with OCR, not with class names.** `project/agents/sdk-ios/measure/masking/run.sh` opens eleven screens of controls whose every word is "secret …", still and in motion, takes the frames the recorder would, and reads them with Vision. It prints how many lines it could read after masking: it must be 0.
+- **Check it with OCR, not with class names.** `project/agents/sdk-ios/measure/masking/run.sh` opens fourteen screens of controls whose every word is "secret …", still and in motion, takes the frames the recorder would, and reads them with Vision. It prints how many lines it could read after masking: it must be 0.
 - To see what is on a screen, insert a small dylib that prints the layer tree (`SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`).
 
 ## The same hole in UIKit
@@ -33,12 +33,23 @@ Found by the review, by OCR, and by CI on iOS 26.4, which this Mac does not have
 |---|---|---|---|
 | iOS 27.0: `.offset`, `matchedGeometryEffect`, `.transition(.move)` | the end position | where it is on the screen | the two differ (`displaced`) |
 | iOS 27.0: `.transition(.opacity)`, fading in | opacity 0.003 until the end | the real opacity | the higher of the two counts, and any opacity above 0 is masked |
-| iOS 26.4: `.offset` | changes on every frame | equal to the model | it was elsewhere a moment ago (`LayerMotion`) |
+| iOS 26.4: `.offset` | changes on every frame | equal to the model | nothing on the layer: only a second look |
 
-In the last case the mask follows the model, and the render lags it by a frame. A programmatic scroll does the same.
+In the last case the mask follows the model, and the render lags it by a frame. A programmatic scroll does the same, and so does content that leaves: see the next section.
 
-- `LayerMotion` samples the scroll views and the SwiftUI layers a walk met once per run loop pass. A SwiftUI layer that shifted more than 4 points within 0.1 s is moving, and masked content in it drops the frame. The 4 points are for a clock whose digits change width.
-- A SwiftUI layer met for the first time may be in the middle of a move: the pacer looks again after 0.25 s.
 - Which form SwiftUI picks also depends on the curve and on how the change is made: a linear one-shot fade updated the model on iOS 27 too. Test with the real thing.
-- The cost: masked text that never stops moving gives no frames while it is on the screen. In the gallery, text that moves 0.4 s of every 0.5 s loses 21 to 24 of 24 frames.
+- The cost: masked text that never stops moving gives no frames while it is on the screen.
 - CI reads the gallery with OCR on the runner's iOS, so the next iOS is checked when the runner gets it.
+
+## The picture is one pass behind the tree
+
+The recorder looks in a `beforeWaiting` observer after Core Animation's commit, and `drawHierarchy(afterScreenUpdates: false)` still draws what was on the screen before that commit. A label removed or hidden, or a root view controller replaced, in the same pass is **in the picture and not in the tree**: nothing masks it. The review read such text 6 times of 6. A look 17 ms later is already right.
+
+- `MaskAgreement`: a frame is drawn once every pass for 50 ms (three display frames) saw the same views and layers to mask, in the same places. One rule covers removal, hiding, a replaced root, a programmatic scroll and SwiftUI on iOS 26, and it replaced the code that watched scroll views and SwiftUI layers for motion. Android asks the same of its two walks.
+- **Compare which layer it is, not only where.** A list scrolled by exactly one row has the same rectangles, of other rows.
+- Every pass counts, not only the first and the last: text shown for one pass in between would be missed.
+- To test it, a gallery has to take its frames from a run loop observer and make them due in the pass that removes the text. Frames at random moments showed no leak with the rule switched off; timed ones showed 38 readable lines in 360 frames, and 0 with it on.
+
+## A mask layer draws text too
+
+iOS 26 draws `Text(...).foregroundStyle(LinearGradient)` as a gradient layer with the text as its `mask`, and UIKit apps do the same with a label as `view.mask`. Neither is a sublayer, so a walk of sublayers misses it (CI read "secret gradient" on iOS 26.4). A layer whose `mask` holds text or an image is now masked as that kind. A plain shape as a mask is a clip and says nothing.

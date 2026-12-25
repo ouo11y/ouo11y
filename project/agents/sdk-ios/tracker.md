@@ -19,6 +19,8 @@ sh test.sh                                   # macOS, every bundle but the UIKit
 sh test.sh --uikit "$UDID"                   # masking tests on a simulator
 sh test.sh --swift6                          # an app in Swift 6 language mode compiles against it
 swift build --build-tests --sanitize=thread --scratch-path .build/san-thread
+# Its quarantine holds freed memory and its handlers take SIGSEGV, which two tests are about: hence the options.
+ASAN_OPTIONS=quarantine_size_mb=1:handle_segv=0:handle_sigbus=0 swift test --sanitize=address --scratch-path .build/san-address
 M=../../project/agents/sdk-ios/measure
 $M/masking/run.sh "$PWD/.build/masking" build && $M/masking/run.sh "$PWD/.build/masking" "$UDID" /tmp/masking
 $M/coexist/run.sh "$PWD/.build/coexist" build && $M/coexist/run.sh "$PWD/.build/coexist" "$UDID"

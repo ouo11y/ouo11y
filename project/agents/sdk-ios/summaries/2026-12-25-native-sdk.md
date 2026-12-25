@@ -36,6 +36,9 @@ Numbers are in the [report](../reports/ios-sdk.html).
 - A kill in the middle of a triggered replay lost its trigger.
 - Images in layer contents, snapshot copies and layers added without their view were not masked; see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
 - SwiftUI text that moves or fades in was readable: iOS 27 animates it in the render tree only, iOS 26 moves the model with the render a frame behind (CI on iOS 26.4 found that one); see the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- Text removed, hidden or replaced in the run loop pass of a capture was readable: the picture is one pass behind the view tree. A frame now waits until every pass for 50 ms saw the same things to mask; that rule replaced the code that watched for motion. See the [kb](../../../kb/client-sdk-ios/replay/swiftui-layers.md).
+- Text used as a `mask` (a SwiftUI gradient text on iOS 26, a label as `view.mask`) was readable (CI on iOS 26.4 found it).
+- A still screen was captured every second. It is drawn every 4 s now, and looked at every second.
 - An error or a feedback in the moment the launch delivers the records that waited could overtake the steps before it (CI found it).
 - C8.3 failed one run in eight because of the golden app's own [pulse](../../../kb/client-sdk-ios/testing/golden-app-pulse.md).
 
