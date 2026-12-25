@@ -122,9 +122,9 @@ class MaskPixelTest {
   @Test
   fun masksTextPerLineInputsAndImagesButNotUnmaskedViews() {
     ActivityScenario.launch(MaskActivity::class.java).use { scenario ->
-      Thread.sleep(1000)
       var activity: MaskActivity? = null
       scenario.onActivity { activity = it }
+      ReplayLab.awaitShown(activity!!)
       val a = activity!!
       val s = capture(a)
       assertNotNull(s.frame)
@@ -157,9 +157,9 @@ class MaskPixelTest {
   @Test
   fun aTreeChangedSinceItsLastDrawIsNotSettled() {
     ActivityScenario.launch(MaskActivity::class.java).use { scenario ->
-      Thread.sleep(1000)
       var activity: MaskActivity? = null
       scenario.onActivity { activity = it }
+      ReplayLab.awaitShown(activity!!)
       val root = activity!!.window.decorView
       val states = mutableListOf<Boolean>()
       val done = CountDownLatch(1)

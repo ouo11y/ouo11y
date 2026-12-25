@@ -25,7 +25,7 @@ import java.io.File
  */
 class ReplayDelivery(
   logsUrl: String,
-  /** The `Authorization` header value, what the chunk uploader sends ([basicAuthorization]); empty sends none. */
+  /** The `Authorization` header value ([basicAuthorization]); empty sends none. */
   authorization: String,
   val directory: File,
   val config: Config = Config(),
@@ -52,10 +52,10 @@ class ReplayDelivery(
     val refused: Int = 0,
   )
 
-  /** Where and as whom the records go; the latest start of the process decides. */
-  private class Target(val url: String, val authorization: String)
+  /** Where, as whom and through what the records go; the latest start of the process decides. */
+  private class Target(val url: String, val authorization: String, val transport: Transport)
 
-  @Volatile private var target = Target(logsUrl, authorization)
+  @Volatile private var target = Target(logsUrl, authorization, transport)
   private val lock = Any()
   private var counters = Stats()
 
@@ -69,7 +69,7 @@ class ReplayDelivery(
   private val queue = DiskQueue(
     directory,
     DiskQueue.Config(config.maxQueueBytes, config.retryDelayMs, config.retryAfterCapMs, config.maxEntries),
-    transport,
+    { target.transport.send(it) },
     logger,
     now,
     rejectedRecords = { ReplayEnvelope.rejectedLogRecords(it.body) },
@@ -87,9 +87,9 @@ class ReplayDelivery(
     0
   }
 
-  /** A later start of the same process sends to its own URL and credential. */
-  fun retarget(logsUrl: String, authorization: String) {
-    target = Target(logsUrl, authorization)
+  /** A later start of the same process sends to its own URL, with its own credential and transport. */
+  fun retarget(logsUrl: String, authorization: String, transport: Transport) {
+    target = Target(logsUrl, authorization, transport)
   }
 
   /**

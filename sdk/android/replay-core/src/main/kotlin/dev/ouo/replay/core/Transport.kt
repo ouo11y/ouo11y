@@ -7,8 +7,18 @@ import java.util.zip.GZIPOutputStream
 
 /** What the receiver answered; [status] 0 when the request did not reach it. */
 data class HttpAnswer(val status: Int, val retryAfter: String? = null, val body: ByteArray? = null) {
-  /** `Retry-After` in seconds when it is a number (the receiver sends whole seconds with 429 and 503). */
-  val retryAfterSeconds: Double? get() = retryAfter?.trim()?.toDoubleOrNull()
+  /** `Retry-After` in seconds: a number, or an HTTP date (a proxy in front of the receiver may send one). */
+  val retryAfterSeconds: Double?
+    get() {
+      val v = retryAfter?.trim() ?: return null
+      v.toDoubleOrNull()?.let { return it }
+      return try {
+        val format = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+        format.parse(v)?.let { maxOf(0.0, (it.time - System.currentTimeMillis()) / 1000.0) }
+      } catch (e: java.text.ParseException) {
+        null
+      }
+    }
 }
 
 data class HttpRequest(val url: String, val headers: Map<String, String>, val body: ByteArray)

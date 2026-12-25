@@ -43,6 +43,10 @@
       "component": "ios",
       "extra-files": [{ "type": "generic", "path": "Sources/OuoSDK/Ouo.swift" }]
     },
+    "sdk/android": {
+      "release-type": "simple",
+      "component": "android"
+    },
     "libs/ouo-kit": {
       "release-type": "node",
       "component": "kit",

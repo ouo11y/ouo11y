@@ -3,6 +3,9 @@ package dev.ouo.replay.core
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.json.JSONObject
 
 /** `ouo.replay.mode` (client SDK spec 9.1). */
@@ -235,7 +238,8 @@ class ReplayStream(
     val chunks = ArrayList<Pending>()
   }
 
-  private val lock = Any()
+  // Not a monitor: a crash waits for it only so long ([crashed]).
+  private val lock = ReentrantLock()
   private var open: Open? = null
   private val ring = ArrayList<RingSegment>()
   private var ringBytes = 0L
@@ -261,7 +265,7 @@ class ReplayStream(
   val stats: ReplayStreamStats get() = counters
 
   /** Chunks waiting in the ring (buffer mode before its trigger). Waits for the stream's lock. */
-  val bufferedChunks: Int get() = synchronized(lock) { ring.sumOf { it.chunks.size } }
+  val bufferedChunks: Int get() = lock.withLock { ring.sumOf { it.chunks.size } }
 
   /** The next sequence: the number of chunks produced so far. */
   val producedChunks: Int get() = nextSequence
@@ -314,6 +318,41 @@ class ReplayStream(
     drainAdapter(now(), closing = true)
     closeChunk()
     needSegment = true
+  }
+
+  /**
+   * The process is crashing at [t]: what is open closes and is stored before this returns, so the
+   * next launch sends it. With [onScreen] (capture was running) the payload ends with the screen as
+   * last seen at [t], even when nothing had changed for a while (mobile SDK spec C8.3). A buffer
+   * waiting for a trigger gets it: a crash is one (SMP-12). The stream is not ended: the next launch
+   * does that, and a process that survives goes on recording.
+   *
+   * False when nothing could be stored: the lock was not free within [timeoutMs] (a frame being
+   * encoded, or the crash came from inside this stream), or the stream had ended.
+   */
+  fun crashed(t: EpochMillis, onScreen: Boolean, timeoutMs: Long): Boolean {
+    if (lock.isHeldByCurrentThread || !lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) return false
+    try {
+      return locked {
+        if (ended) return@locked false
+        if (onScreen) {
+          if (needSegment) adapter.requestKeyframe()
+          val events = try {
+            adapter.atCrash(t)
+          } catch (e: Throwable) {
+            counters = counters.copy(framesDropped = counters.framesDropped + 1)
+            emptyList()
+          }
+          append(events)
+        }
+        if (buffering) capture(ReplayTrigger.CRASH)
+        drainAdapter(t, closing = true)
+        closeChunk()
+        !ended
+      } ?: false
+    } finally {
+      lock.unlock()
+    }
   }
 
   /** Capture lost something (a dropped event, a stall): the next look starts a new segment. */
@@ -380,7 +419,7 @@ class ReplayStream(
   // ---- internals (under `lock`) ----
 
   /** Runs [block] under the lock; whatever it throws is counted, never rethrown (ERR-1). */
-  private inline fun <T> locked(block: () -> T): T? = synchronized(lock) {
+  private inline fun <T> locked(block: () -> T): T? = lock.withLock {
     try {
       block()
     } catch (e: Throwable) {

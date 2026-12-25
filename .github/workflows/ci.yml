@@ -36,6 +36,7 @@ jobs:
       node: ${{ steps.paths.outputs.node }}
       swift: ${{ steps.paths.outputs.swift }}
       android: ${{ steps.paths.outputs.android }}
+      mobile-conformance: ${{ steps.paths.outputs.mobile-conformance }}
       helm: ${{ steps.paths.outputs.helm }}
       quickstart: ${{ steps.paths.outputs.quickstart }}
       images: ${{ steps.paths.outputs.images }}
@@ -62,6 +63,7 @@ jobs:
           flag node      '^(sdk|libs/ouo-kit|deploy/envs)/|^package(-lock)?\.json$'
           flag swift     '^sdk/ios/'
           flag android   '^sdk/android/'
+          flag mobile-conformance '^(tests/e2e/mobile-conformance|libs/ouo-go)/'
           flag helm      '^deploy/helm/'
           flag quickstart '^deploy/(compose/|scripts/gen-quickstart\.sh$)'
           flag browser-e2e '^sdk/browser/|^package-lock\.json$'
@@ -350,9 +352,35 @@ jobs:
         with:
           persist-credentials: false
       - run: java -version
-      - name: replay-core and signals-core unit tests, the replay and signals libraries, the instrumented tests compiled
+      - name: unit tests, the SDK, its minified sample app, the instrumented tests compiled
         working-directory: sdk/android
-        run: ./gradlew --console=plain :replay-core:test :signals-core:test :replay:assembleRelease :signals:assembleRelease :replay:compileDebugAndroidTestKotlin
+        run: >-
+          ./gradlew --console=plain :replay-core:test :signals-core:test :sdk-core:test
+          :sdk:assembleRelease :sample:assembleRelease
+          :replay:compileDebugAndroidTestKotlin :sdk:compileDebugAndroidTestKotlin
+
+  # The shared checker of the native SDKs' conformance suites: its own tests and its libs/ouo-go
+  # reader. The suites themselves need a simulator and an env, and stay local.
+  mobile-conformance:
+    name: mobile conformance checker
+    needs: changes
+    if: needs.changes.outputs.mobile-conformance == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: tests/e2e/mobile-conformance/reader/go.mod
+          cache-dependency-path: tests/e2e/mobile-conformance/reader/go.sum
+      - run: node --test tests/e2e/mobile-conformance/test/*.test.mjs
+      - working-directory: tests/e2e/mobile-conformance/reader
+        run: go vet ./... && go test ./...
 
   # Every relative link in tracked Markdown and HTML must resolve (ADR-0010). Offline:
   # external URLs are not fetched, so the job is fast and never flaky. Always runs.

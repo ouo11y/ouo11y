@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Sending telemetry. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- `network.connection.type` on errors, and sending what is queued as soon as the network is back. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>

@@ -40,6 +40,8 @@ data class Report(
   val hangDurationMs: Long? = null,
   val hangFullyBlocking: Boolean? = null,
   val terminationCause: String? = null,
+  /** The `Caused by:` part of the printed stack: Android wraps what an activity throws, and the cause's frames say where. */
+  val causes: String? = null,
 ) {
   fun toJson(): String {
     val o = JSONObject()
@@ -55,6 +57,7 @@ data class Report(
     if (mainThread != null) o.put("thread", JSONObject().put("main", mainThread))
     if (hangDurationMs != null) o.put("hang", JSONObject().put("duration_ms", hangDurationMs).put("fully_blocking", hangFullyBlocking == true))
     if (terminationCause != null) o.put("termination", JSONObject().put("cause", terminationCause))
+    if (!causes.isNullOrEmpty()) o.put("causes", causes)
     return o.toString()
   }
 
@@ -63,6 +66,18 @@ data class Report(
     const val MAX_FRAMES = 100
 
     fun frames(stack: Array<StackTraceElement>): List<JvmFrame> = stack.take(MAX_FRAMES).map(JvmFrame::of)
+
+    /** Longest [causes] kept, in characters. */
+    const val MAX_CAUSES = 16_000
+
+    /** The printed stack from the first cause on; "" without one. */
+    fun causes(t: Throwable): String {
+      if (t.cause == null) return ""
+      val out = java.io.StringWriter()
+      t.printStackTrace(java.io.PrintWriter(out))
+      val at = out.buffer.indexOf("\nCaused by: ")
+      return if (at < 0) "" else out.buffer.substring(at + 1, minOf(out.buffer.length, at + 1 + MAX_CAUSES)).trimEnd()
+    }
 
     /**
      * The exception's own name and message, with each cause appended (`Caused by: Name: message`):

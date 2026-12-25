@@ -2,6 +2,7 @@ package dev.ouo.signals
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.Application
 import android.app.ApplicationStartInfo
 import android.content.ComponentCallbacks2
@@ -26,6 +27,7 @@ import dev.ouo.signals.core.JvmFrame
 import dev.ouo.signals.core.Report
 import dev.ouo.signals.core.RunState
 import dev.ouo.signals.core.Termination
+import dev.ouo.signals.core.Tombstone
 import java.io.File
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -37,11 +39,11 @@ import java.util.concurrent.Executors
  * a report at crash time (C2), main-thread hangs reported when they end (C3.1), foreground
  * terminations judged at the next launch from `ApplicationExitInfo` (C3.2), slow and frozen frames
  * from `FrameMetrics` per window, and the app start (C4). Reports use the format the React Native
- * SDK reads (`sdk/react-native/src/crash.ts`); the native Android package will register the same
- * classes with opentelemetry-android (ADR-0017).
+ * SDK and the native SDK (`sdk-core`'s `CrashReport`) read (ADR-0033).
  *
- * Files live in `noBackupFilesDir/ouo/signals`: `crash.json` (written at crash time, taken by the
- * next launch) and `run.json` (this run's process, session, last memory warning, hang in progress).
+ * Files live in `noBackupFilesDir/ouo/signals`, or the folder the host gives (one per process):
+ * `crash.json` (written at crash time, taken by the next launch) and `run.json` (this run's
+ * process, session, last memory warning, hang in progress).
  */
 object Signals {
   private const val TAG = "ouo"
@@ -52,11 +54,25 @@ object Signals {
   private lateinit var dir: File
   private var initialized = false
 
-  /** The previous run's report (a crash, else a termination), read once at [init]; [takePendingReport] hands it out. */
-  private var pending: String? = null
+  /** The previous run's files were read: from here on this run's may be written. */
+  @Volatile private var loaded = false
+
+  /** The previous run's reports (its crash, else a termination), read once by [load]; [takePendingReport] hands them out. */
+  private val pending = ArrayDeque<String>()
+
+  /** False: nothing is written to disk (telemetry consent is missing). */
+  @Volatile var writes = true
+    set(value) {
+      field = value
+      if (value && loaded) updateRun { it }
+    }
+
+  /** Runs in the uncaught exception handler, after the report was written and before the previous handler. Must be bounded. */
+  @Volatile var onCrash: (() -> Unit)? = null
 
   @Volatile private var run: RunState = RunState(Process.myPid())
-  @Volatile private var installed = false
+  private var handler: CrashHandler? = null
+  private var watchdog: Watchdog? = null
   private var onHang: ((String) -> Unit)? = null
 
   private val frames = FrameCounter()
@@ -79,28 +95,61 @@ object Signals {
   /**
    * Reads what the previous run left (before this run writes anything) and starts the frame
    * counters and the foreground tracking. Idempotent; call it as early as the host can (the
-   * React Native module calls it when the JS runtime creates the module).
+   * React Native module calls it when the JS runtime creates the module). Reads files: a host that
+   * starts on the main thread calls [prepare] there and [load] on another thread.
    */
-  @Synchronized
   fun init(context: Context) {
+    prepare(context, null)
+    load()
+  }
+
+  /** The part of [init] without files. [directory] null: `noBackupFilesDir/ouo/signals` (asking for it reads the disk). */
+  @Synchronized
+  fun prepare(context: Context, directory: File?) {
     if (initialized) return
     initialized = true
     app = context.applicationContext as Application
-    dir = File(app.noBackupFilesDir, "ouo/signals").apply { mkdirs() }
-    val crashFile = File(dir, CRASH)
-    val crash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
-    crashFile.delete()
-    val previous = RunState.parse(runCatching { File(dir, RUN).readText() }.getOrNull())
-    pending = crash ?: Termination.decide(previous, lastExit(previous?.pid), crashReported = false)?.toJson()
-    updateRun { RunState(Process.myPid()) }
+    dir = directory ?: File(app.noBackupFilesDir, "ouo/signals")
     foreground = isVisible(app)
     app.registerActivityLifecycleCallbacks(lifecycle)
     app.registerComponentCallbacks(memory)
   }
 
+  /**
+   * Waits until Android has written how the previous process ended, for up to [timeoutMs]. After a
+   * kill in the foreground it restarts the activity at once, before that record is there. Call it
+   * before [load], on a thread that may wait. Holds no lock: the main thread takes this object's.
+   */
+  fun awaitExitRecord(timeoutMs: Long) {
+    if (!initialized || loaded || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    val previous = RunState.parse(runCatching { File(dir, RUN).readText() }.getOrNull()) ?: return
+    if (previous.pid == Process.myPid()) return
+    val end = SystemClock.uptimeMillis() + timeoutMs
+    // The record is there first without its reason; the signal, or the low-memory killer's word, follows.
+    fun open() = exitInfo(previous).let { it == null || it.reason == ApplicationExitInfo.REASON_UNKNOWN }
+    while (runCatching { open() }.getOrDefault(false) && SystemClock.uptimeMillis() < end) Thread.sleep(50)
+  }
+
+  /** Reads the previous run's crash or judges its end, once per process. */
+  @Synchronized
+  fun load() {
+    if (!initialized || loaded) return
+    dir.mkdirs()
+    for (name in listOf(CRASH, CRASH_EARLY)) {
+      val file = File(dir, name)
+      if (!file.exists()) continue
+      runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let(pending::add)
+      file.delete()
+    }
+    val previous = RunState.parse(runCatching { File(dir, RUN).readText() }.getOrNull())
+    if (pending.isEmpty()) runCatching { exitReport(previous) }.getOrNull()?.let(pending::add)
+    loaded = true
+    updateRun { it }
+  }
+
   /** The previous run's crash or termination report (JSON), once; null when it ended normally. */
   @Synchronized
-  fun takePendingReport(): String? = pending.also { pending = null }
+  fun takePendingReport(): String? = pending.removeFirstOrNull()
 
   /**
    * Installs the uncaught exception handler (chained to the one before it: React Native's, the
@@ -108,22 +157,69 @@ object Signals {
    * over. Returns false when [init] did not run.
    */
   @Synchronized
-  fun install(sessionId: String, sessionStartedMs: Long, onHang: (String) -> Unit): Boolean {
+  @JvmOverloads
+  fun install(sessionId: String, sessionStartedMs: Long, crashes: Boolean = true, onHang: ((String) -> Unit)?): Boolean {
     if (!initialized) return false
     setSession(sessionId, sessionStartedMs)
     this.onHang = onHang
-    if (installed) return true
-    installed = true
-    val previous = Thread.getDefaultUncaughtExceptionHandler()
-    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-      runCatching { writeCrash(thread, error) }
+    if (crashes && handler == null) handler = CrashHandler(Thread.getDefaultUncaughtExceptionHandler()).also { Thread.setDefaultUncaughtExceptionHandler(it) }
+    if (onHang != null && watchdog == null) watchdog = Watchdog().also { it.start() }
+    return true
+  }
+
+  /**
+   * Removes every hook. A handler another SDK chained to ours stays in its chain and only passes
+   * through. The reports of the previous run are not read again when the host starts again.
+   */
+  @Synchronized
+  fun uninstall() {
+    if (!initialized) return
+    handler?.let {
+      it.active = false
+      if (Thread.getDefaultUncaughtExceptionHandler() === it) Thread.setDefaultUncaughtExceptionHandler(it.previous)
+    }
+    handler = null
+    watchdog?.let {
+      it.running = false
+      it.interrupt()
+    }
+    watchdog = null
+    onHang = null
+    onCrash = null
+    app.unregisterActivityLifecycleCallbacks(lifecycle)
+    app.unregisterComponentCallbacks(memory)
+    main.post {
+      for ((w, l) in frameListeners) runCatching { w.removeOnFrameMetricsAvailableListener(l) }
+      frameListeners.clear()
+      started.clear()
+    }
+    initialized = false
+    // What happens to the process from here on is not this session's end.
+    io.execute { File(dir, RUN).delete() }
+  }
+
+  private class CrashHandler(val previous: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+    @Volatile var active = true
+    private var handling = false
+
+    override fun uncaughtException(thread: Thread, error: Throwable) {
+      // A second thread that dies while the first is handled, or a handler that throws, only passes on.
+      val first = synchronized(this) { (active && !handling).also { handling = true } }
+      if (first) {
+        try {
+          writeCrash(thread, error)
+        } catch (ignored: Throwable) {
+        }
+        try {
+          onCrash?.invoke()
+        } catch (ignored: Throwable) {
+        }
+      }
       if (previous != null) previous.uncaughtException(thread, error) else {
         Process.killProcess(Process.myPid())
         System.exit(10)
       }
     }
-    watchdog.start()
-    return true
   }
 
   /** The session a crash, hang or termination belongs to, and its start (epoch ms). */
@@ -163,11 +259,17 @@ object Signals {
       exceptionReason = reason,
       mainThread = thread === Looper.getMainLooper().thread,
       frames = Report.frames(error.stackTrace),
+      causes = Report.causes(error),
     )
-    // Synchronous and atomic: the process dies when the handlers return.
-    val tmp = File(dir, "$CRASH.tmp")
+    if (!writes) return
+    // Synchronous and atomic: the process dies when the handlers return. A crash so early that the
+    // previous run's report was not read yet does not replace it.
+    val file = if (!loaded && File(dir, CRASH).exists()) CRASH_EARLY else CRASH
+    // `load` made the folder; it may be gone since, or not be there yet.
+    dir.mkdirs()
+    val tmp = File(dir, "$file.tmp")
     tmp.writeText(report.toJson())
-    tmp.renameTo(File(dir, CRASH))
+    tmp.renameTo(File(dir, file))
   }
 
   // ---- run state and terminations ----
@@ -183,9 +285,12 @@ object Signals {
     synchronized(runLock) {
       val state = change(run)
       run = state
+      // Before `load` it would replace the previous run's state; `load` writes this one after it.
+      if (!loaded || !writes) return state
       val text = state.toJson()
       io.execute {
         runCatching {
+          dir.mkdirs()
           val tmp = File(dir, "$RUN.tmp")
           tmp.writeText(text)
           tmp.renameTo(File(dir, RUN))
@@ -194,14 +299,21 @@ object Signals {
       state
     }
 
-  private fun lastExit(pid: Int?): Exit? {
-    if (pid == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-    return runCatching {
-      val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-      am.getHistoricalProcessExitReasons(app.packageName, pid, 1).firstOrNull()?.let {
-        Exit(it.pid, it.reason, it.importance, it.status, it.timestamp)
-      }
-    }.getOrNull()
+  /** API 30. */
+  @android.annotation.TargetApi(Build.VERSION_CODES.R)
+  private fun exitInfo(previous: RunState): ApplicationExitInfo? =
+    (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getHistoricalProcessExitReasons(app.packageName, previous.pid, 1).firstOrNull()
+
+  /** How the previous run's process ended, when nothing it wrote says so: a native crash or a foreground termination (Android 11+). */
+  private fun exitReport(previous: RunState?): String? {
+    if (previous == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+    val info = exitInfo(previous) ?: return null
+    val exit = Exit(info.pid, info.reason, info.importance, info.status, info.timestamp)
+    // Android 12+ keeps the tombstone of a native crash (N104).
+    if (exit.pid == previous.pid && exit.reason == Termination.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      runCatching { info.traceInputStream?.use { Tombstone.read(it) } }.getOrNull()?.let { return it.report(previous, exit) }
+    }
+    return Termination.decide(previous, exit, crashReported = false)?.toJson()
   }
 
   private val memory = object : ComponentCallbacks2 {
@@ -230,10 +342,12 @@ object Signals {
     pinged = false
   }
 
-  private val watchdog = object : Thread("ouo-hang-watchdog") {
+  private class Watchdog : Thread("ouo-hang-watchdog") {
     init {
       isDaemon = true
     }
+
+    @Volatile var running = true
 
     private val detector = HangDetector()
     private var startedAtEpoch = 0L
@@ -243,7 +357,7 @@ object Signals {
       // Measuring starts now: the main thread has not been asked anything before (a baseline from
       // init, seconds earlier on a slow cold start, would read as a hang until its first answer).
       lastAnswer = SystemClock.uptimeMillis()
-      while (true) {
+      while (running) {
         try {
           // Not measured in the background: parked until an activity starts (no wake-ups there).
           if (!foreground) {
@@ -394,6 +508,7 @@ object Signals {
   }
 
   private const val CRASH = "crash.json"
+  private const val CRASH_EARLY = "crash-early.json"
   private const val RUN = "run.json"
   private const val TICK_MS = 200L
 }

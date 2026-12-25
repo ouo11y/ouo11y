@@ -11,8 +11,32 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import dev.ouo.replay.core.Box
+import dev.ouo.replay.core.RedactionRules
 import dev.ouo.replay.core.ReplayMaskRegistry
 import dev.ouo.replay.core.ViewNode
+
+/**
+ * Reads what a Compose view shows. This module does not depend on Compose: the native SDK, which
+ * does, sets [ViewWalker.composeWalker]; without one (React Native) a Compose view is masked whole.
+ */
+internal interface ComposeWalker {
+  /** [view] is the view Compose draws in (`AndroidComposeView`), whatever R8 called its class. */
+  fun isComposeView(view: View): Boolean
+
+  /**
+   * The nodes inside [view], with the class names the redaction rules know, or null when they
+   * cannot be read: the view is masked whole, as it is when this throws.
+   */
+  fun walk(view: View, scope: Scope): List<ViewNode>?
+
+  interface Scope {
+    /** A rectangle of the Compose view's own pixels, in window pixels. */
+    fun box(left: Float, top: Float, right: Float, bottom: Float): Box
+
+    /** Walks a view Compose hosts (`AndroidView`); [placement] maps its pixels to the Compose view's. */
+    fun view(hosted: View, placement: Matrix): ViewNode
+  }
+}
 
 /**
  * Walks a window's view tree on the main thread into the platform-neutral [ViewNode] tree the
@@ -26,23 +50,53 @@ import dev.ouo.replay.core.ViewNode
  * reads the host's view-level masks from [masks] by view id (a React tag in React Native): the one
  * registry every recorder reads.
  */
-internal class ViewWalker(private val maxDepth: Int = 64, private val masks: ReplayMaskRegistry = ReplayMaskRegistry.shared) {
+internal class ViewWalker(
+  private val maxDepth: Int = 64,
+  private val masks: ReplayMaskRegistry = ReplayMaskRegistry.shared,
+  /** [OuoReplayConfig.maskTagId]. */
+  private val maskTagId: Int = 0,
+) {
   private val superclasses = HashMap<Class<*>, List<String>>()
 
-  fun walk(root: View): ViewNode = visit(root, Matrix(), 0, masks.snapshot())
+  /** Whether the last walk read a Compose view. */
+  var readCompose = false
+    private set
+
+  fun walk(root: View): ViewNode {
+    readCompose = false
+    return visit(root, Matrix(), 0, masks.snapshot())
+  }
 
   private fun visit(view: View, parent: Matrix, depth: Int, overrides: ReplayMaskRegistry.Snapshot): ViewNode {
     val m = Matrix(parent)
     if (depth > 0) {
       val p = view.parent as? View
       m.preTranslate((view.left - (p?.scrollX ?: 0)).toFloat(), (view.top - (p?.scrollY ?: 0)).toFloat())
-      if (!view.matrix.isIdentity) m.preConcat(view.matrix)
     }
+    return visitAt(view, m, depth, overrides)
+  }
+
+  /** [m] maps the view's box to the window, before the view's own transform. */
+  private fun visitAt(view: View, m: Matrix, depth: Int, overrides: ReplayMaskRegistry.Snapshot): ViewNode {
+    if (depth > 0 && !view.matrix.isIdentity) m.preConcat(view.matrix)
     val frame = map(m, 0f, 0f, view.width.toFloat(), view.height.toFloat())
     val hidden = view.visibility != View.VISIBLE
     val group = view as? ViewGroup
     val truncated = depth >= maxDepth && group != null && group.childCount > 0
-    val tag = view.tag as? String
+    val tag = maskTag(view)
+    if (!hidden && isCompose(view)) {
+      val nodes = compose(view, m, depth, overrides)
+      return ViewNode(
+        className = if (nodes == null) RedactionRules.COMPOSE_VIEW else COMPOSE_READ,
+        frame = frame,
+        alpha = view.alpha,
+        tag = tag,
+        // It could be read and was not: a password may be in it, so not even an unmask shows it.
+        truncated = nodes == null && composeWalker != null,
+        children = nodes ?: emptyList(),
+        maskOverride = overrides.override(view.id.takeIf { it > 0 }, tag),
+      )
+    }
     val children =
       if (hidden || truncated || group == null) emptyList()
       else (0 until group.childCount).mapNotNull { i -> group.getChildAt(i)?.let { visit(it, m, depth + 1, overrides) } }
@@ -59,6 +113,36 @@ internal class ViewWalker(private val maxDepth: Int = 64, private val masks: Rep
       secure = isSecure(view),
       maskOverride = overrides.override(view.id.takeIf { it > 0 }, tag),
     )
+  }
+
+  /** The view's string tag, and the one under [maskTagId]; of the two, a mask wins. */
+  private fun maskTag(view: View): String? {
+    val own = view.tag as? String
+    if (maskTagId == 0 || own == RedactionRules.MASK_TAG) return own
+    return (view.getTag(maskTagId) as? String)?.takeIf { it == RedactionRules.MASK_TAG || it == RedactionRules.UNMASK_TAG } ?: own
+  }
+
+  private fun isCompose(view: View): Boolean =
+    try {
+      composeWalker?.isComposeView(view) == true
+    } catch (e: Throwable) {
+      false
+    } || view.javaClass.name == RedactionRules.COMPOSE_VIEW
+
+  private fun compose(view: View, m: Matrix, depth: Int, overrides: ReplayMaskRegistry.Snapshot): List<ViewNode>? {
+    val walker = composeWalker ?: return null
+    readCompose = true
+    return try {
+      walker.walk(view, object : ComposeWalker.Scope {
+        override fun box(left: Float, top: Float, right: Float, bottom: Float): Box = map(m, left, top, right, bottom)
+
+        override fun view(hosted: View, placement: Matrix): ViewNode = visitAt(hosted, Matrix(m).apply { preConcat(placement) }, depth + 1, overrides)
+      })
+    } catch (e: Throwable) {
+      // A Compose this was not written for, or a tree changing under the walk.
+      OuoReplay.count("replay.compose_failures")
+      null
+    }
   }
 
   private fun superclassNames(cls: Class<*>): List<String> =
@@ -134,6 +218,12 @@ internal class ViewWalker(private val maxDepth: Int = 64, private val masks: Rep
   }
 
   companion object {
+    /** Set by the native SDK when the app has Compose. */
+    @Volatile var composeWalker: ComposeWalker? = null
+
+    /** The class name of a Compose view whose content was read: no rule masks it as a whole. */
+    const val COMPOSE_READ = "ouo.ComposeView"
+
     const val PREPARED_TEXT = "com.facebook.react.views.text.PreparedLayoutTextView"
 
     /** Pixels added on both sides of a line: italic overhang and anti-aliasing reach past the advance. */

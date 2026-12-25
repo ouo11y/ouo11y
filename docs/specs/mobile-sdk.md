@@ -26,7 +26,7 @@ This spec is the index. Where a record already has a spec, it is linked, not rep
 ### C1 Sessions and lifecycle
 
 - **Records**: `session.start`, `session.end` ([session-lifecycle.md](session-lifecycle.md), mobile start rules and end reasons); `app.lifecycle` with `ouo.app.state` = `foreground`, `inactive`, `background` on every change (the values the bridge maps from sentry-cocoa).
-- **Thresholds**: `BACKGROUND_TIMEOUT` 30 s, `INACTIVITY_TIMEOUT` 30 min, `MAX_DURATION` 4 h (configurable).
+- **Thresholds**: `BACKGROUND_TIMEOUT` 15 min (at least 60 s), `INACTIVITY_TIMEOUT` 30 min, `MAX_DURATION` 4 h (configurable).
 - **Sampling**: decided once per session from `session.id`; an unsampled session emits nothing, a sampled one everything its options enable.
 - **Check**: C1.1.
 
@@ -44,7 +44,7 @@ This spec is the index. Where a record already has a spec, it is linked, not rep
 
 - **Hang**: the main thread could not draw for at least **2 s** (Sentry's default `appHangTimeoutInterval`), measured from the display's frames with sentry-cocoa's rules (SentryANRTrackerV2): a watchdog thread looks every 400 ms at the frame delay of the last 2 s (the time frames ran over the slow-frame threshold, plus the frame still awaited). **Fully blocking**: that delay is at least 2 s and no frame was drawn in it. **Not fully blocking**: frames were drawn, but more than 99 % of the 2 s was frame delay (blocks of a second or more with a frame between). The hang is over when the last 800 ms had less than 160 ms of delay. Then one `exception`, not fatal and not handled, with `ouo.exception.kind = hang`, `exception.type = AppHang`, `exception.message = App hanging for <s> s`, stamped at the hang's start, with `ouo.hang.duration_ms` (the whole blocked time: from the last frame on time to the end of the last late frame), `ouo.hang.fully_blocking` (bool: true when the main thread drew no frame for 2 s or more within the hang, even if jank led into it; false when it kept drawing, every frame late), and the main thread's stack read at detection in `exception.stacktrace`, `ouo.crash.frames` and `ouo.crash.images` (symbolicated like a crash, [ADR-0011](../adr-archive/0011-source-maps-and-symbolication.md)). One record per hang, however long, and none for 2 s after one ended; every detected hang is reported (a gap in which the watchdog did not run ends it at the last tick that saw it). Measuring restarts when the app becomes active, so a block before the first frame counts. No hang is measured while the app is not active (the watchdog waits without waking), while a debugger is attached, or across such a gap. The session is `errored`. JS event-loop stalls stay `ouo.stall` ([mobile-vitals.md](mobile-vitals.md) 2.4).
 - **Termination**: the previous run ended while the app was active, without a crash report (Sentry's watchdog-termination heuristic). The run keeps a small state file current (active or not, its session, a heartbeat every 5 s while active, a memory warning, a hang in progress); the next launch compares it with its own. It is **not** a termination when that run was not active (background, inactive: a user swipe or a kill there), received `willTerminate` or called `exit()` (an `atexit` handler), ran under a debugger, or when the app version and build (with the executable's build UUID, so a development reinstall counts), the OS version and build or the boot time changed since (an update, an OS update, a reboot), or when a crash report exists (the crash wins). Otherwise the next launch sends a fatal `exception` with `ouo.exception.kind = termination`, `exception.type = WatchdogTermination`, `ouo.termination.cause`, stamped at the last time the run was known alive, then `session.end` with reason `crash` at that time; the session is `crashed`. `ouo.termination.cause`: on iOS `memory` when the run had a memory warning in its last 60 s (jetsam follows warnings), `watchdog` when an app hang was in progress (the main thread was blocked when it died; the record then carries that hang's stack, read at its detection, in `exception.stacktrace`, `ouo.crash.frames` and `ouo.crash.images`), else `unknown`; on Android the cause comes from `ApplicationExitInfo` (`memory`, `watchdog`, `cpu` or `unknown`, rules in the Android bullet of C3). MetricKit is not a source: its exit counts are daily aggregates and its diagnostics arrive on a later launch without naming the run ([ios-hangs-terminations.md](../../project/kb-archive/ios-hangs-terminations.md)). The runs the heuristic excludes end with `session.end` reason `terminated`, as before.
-- **Android** ([ADR-0017](../adr-archive/0017-android-signals-and-opentelemetry-android.md), `sdk/android` `signals`): a hang is measured with a ping, since Android draws no frames on an idle screen: a watchdog thread posts to the main looper every 200 ms, the main thread is hung once a post waited 2 s, and the hang is over when it runs; it starts at the main thread's last answer, its stack is the main thread's at detection, `ouo.hang.fully_blocking` is true when no frame was rendered during it, and the other rules above hold (one per hang, 2 s quiet, not under a debugger, not in the background, where the watchdog waits without waking until an activity starts). A hang in progress when the app leaves the foreground ends then (at the main thread's answer, else when it ran the activity's `onStop`) and is reported, as on iOS. A termination is judged at the next launch from `ApplicationExitInfo` (Android 11+) for the previous run's process, when it died at foreground (100) or visible (200) importance, nothing else (a backgrounded app's foreground service is 125): `REASON_LOW_MEMORY` is `memory`, `REASON_ANR` `watchdog`, `REASON_EXCESSIVE_RESOURCE_USAGE` `cpu`, `REASON_CRASH_NATIVE` `unknown` (see below), and a `SIGKILL` is `memory` after a memory warning (`onTrimMemory` RUNNING_LOW or RUNNING_CRITICAL) in its last 60 s, `watchdog` during a hang, else `unknown`; force stops, `exit()`, updates and deaths in the background are not terminations. The record is stamped at the exit's time. Before Android 11 no termination is reported. A crash is an uncaught Java or Kotlin exception (report mechanism `jvm`, JVM frames). **Android NDK (C/C++) native crashes are not captured**: there is no native signal handler, so such a crash sends no `native` exception and no stack; with Android 11+ the next launch reports it as a termination with cause `unknown` (its session still ends), before Android 11 nothing is reported. Next part: NDK crash capture from the `ApplicationExitInfo` tombstone (`REASON_CRASH_NATIVE`, `getTraceInputStream()`, Android 12+).
+- **Android** ([ADR-0017](../adr-archive/0017-android-signals-and-opentelemetry-android.md), `sdk/android` `signals`): a hang is measured with a ping, since Android draws no frames on an idle screen: a watchdog thread posts to the main looper every 200 ms, the main thread is hung once a post waited 2 s, and the hang is over when it runs; it starts at the main thread's last answer, its stack is the main thread's at detection, `ouo.hang.fully_blocking` is true when no frame was rendered during it, and the other rules above hold (one per hang, 2 s quiet, not under a debugger, not in the background, where the watchdog waits without waking until an activity starts). A hang in progress when the app leaves the foreground ends then (at the main thread's answer, else when it ran the activity's `onStop`) and is reported, as on iOS. A termination is judged at the next launch from `ApplicationExitInfo` (Android 11+) for the previous run's process, when it died at foreground (100) or visible (200) importance, nothing else (a backgrounded app's foreground service is 125): `REASON_LOW_MEMORY` is `memory`, `REASON_ANR` `watchdog`, `REASON_EXCESSIVE_RESOURCE_USAGE` `cpu`, `REASON_CRASH_NATIVE` `unknown` (see below), and a `SIGKILL` is `memory` after a memory warning (`onTrimMemory` RUNNING_LOW or RUNNING_CRITICAL) in its last 60 s, `watchdog` during a hang, else `unknown`; force stops, `exit()`, updates and deaths in the background are not terminations. The record is stamped at the exit's time. Before Android 11 no termination is reported. A crash is an uncaught Java or Kotlin exception (report mechanism `jvm`, JVM frames). **NDK (C/C++) crashes** come from the system, not from a signal handler: on Android 12+ the next launch reads the tombstone (`REASON_CRASH_NATIVE`, `getTraceInputStream()`) and sends a `native` exception with its stack; on Android 11 it reports a termination with cause `unknown`, before Android 11 nothing. After a kill the next launch can be faster than the system's exit record, so it waits for the record's reason for up to a second, off the main thread.
 - **Checks**: C3.1, C3.2.
 
 ### C4 Vitals
@@ -56,7 +56,7 @@ This spec is the index. Where a record already has a spec, it is linked, not rep
 ### C5 Network
 
 - **Spans**: one CLIENT span per request (`fetch`, `XMLHttpRequest`, `URLSession`, OkHttp), named `HTTP <method>`, with `http.request.method`, `url.full`, `server.address`, `server.port`, `url.scheme`, `http.response.status_code` and the session identifiers. Status error for 5xx and network failures.
-- **Propagation**: W3C `traceparent` and `baggage` carrying `session.id`, only to origins the app lists (`tracing.propagateTo`), so a backend span joins the trace and can carry the session.
+- **Propagation**: W3C `traceparent`, only to origins the app lists (`tracing.propagateTo`), so a backend span joins the trace. `baggage` carrying `session.id` goes to the same origins only when the app turns it on: every service behind the first one would receive it.
 - **Events**: `http.request.failed` for 5xx and network errors ([session-lifecycle.md](session-lifecycle.md)); `http.request` for answered requests below 500 when timeline requests are on, with the span's trace and span id.
 - **Check**: C5.1.
 
@@ -81,7 +81,7 @@ This spec is the index. Where a record already has a spec, it is linked, not rep
 
 ### C8 Replay
 
-- **Chunks**: `kind: "frames"` keyed by `session.id`, posted to the collector's replay receiver ([mobile-replay.md](mobile-replay.md)); the `seq` of a session starts at 0 and the native side starts a new sequence on every rotation.
+- **Chunks**: `ouo.replay.chunk` log records keyed by `session.id`, posted as OTLP protobuf to the collector's `/v1/logs` and stored by Muninn (frames format in [mobile-replay.md](mobile-replay.md)); the `seq` of a session starts at 0 and the native side starts a new sequence on every rotation.
 - **Masking defaults**: text, inputs, images and web views are masked unless the app turns one off; masking fails closed (a frame whose masks cannot be computed is dropped, W1).
 - **Modes and chunk schema 2**: [ADR-0014](../adr-archive/0014-replay-tiles-in-frames.md). `session` is what ships today; `buffer` and `navigation` come with W1 and W3.
 - **Crash**: the chunk being recorded when the app crashes is finished by the next launch, with `ended_at` at the crash time (W1).
@@ -109,7 +109,7 @@ This spec is the index. Where a record already has a spec, it is linked, not rep
 
 ### C11 Delivery
 
-- OTLP/HTTP JSON with `content-encoding: gzip` for logs and traces; replay chunks are gzip already.
+- OTLP/HTTP JSON with `content-encoding: gzip` for logs and traces; replay chunks are OTLP protobuf whose body is compressed already, sent without `content-encoding`.
 - Retry with backoff on network errors and OTLP/HTTP's retryable answers, 429, 502, 503 and 504, honouring `Retry-After`. Any other answer is final: 2xx is sent, anything else (a 4xx, 408 included, a 500, 501, 505, a 3xx) is dropped and counted as rejected, apart from the bound's drops. So a request the collector answers 500 to every time costs one attempt and never blocks the requests behind it (N55); the collector's receivers answer 429 or 503 for what may succeed later (the replay receiver always with `Retry-After`, the OTLP receiver only when the pipeline error carries one) and 400 or 500 for what will not.
 - **Offline store**: every OTLP batch and replay chunk is on disk before it is sent and removed when the collector answers it finally (2xx or a rejection), so an outage, a crash or a kill mid-request loses nothing; what is left is sent oldest first on the next launch, on foreground, on `flush()` and after a backoff. Bounds, oldest dropped first: OTLP 5 MB (uncompressed JSON), 500 requests; replay chunks 10 MB (gzip) per folder (queued, held) ([mobile-replay.md](mobile-replay.md)). No age bound, on iOS and in the React Native JS outbox: the wall clock is the user's to move and a monotonic clock restarts at boot, so an age would drop what is queued when the clock moves forward (N77, N83); the bounds cap the disk and the backend decides what is too old to ingest. The order is the order the requests were queued, whatever the clock does. A request answered 429 or 502–504 every time still waits, retried with backoff, until the bound evicts it. Delivery is at least once. (Sentry keeps 30 envelopes.)
 - Flush on background (and on `flush()`).
@@ -133,16 +133,16 @@ Each check runs on the golden app of the platform's suite (section 5) and assert
 | C3.2 | gets a memory warning and is killed in the foreground without a crash report; launches again | a fatal `termination` exception with `ouo.termination.cause`; session `crashed`, ended with `crash` |
 | C4.1 | cold start, then three screens | `ouo.app.start` `cold` with a duration, one `ouo.screen.display` with TTID per screen in order, frame counts |
 | C4.2 | reports the first screen fully displayed | its `ouo.screen.display` has `ouo.screen.ttfd_ms` |
-| C5.1 | calls the demo backend | one trace holds the app's client span and a backend span carrying the app's `session.id` |
+| C5.1 | calls the demo backend | one trace holds the app's client span and a backend span; the backend span carries the app's `session.id` when baggage is on |
 | C6.1 | taps, long-presses and swipes labelled controls on three screens | three `ui.tap` in order with `ouo.ui.target`, `ouo.ui.view_type`, `ouo.ui.gesture` (`tap`, `long_press`, `swipe`) and `app.screen.name` |
 | C7.1 | visits Home, Products, Cart | one `navigation` per screen with `ouo.navigation.kind = screen`; a funnel `page:/Home`, `page:/Products`, `page:/Cart` counts the session at step 3 |
 | C8.1 | records replay across a background rotation | both sessions have a `frames` replay |
 | C8.2 | starts replay with default options | text, inputs, images and web views masked |
 | C8.3 | crashes while recording; launches again | the crashed session's replay ends within 1.5 s of the crash |
 | C9.1 | calls the backend inside `withSpan`, writes a log line | a trace rooted at the custom span with the request under it; the line in the session's logs |
-| C10.1 | taps on Cart, then sends feedback with a message, a contact and a screenshot while replay records | a `feedback` event on the session with the message, the contact, an id, `ouo.feedback.screenshot = true` and `ouo.last_events` ending with the journey's last steps; the replay covers its time (a frame at or before it and one after); the native iOS suite also asks for a frame with reason `feedback` within 2 s after it |
+| C10.1 | taps on Cart, then sends feedback with a message, a contact and a screenshot while replay records | a `feedback` event on the session with the message, the contact, an id, `ouo.feedback.screenshot = true` and `ouo.last_events` ending with the journey's last steps; the replay covers its time (a frame at or before it and one after); iOS and Android also need a frame with reason `feedback` within 2 s of it |
 | C11.1 | runs with the collector refused; launches again online | the offline run's events are in rum-api |
-| C11.2 | sends OTLP | every OTLP request has `content-encoding: gzip` |
+| C11.2 | sends OTLP | every OTLP request of logs and traces has `content-encoding: gzip`; replay requests are protobuf with a compressed body |
 | C11.3 | sends OTLP while the collector answers its first request 500 every time and its second 503 once, then records a later step | the 500 request is sent once, the 503 request again until it is accepted, and the later step is in rum-api in the same run |
 
 ## 4. Maturity
@@ -156,28 +156,32 @@ Each check runs on the golden app of the platform's suite (section 5) and assert
 
 The suite prints the levels it measures (L0 to L2); L3 is L2 plus the B3 gate, which is proposed and not yet applied ([benchmarks.md](../benchmarks.md) section 5), so no cell is L3 today. Target: React Native iOS at L3 on C1–C9, C11, C12 and L2 on C10 (roadmap milestone M3); the targets for the other platforms are in [roadmap §5](../../project/kb-archive/mobile-sdk-research/roadmap.md#5-spec-first-with-maturity-per-platform).
 
-### Matrix on 2026-10-31
+### Matrix on 2026-10-31, Native Android on 2026-12-23
 
 React Native iOS is measured by the suite (CI, job `examples`). Native iOS and React Native Android have suites that run the real app by hand, not in CI yet (checklist N78, N85): "L2 (native suite)" and "L2 (Android suite)" mean every check of the capability passed there (`tests/e2e/mobile-native` on a simulator, `tests/e2e/mobile-android` on an emulator). The other columns have no suite yet; their cells are what the code does, by reading it.
 
 | Capability | React Native iOS | Native iOS (Swift) | React Native Android | Native Android | Flutter |
 |---|---|---|---|---|---|
-| C1 Sessions and lifecycle | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C2 Errors and crashes | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C3 Hangs and terminations | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C4 Vitals | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C5 Network | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C6 Interactions | L2 | L2 (native suite; test ids only, SwiftUI controls by `trackTap`) | L2 (Android suite) | L0 | L0 |
-| C7 Screens and navigation | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C8 Replay | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C9 Span and log API | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C10 Feedback | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C11 Delivery | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C12 Cost | L1 (B3 simulator cells, gate proposed) | L1 (B3 simulator cells, gate not applied) | L0 | L0 | L0 |
+| C1 Sessions and lifecycle | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C2 Errors and crashes | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C3 Hangs and terminations | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C4 Vitals | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C5 Network | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C6 Interactions | L2 | L2 (native suite; test ids only, SwiftUI controls by `trackTap`) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C7 Screens and navigation | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C8 Replay | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C9 Span and log API | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C10 Feedback | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C11 Delivery | L2 | L2 (native suite) | L2 (Android suite) | L2 (shared suite) | L0 |
+| C12 Cost | L1 (B3 simulator cells, gate proposed) | L1 (B3 simulator cells, gate not applied) | L0 | L1 (emulator, against a build without the SDK; no B3 cell) | L0 |
 
-React Native Android (W9 parts 1 and 2): the JavaScript half is the iOS code; the Expo module's Android side adds replay, gzip delivery and the native signals of `sdk/android` (crashes, hangs, terminations, `FrameMetrics` frames, the app start; ADR-0017). Its C2 cells cover JVM crashes (C2.2 and C2.3 crash with a Kotlin exception); NDK (C/C++) crashes are not captured yet (C3 Android rules above). The package that changes a cell updates this table in the same PR.
+Native Android (`sdk/android`, [ADR-0033](../adr/0033-android-sdk.md)): "L2 (shared suite)" means every check of the capability passed with the minified sample on an API 35 emulator against a named env, run by hand (`tests/e2e/mobile-conformance/android/run.mjs`), not in CI yet (checklist N101). NDK crashes are recorded on Android 12 and later, terminations on Android 11 and later.
+
+React Native Android (W9 parts 1 and 2): the JavaScript half is the iOS code; the Expo module's Android side adds replay, gzip delivery and the native signals of `sdk/android` (crashes, hangs, terminations, `FrameMetrics` frames, the app start; ADR-0017). Its C2 cells cover JVM crashes (C2.2 and C2.3 crash with a Kotlin exception); NDK (C/C++) crashes come from the tombstone on Android 12+ (C3 Android rules above). The package that changes a cell updates this table in the same PR.
 
 ## 5. The conformance suite
+
+**Since 2026-12-23** the native SDKs share one checker, [`tests/e2e/mobile-conformance`](../../tests/e2e/mobile-conformance/README.md): each brings a golden app and a driver, and the checks read Loki, Tempo and Muninn. Android's app is `sdk/android/sample` (the minified release build) and its driver `tests/e2e/mobile-conformance/android/run.mjs`.
 
 **Removed 2026-12-04:** the suites below drove `examples/ouo-mobile`, `examples/ouo-ios` and the demo backend, which went with the MVP examples; `tests/e2e/` keeps only Muninn's check. This section stays as the design the next suite follows.
 

@@ -106,10 +106,16 @@ class DiffAndPlanTest {
     // A truncated subtree is masked whole, whatever the rules.
     val deep = node("android.view.ViewGroup", Box(0f, 0f, 50f, 50f)).copy(truncated = true)
     assertEquals(listOf(Box(0f, 0f, 50f, 50f)), RedactionPlanner(RedactionRules(false, false, false, false)).rects(deep, window))
-    // Compose draws in one view the walk cannot see into: masked whole with text, not with text off.
+    // Compose draws in one view the walk cannot see into: it may hold text, an input or an image, so
+    // it is masked whole until none of those is masked.
     val compose = node("androidx.compose.ui.platform.AndroidComposeView", Box(0f, 0f, 1080f, 1200f), supers = listOf("android.view.ViewGroup"))
     assertEquals(listOf(Box(0f, 0f, 1080f, 1200f)), RedactionPlanner().rects(compose, window))
-    assertEquals(emptyList<Box>(), RedactionPlanner(RedactionRules(maskText = false)).rects(compose, window))
+    assertEquals(listOf(Box(0f, 0f, 1080f, 1200f)), RedactionPlanner(RedactionRules(maskText = false)).rects(compose, window))
+    assertEquals(listOf(Box(0f, 0f, 1080f, 1200f)), RedactionPlanner(RedactionRules(maskText = false, maskInputs = false)).rects(compose, window))
+    assertEquals(emptyList<Box>(), RedactionPlanner(RedactionRules(maskText = false, maskInputs = false, maskImages = false)).rects(compose, window))
+    // A drawing the Compose walk cannot explain follows the same rule, and its frame covers what is inside.
+    val drawing = node(RedactionRules.UNKNOWN_DRAWING, Box(0f, 0f, 200f, 200f), children = listOf(label))
+    assertEquals(listOf(Box(0f, 0f, 200f, 200f)), RedactionPlanner().rects(drawing, window))
     // Overlapping rectangles are merged.
     assertEquals(listOf(Box(0f, 0f, 20f, 20f)), RedactionPlanner.merge(listOf(Box(0f, 0f, 10f, 10f), Box(5f, 5f, 20f, 20f))))
   }

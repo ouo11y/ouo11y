@@ -1,126 +1,171 @@
-# ouo11y Android (sdk/android)
+# ouo11y for Android
 
-The Android half of the ouo mobile SDK: session replay and the native signals (crashes, hangs,
-foreground terminations, frames, app start; [ADR-0017](../../docs/adr-archive/0017-android-signals-and-opentelemetry-android.md)).
+Real user monitoring for native Android apps, in Kotlin or Java: sessions, crashes, hangs, vitals, screens, taps, requests with their backend trace, logs, feedback and masked session replay. Everything leaves the device as OTLP to your collector.
 
-Replay is the Android half of ouo mobile replay (roadmap W9, [ADR-0006](../../docs/adr-archive/0006-mobile-replay-native-screenshots.md),
-[ADR-0014](../../docs/adr-archive/0014-replay-tiles-in-frames.md)), the Kotlin twin of the Swift `OuoReplay`
-in [sdk/ios](../ios/README.md). It sends the same `frames` chunks (schema 2, [mobile-replay.md](../../docs/specs/mobile-replay.md))
-to the collector's replay receiver, so readers of the replay do not care which platform
-recorded them.
+- minSdk 24, Kotlin 2.0 or newer (or Java only). No dependency but the Kotlin standard library.
+- `Ouo.start` reads no file and makes no request on your thread.
+- When the SDK fails, the app does not notice: see [Safety](#safety).
 
-Today it is consumed by the React Native SDK: `@ouo11y/react-native` compiles these sources inside
-the app's Gradle build (`sdk/react-native/scripts/sync-android.mjs` vendors them, as `sync-ios.mjs`
-does for Swift). A native Android package on opentelemetry-android ([ADR-0016](../../docs/adr-archive/0016-opentelemetry-in-process.md))
-is W9 part 2.
+## Quickstart
 
-| Module | What it holds | Tests |
+1. Add the dependency. It is not on Maven Central yet ([releasing](../../docs/releasing.md)); until then build it with `./gradlew :sdk:publishReleasePublicationToMavenLocal` and add `mavenLocal()`.
+
+   ```kotlin
+   dependencies {
+     implementation("io.github.ouo11y:ouo11y-android:0.1.0")
+   }
+   ```
+
+2. Start it in `Application.onCreate`:
+
+   ```kotlin
+   class ShopApp : Application() {
+     override fun onCreate() {
+       super.onCreate()
+       Ouo.start(this, OuoConfig(
+         endpoint = "https://otlp.example.com",
+         projectId = "shop",
+         projectToken = BuildConfig.OUO_TOKEN,
+         serviceName = "shop-android",
+       ).apply {
+         environment = "production"
+         propagateTo = listOf("https://api.example.com")
+         replaySampleRate = 0.1
+         replayOnErrorSampleRate = 1.0
+       })
+     }
+   }
+   ```
+
+3. Record your requests, once per client:
+
+   ```kotlin
+   val http = OkHttpClient.Builder().ouo().build()
+   ```
+
+In Java: `Ouo.start(this, config)`, `OuoOkHttp.install(builder)`; options are fields (`config.environment = "production"`).
+
+The project token can only write. It ships inside your app, so treat it as public.
+
+## What is recorded
+
+| | Automatic | By hand |
 |---|---|---|
-| `replay-core` | Plain Kotlin on the JVM: chunk model and JSON, `ChunkBuilder` (5 s / 1 MiB cuts, first frame full), `TileDiffer` (64 px tile hashes, patches, half-area rule), `CapturePacer` (interval, dirty flag, navigation mode, retries, 100 ms/s time bank), `RedactionPlanner` (Android view classes, per-line text masks, `ouo-mask` / `ouo-unmask` tags), `ChunkSpool`, `DiskQueue`, `ChunkUploader` | JUnit on the JVM, no Android |
-| `signals-core` | Plain Kotlin on the JVM: the native report (`jvm`, `hang`, `termination`, JVM frames, the format the React Native SDK reads), `RunState`, the foreground-termination decision from `ApplicationExitInfo` facts, the hang rules (`HangDetector`), slow and frozen frame counting, the app start rule | JUnit on the JVM |
-| `signals` | `Signals`: the uncaught exception handler (chained, writes `crash.json` at crash time), the main-thread watchdog (200 ms ping, 2 s), memory warnings, `ApplicationExitInfo` at the next launch, `FrameMetrics` per activity window, `ApplicationStartInfo` (Android 15) for the cold start | through the React Native suite on an emulator |
-| `replay` | The Android capture: `WindowSpy` (root views from `WindowManagerGlobal`, the full-screen window on top), `ViewWalker` (bounds through offsets, scroll and transforms; line boxes of `TextView` and React Native's `PreparedLayoutTextView`), `ScreenCapturer` (`PixelCopy` into RGB_565, masks, JPEG), `TouchRecorder` (`Window.Callback` wrapper), `ReplayRecorder`, the `OuoReplay` facade | instrumented pixel test on an emulator |
+| Sessions | start, end and its reason, 30 min idle, 15 min in the background, 4 h at most | `restartSession()`, `sessionId` |
+| Crashes | uncaught exceptions; C and C++ crashes on Android 12+ (from the system's tombstone, on the next start) | |
+| Terminations | killed in the foreground: memory, ANR, CPU (Android 11+) | |
+| Hangs | main thread blocked for 2 s or more, with its stack | |
+| Errors | what escapes `withSpan` | `captureError(e)` |
+| Vitals | app start, time to initial display, slow and frozen frames per screen | `reportFullyDisplayed()` |
+| Screens | Activities, Fragments | `navController.trackScreens()`, `trackScreen(name)` |
+| Taps | tap, long press, swipe, rage taps, taps followed by an error | `setLabel(view, name)`, `Modifier.ouoLabel(name)`, `trackTap(name)` |
+| Requests | OkHttp clients with `.ouo()` | `startRequest(method, url)` for any other client |
+| Traces, logs, events | | `withSpan`, `startSpan`, `log`, `addEvent`, or the [OpenTelemetry API](#opentelemetry) |
+| Feedback | | `feedback(message, contact, screenshot)` |
 
-## How a frame is taken
+### Screens
 
-1. The capture target's `OnDrawListener` sets a dirty flag. In `session` mode a frame is due at most
-   once per `frameInterval` (1 s) and only when the window drew since the last frame: a static
-   screen costs no copy, no hash and no bytes. `navigation` mode takes one frame per screen
-   (`screenDidChange()`), and `auto` picks it on devices with less than 3.5 GiB of RAM.
-2. On the main thread: walk the view tree into window-pixel boxes and plan the masks, then ask
-   `PixelCopy` (Android 8+) to copy the window's surface into an RGB_565 bitmap at the frame size
-   (longest side 1000 px). The GPU scales; the main thread only issues the request. Before Android 8,
-   or for a root without a `Window`, the tree is drawn in software into the same bitmap.
-3. When the copy is done, walk again. **Masking fails closed**: if any mask moved between the two
-   walks (a scroll, an animated transform), the frame is dropped and asked for again after the
-   settle time.
-4. On the compose thread: paint the masks black, hash the 64 px tiles against the last frame sent,
-   then send nothing (unchanged), a full JPEG (first frame of a chunk, a new screen, more than half
-   changed) or the changed rectangles as patches (quality 50).
-5. Chunks are cut every 5 s, at 1 MiB, on pause, background and rotation; the open chunk is spooled
-   to `noBackupFilesDir/ouo/replay/open-chunk.jsonl` and recovered by the next launch after a crash;
-   cut chunks wait in `outbox/` (gzip, named after their headers) until the receiver answers 2xx or
-   rejects them, with the backoff of the iOS uploader.
+An Activity or Fragment is named after its class. In a minified build R8 renames classes, so name them yourself, and return null for one that is only a host:
 
-Masked by default: text (`TextView`, React Native text; one box per laid-out line, so the space
-next to a short line stays visible), inputs (`EditText`, whole view, `maskInputs` independent of
-`maskText`), images (`ImageView`, React Native images) and web views (`WebView`). A view whose tag
-is `"ouo-mask"` (React Native `testID="ouo-mask"`) is masked whole; `"ouo-unmask"` leaves its subtree
-alone. Hidden and transparent views are skipped; a subtree deeper than 64 levels is masked whole.
+```kotlin
+screenNamer = OuoScreenNamer { screen ->
+  when (screen) {
+    is CartActivity -> "Cart"
+    is MainActivity -> null            // hosts a navigation graph
+    else -> screen.javaClass.simpleName
+  }
+}
+```
 
-`TextureView` and `SurfaceView` (video, maps, camera previews) are masked whole with the images.
+Navigation, Compose included:
 
-Not recorded yet: popups, toasts and dialogs that do not cover the activity (only the topmost
-full-screen window is captured; a React Native `<Modal transparent>` records only its own window,
-so the screen behind it is black in the replay). Jetpack Compose content is masked whole while `maskText`
-is on: Compose draws in one `AndroidComposeView` the view walk cannot see into, so it fails closed
-until the semantics walk of the Compose modifiers work package.
+```kotlin
+val nav = rememberNavController()
+LaunchedEffect(nav) { nav.trackScreens() }
+```
 
-## Signals
+### Taps
 
-- **Crash** (C2): an uncaught exception on any thread is written to `noBackupFilesDir/ouo/signals/crash.json`
-  before the previous handler runs (React Native's, the system's, another SDK's), with the session
-  and its start; the next launch hands it to the host. A React Native JS fatal arrives here as
-  `com.facebook.react.common.JavascriptException`; the JavaScript already reported it with its JS
-  stack and uses only the time.
-- **Hang** (C3.1): a watchdog thread posts to the main looper every 200 ms. A post that waits 2 s
-  starts a hang (from the main thread's last answer; the main thread's stack is read then); the hang
-  is over when the post runs. One report per hang, none for 2 s after one, none under a debugger. In
-  the background the watchdog is parked (no wake-ups) until an activity starts; a hang in progress
-  when the app leaves the foreground ends then and is reported. Android draws no frames on an idle
-  screen, so the iOS frame-delay rules do not apply.
-- **Termination** (C3.2): `run.json` holds this run's pid, session, last memory warning and hang in
-  progress. The next launch asks `ApplicationExitInfo` (Android 11+) how that pid died; a death at
-  foreground or visible importance (not a foreground service, 125) by the low-memory killer, an ANR,
-  excessive resource use, a native crash or a `SIGKILL` is a termination (cause `memory`,
-  `watchdog`, `cpu` or `unknown`). Force stops, `exit()`, updates and background deaths are not.
-- **Not captured: NDK (C/C++) crashes.** There is no native signal handler, so a crash in native
-  code writes no `crash.json`; on Android 11+ it shows up only as a termination with cause `unknown`
-  (`REASON_CRASH_NATIVE`). Next: read its tombstone from `ApplicationExitInfo.getTraceInputStream()`
-  (Android 12+) at the next launch and report it as a crash with native frames.
-- **Frames and app start** (C4): `FrameMetrics` of every resumed activity window counts rendered
-  frames, slow (past the frame's deadline) and frozen (700 ms or more). The app start is cold from
-  the process start only when the process was started to show the app (`ApplicationStartInfo` on
-  Android 15, else a process at most 10 s older than the JS runtime); a process started earlier for
-  a receiver or a service makes the launch warm.
+A tap is recorded under the name you gave the view, else its resource name, else its content description, else its type. Never its text. `tapLabels = false` keeps the type only.
 
-## Replay over OTLP (`pixel/frames`)
+### Users
 
-With `OuoReplayConfig.otlp` (a `ReplayOTLPOptions`; from React Native, `start(endpoint, { otlp: { logsUrl, ... } })`)
-the same capture loop sends the replay as OTLP log records instead of `/v1/replay/chunks`
-(ADR-0021 decision 5, client SDK spec 11). Without it nothing changes. The Kotlin twins of the Swift
-files in `sdk/ios/Sources/OuoReplayCore/OTLP`, with the same names, rules and bytes:
+```kotlin
+Ouo.setUser("u-123", mapOf("plan" to "pro"))   // kept across starts until clearUser()
+Ouo.setAttributes(mapOf("store" to "cairo-1")) // this run only
+```
 
-| Where | What |
+Both arrive as `ouo.attr.<key>` on every later record.
+
+### OpenTelemetry
+
+Code instrumented with the OpenTelemetry API can write through this SDK. Add `io.opentelemetry:opentelemetry-api` yourself:
+
+```kotlin
+val otel: OpenTelemetry = OuoOpenTelemetry.create()
+```
+
+It is never made global. Another OpenTelemetry SDK in the same app keeps working beside it.
+
+## Privacy
+
+- **Replay is masked** before a frame leaves memory: text, inputs, images and web views by default. If the SDK cannot tell what a region shows, it covers it. Password fields are covered whatever you set.
+
+  | | Views | Compose |
+  |---|---|---|
+  | Cover | `Ouo.replay.mask(view)` or `android:tag="ouo-mask"` | `Modifier.ouoMask()` |
+  | Show | `Ouo.replay.unmask(view)` or `android:tag="ouo-unmask"` | `Modifier.ouoUnmask()` |
+  | Your own drawing (`Canvas`, `drawBehind`), covered because it may be a signature | as any view | show it with `Modifier.ouoDecoration()` |
+  | Never record a screen | `replayExcludeScreens = setOf("Payment*")` | the same |
+  | Stop for a moment | `Ouo.replay.hideScreen()`, `showScreen()` | the same |
+
+- **URLs** lose credentials, fragments and every query value before they are recorded. Keep some with `urlQueryAllow`.
+- **Consent**: with `consentRequired = true` nothing is written or sent until `Ouo.setConsent(true)`. `setConsent(false)` deletes what was not sent.
+- **`beforeSend`** sees every record last and can change or drop it.
+
+## Safety
+
+- Every call and callback runs behind one guard. An internal error is swallowed and counted; after 20 the SDK removes its hooks and stays off.
+- Your thread only takes the time and hands the record over. Files, encoding and sending happen on background threads.
+- Memory and disk are bounded: 2,048 queued records, 5 MB and 500 requests on disk, the oldest dropped first and unhandled errors last. What is dropped is counted and reported.
+- Other crash reporters and window callbacks keep their place in the chain, before and after `shutdown`.
+- Each process of a multi-process app has its own session and files.
+- Headers you set are never replaced. A host that is not in `propagateTo` gets none, after a redirect too.
+
+Measured overhead and what was tested: [report](../../project/agents/sdk-android/reports/android-sdk.html).
+
+## Limits
+
+- No bytecode instrumentation: an OkHttp client without `.ouo()` is not recorded.
+- `withSpan` is active on its thread. In a coroutine that suspends use `startSpan` and pass `parent`.
+- Native crashes need Android 12, terminations Android 11.
+- Stack traces of a minified app are obfuscated. Upload of R8 mappings is separate work (checklist N110).
+- `replayMode = OuoReplayMode.VIDEO` needs Android 8; below it there is no replay. The default, `FRAMES`, works everywhere.
+- `FLAG_SECURE` does not keep a window out of the replay. It is masked like any other; exclude the screen if it must not be recorded at all.
+- Drawing outside a Compose element's bounds is not covered by its mask.
+- Video, maps and camera previews (`SurfaceView`, `TextureView`) are covered in replay as images are (`replayMaskImages`, on by default).
+- React Native apps use [`@ouo11y/react-native`](../react-native/README.md), which compiles these sources in. Both in one app do not build.
+
+## How it is built
+
+| Module | What it holds |
 |---|---|
-| `ReplayFormatAdapter`, `PixelFrames` (core), `PixelFormatAdapter` (Android) | The seam between "when to look" and "what is recorded". One format: `ouo-frames/3`, newline-delimited JSON events `frame` (keyframe), `patch`, `touch` |
-| `ReplayStream` | Replay id, stream id, segment index, sequence; chunks closed at 256 KiB compressed, 5 s, stream end or background; a body over 1 MiB is split, never truncated; the buffer ring (`buffer: { seconds }`) and `capture(trigger)`; `ouo.replay.ended`, also for a stream a kill left open (`open-stream.json`) |
-| `ReplayEnvelope`, `ProtoWriter` | One `ExportLogsServiceRequest` per chunk, written by hand (scope `ouo.replay`, event `ouo.replay.chunk`, bytes body, the attributes of spec 11.3). `ReplayEnvelopeTest` asserts the request equals the iOS bytes |
-| `ReplayDelivery` | Its own `DiskQueue` folder (`outbox-otlp`): persisted before the first send, the same bytes on a retry, `partial_success` read, `Retry-After` capped at 300 s, backoff with full jitter, the oldest chunks evicted first and their stream marked partial |
-| `ReplayMaskRegistry` | `mask(reactTag)` / `unmask(reactTag)` for every recorder. On the OTLP path masking is strict: a secure input (password types, password transformation, password, card and one-time-code autofill hints) is always masked and a mask inside an unmasked subtree wins |
-| `ReplayOTLPOptions` | The options as JavaScript passes them, read without ever throwing |
+| `sdk` | `Ouo`, the Android hooks, the optional integrations; compiled with the sources of all others into the AAR |
+| `sdk-core` | Every rule without Android: sessions, sampling, consent, pipeline, OTLP, outbox, vitals, frustration, replay plan |
+| `signals-core`, `signals` | Uncaught exceptions, hangs, terminations, tombstones, frames, app start |
+| `replay-core`, `replay`, `replay-sentry-core` | Capture, masking, chunks and their delivery |
+| `sample` | The golden app of the [conformance suite](../../tests/e2e/mobile-conformance/README.md) and the overhead benchmark |
 
-Every entry point catches what it throws (ERR-1): `ReplayFaultTest` injects an adapter that throws
-or returns garbage, a disk and a collector that fail, and malformed options.
-
-## Use (React Native)
-
-Nothing to do: `initRUM({ replay: { enabled: true } })` starts it through the Expo module on both
-platforms (see `sdk/react-native/README.md`). The Release build of a React Native app needs no
-permission; replay reads only the app's own windows.
-
-## Build and test
-
-Needs JDK 17 and the Android SDK (`ANDROID_HOME`, platform 35, build-tools 35); see
-[project/kb-archive/android-setup.md](../../project/kb-archive/android-setup.md).
+`@ouo11y/react-native` vendors the `signals` and `replay` modules (`sdk/react-native/scripts/sync-android.mjs`): they take no new dependency.
 
 ```bash
 cd sdk/android
-./gradlew :replay-core:test :signals-core:test  # JVM unit tests, seconds
-./gradlew :replay:assembleRelease              # the Android library
-./gradlew :replay:connectedAndroidTest         # pixel test on a running emulator (ANDROID_SERIAL)
+./gradlew :replay-core:test :signals-core:test :sdk-core:test      # JVM, seconds
+./gradlew :sdk:connectedDebugAndroidTest                           # an emulator, ANDROID_SERIAL
+./gradlew :sample:assembleRelease                                  # minified
+node ../../tests/e2e/mobile-conformance/android/run.mjs --serial emulator-5554   # needs an ouo-env
 ```
 
-CI (`ci.yml`, job `android`, on the Mac runner) runs the unit tests, builds the library and its
-instrumented tests. The emulator runs and the
-pixel test are run by hand.
+JDK 17 and the Android SDK (platform 35, build-tools 35). CI runs the JVM tests, builds the minified sample and compiles the instrumented tests; emulator runs are by hand.
+
+[Replay and signals internals](INTERNALS.md)

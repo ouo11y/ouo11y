@@ -51,7 +51,7 @@ data class ViewNode(
 )
 
 /** What a view is to the masking rules. */
-enum class ViewKind { INPUT, TEXT, IMAGE, WEB, EXTRA, OTHER }
+enum class ViewKind { INPUT, TEXT, IMAGE, WEB, EXTRA, UNREADABLE, OTHER }
 
 /** Which classes get redacted (docs/specs/mobile-replay.md, capture rules for Android) and the override tags. */
 data class RedactionRules(
@@ -67,9 +67,6 @@ data class RedactionRules(
    */
   val strict: Boolean = false,
 ) {
-  /** True when any rule masks (the chunk's `masked` flag). */
-  val masksAnything: Boolean get() = maskText || maskInputs || maskImages || maskWebViews || extraClasses.isNotEmpty()
-
   companion object {
     const val MASK_TAG = "ouo-mask"
     const val UNMASK_TAG = "ouo-unmask"
@@ -80,14 +77,21 @@ data class RedactionRules(
     /**
      * Displayed text: `TextView` (React Native's `ReactTextView`, buttons and AppCompat views extend
      * it) and React Native's `PreparedLayoutTextView`, a `ViewGroup` that draws a text layout.
-     * Jetpack Compose draws a whole hierarchy in one `AndroidComposeView` that the view walk cannot
-     * see into: it is masked whole (fails closed) until the Compose semantics walk lands.
      */
-    val textClasses = setOf(
-      "android.widget.TextView",
-      "com.facebook.react.views.text.PreparedLayoutTextView",
-      "androidx.compose.ui.platform.AndroidComposeView",
-    )
+    val textClasses = setOf("android.widget.TextView", "com.facebook.react.views.text.PreparedLayoutTextView")
+
+    /** Jetpack Compose draws a whole hierarchy in this one view. */
+    const val COMPOSE_VIEW = "androidx.compose.ui.platform.AndroidComposeView"
+
+    /** The class name the Compose walk gives a drawing it cannot explain (a `Canvas` that draws text or an image). */
+    const val UNKNOWN_DRAWING = "ouo.UnknownDrawing"
+
+    /**
+     * What the walk cannot see into: a Compose view without a Compose walk, a drawing the Compose
+     * walk cannot explain. It may hold text, an input or an image, so it is masked whole while any
+     * of those is masked (fails closed).
+     */
+    val unreadableClasses = setOf(COMPOSE_VIEW, UNKNOWN_DRAWING)
 
     /**
      * `ImageView` covers React Native's `ReactImageView` (Fresco's `DraweeView` extends it).
@@ -134,6 +138,7 @@ class RedactionPlanner(val rules: RedactionRules = RedactionRules()) {
       ViewKind.IMAGE -> rules.maskImages
       ViewKind.WEB -> rules.maskWebViews
       ViewKind.EXTRA -> true
+      ViewKind.UNREADABLE -> rules.maskText || rules.maskInputs || rules.maskImages
       ViewKind.TEXT -> {
         if (rules.maskText) {
           val lines = node.textLines
@@ -164,6 +169,7 @@ class RedactionPlanner(val rules: RedactionRules = RedactionRules()) {
         isA(RedactionRules.textClasses) -> ViewKind.TEXT
         isA(RedactionRules.imageClasses) -> ViewKind.IMAGE
         isA(RedactionRules.webViewClasses) -> ViewKind.WEB
+        isA(RedactionRules.unreadableClasses) -> ViewKind.UNREADABLE
         rules.extraClasses.isNotEmpty() && isA(rules.extraClasses) -> ViewKind.EXTRA
         else -> ViewKind.OTHER
       }

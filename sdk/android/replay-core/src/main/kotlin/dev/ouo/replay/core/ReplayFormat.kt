@@ -96,6 +96,12 @@ interface ReplayFormatAdapter {
    * nothing to give. Throws like [events]: what it held is dropped.
    */
   fun pending(t: EpochMillis, closing: Boolean): List<ReplayEvent> = emptyList()
+
+  /**
+   * The process is about to die at [t] with the screen on: what the format still holds, and the
+   * screen as it was last seen, so that the payload reaches [t] on a screen that stood still.
+   */
+  fun atCrash(t: EpochMillis): List<ReplayEvent> = pending(t, closing = true)
 }
 
 /** The JSON the formats write by hand: fixed key order and no escaping surprises. */
@@ -134,7 +140,7 @@ object ReplayJSON {
  * full frames and tile patches, ADR-0014) as newline-delimited JSON events instead of one JSON
  * document. The same lines as the Swift `PixelFormatAdapter` writes:
  *
- * - `{"t":ms,"type":"frame","w":px,"h":px,"scale":n,"reason":"timer|navigation|resume","jpeg":"<base64>"}`:
+ * - `{"t":ms,"type":"frame","w":px,"h":px,"scale":n,"reason":"timer|navigation|resume|feedback","jpeg":"<base64>"}`:
  *   a full image, a keyframe. `w` and `h` are the image's pixels, `scale` its pixels per point (dp).
  * - `{"t":ms,"type":"patch","reason":"..","patches":[{"x":px,"y":px,"w":px,"h":px,"jpeg":"<base64>"}]}`:
  *   rectangles, in pixels of that image, drawn over the frame before it.

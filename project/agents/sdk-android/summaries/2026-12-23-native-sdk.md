@@ -1,0 +1,43 @@
+# 2026-12-23: the native Android SDK
+
+## What was done
+
+- `sdk/android` became a complete SDK: `Ouo.start(app, OuoConfig(...))` for Kotlin and Java, one AAR that needs only the Kotlin standard library ([ADR-0033](../../../../docs/adr/0033-android-sdk.md)). Feature by feature: [gap list](../findings/gap-list.md).
+- Replay records every window of the app and masks Compose per element. The upload path to `:4319/v1/replay/chunks` is gone from Android and from the React Native module (N105).
+- `tests/e2e/mobile-conformance/`: one checker for every native SDK, reading Loki, Tempo and Muninn, and the sessions through `libs/ouo-go` (N101). Android's driver and golden app (`sdk/android/sample`).
+- `release-android.yml`, the `android` release-please component, CI job `android` extended and job `mobile-conformance` added.
+
+## What was verified, and how
+
+See the [report](../reports/android-sdk.html) for numbers.
+
+| What | Where |
+|---|---|
+| Unit tests of the three core modules | JVM |
+| Instrumented tests of `sdk` and `replay` | emulators API 24, 35 and 36.1 |
+| Conformance, 21 of 21 checks | minified sample, API 35, env `sdk-kotlin` |
+| `@ouo11y/react-native`: Vitest, `tsc`, its Android module compiled in an Expo host app, debug and release | |
+| README quickstart in Java from a Maven repository, minified, `compileSdk` 34 | built, not run |
+
+## Bugs the device runs found, all fixed
+
+- Two threads leaked on every `shutdown`; `flush` and `shutdown` never answered after an internal failure.
+- The previous run's crash was lost when the worker loaded it before it knew the folder (2 of 5 starts on a fast emulator), and after a `kill -9` the exit record came later than the next start.
+- Replay and the lifecycle took a splash screen's `stopped` for the background.
+- A minified app with `compileSdk` below 35 did not build.
+- A long press that opens a screen was not recorded; feedback on a still screen had no frame.
+
+## Not verified
+
+- No physical phone, no app of a client. The overhead numbers are an emulator's.
+- The conformance suite does not run in CI, and the instrumented tests are only compiled there.
+- `release-android.yml` has not run on GitHub before this PR; nothing was published.
+- The React Native module was compiled, not run on a device, after the replay changes.
+- Compose: run on 1.7.6 with material3 1.3.1 only.
+
+## Next
+
+1. The founder's Maven Central namespace, token and signing key (N109, `docs/releasing.md` section 8).
+2. An emulator job in CI for the instrumented tests and the suite (N101).
+3. Upload of R8 mappings and retrace (N110; PR 210 has a start).
+4. `sdk/ios` still has the old upload path (N105).

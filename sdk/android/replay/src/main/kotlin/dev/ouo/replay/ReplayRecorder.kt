@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,45 +12,41 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.animation.AnimationUtils
 import dev.ouo.replay.core.Box
 import dev.ouo.replay.core.CapturePacer
-import dev.ouo.replay.core.ChunkBuilder
-import dev.ouo.replay.core.ChunkSpool
-import dev.ouo.replay.core.FileSeqStore
 import dev.ouo.replay.core.FrameReason
 import dev.ouo.replay.core.Logger
 import dev.ouo.replay.core.RedactionPlanner
 import dev.ouo.replay.core.ReplayEndReason
 import dev.ouo.replay.core.ReplayTrigger
-import dev.ouo.replay.core.TileDiffer
 import dev.ouo.replay.core.Touch
-import dev.ouo.replay.core.Viewport
-import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.CountDownLatch
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
  * Owns the capture loop (docs/specs/mobile-replay.md, "Capture rules (Android)"):
  *
- * - The window's `OnDrawListener` sets a dirty flag: in `session` mode a frame is taken at most
- *   once per interval and only when the window drew since the last one, so a static screen costs
- *   neither a copy nor a hash. The [CapturePacer] adds the navigation mode, settle time, retries
+ * - The windows' `OnDrawListener`s set a dirty flag: in `session` cadence a frame is taken at most
+ *   once per interval and only when a window drew since the last one, so a static screen costs
+ *   neither a copy nor a hash. The [CapturePacer] adds the navigation cadence, settle time, retries
  *   and the 100 ms per second time bank of the main-thread work.
- * - On the main thread: the view walk and its masks, the `PixelCopy` request, and when the copy
- *   is done a second walk. **Masking fails closed**: a frame whose masks differ between the two
- *   walks (a masked view moved or scrolled while the GPU copied) is dropped.
- * - On the compose thread: masks painted black, the tile diff, JPEG encoding, chunking, the spool
- *   and the hand-off to the uploader. One capture in flight.
- * - Background (no started activity): capture stops and the chunk is flushed; foreground resumes
+ * - A frame is every visible window of the app ([WindowSpy.targets]): the activity, and the dialogs,
+ *   sheets, popups and menus over it, each with the masks of its own view tree.
+ * - On the main thread: the walks and their masks, the `PixelCopy` requests, and when the copies
+ *   are done a second walk. **Masking fails closed**: a frame whose masks differ between the two
+ *   walks (a masked view moved or scrolled while the GPU copied) is dropped, and a window over the
+ *   activity that cannot be read or copied is a black rectangle.
+ * - On the compose thread: masks painted black, then the [OtlpPipeline]: the format adapter, the
+ *   segments and chunks of the client SDK spec and the disk queue. One capture in flight.
+ * - Background (no started activity): capture stops and the chunk is closed; foreground resumes
  *   with an immediate full frame. Touches are recorded but never trigger a capture.
- *
- * With [OuoReplayConfig.otlp] (ADR-0021 decision 5) the same looks go to the [OtlpPipeline]: the
- * `ouo-frames/3` format adapter, the segments and chunks of the client SDK spec and the OTLP disk
- * queue, instead of the legacy `ChunkBuilder` and `ChunkUploader`, which are then never touched.
- * On that path masking is strict: a secure input is always masked and a mask inside an unmasked
- * subtree wins.
  *
  * Failure isolation (client SDK spec ERR-1): every callback the platform or an executor runs here
  * (draw listener, handler runnables, lifecycle callbacks, the copy's completion, compose-thread
@@ -59,74 +56,63 @@ import kotlin.math.abs
 internal class ReplayRecorder(private val app: Application, private val config: OuoReplayConfig, activity: Activity?) {
   private val logger = logger(config.debug)
   private val main = Handler(Looper.getMainLooper())
-  private val otlp = config.otlp
-  private val rules = if (otlp != null) config.redactionRules.copy(strict = true) else config.redactionRules
-  private val planner = RedactionPlanner(rules)
-  private val walker = ViewWalker()
+  private val planner = RedactionPlanner(config.redactionRules)
+  private val walker = ViewWalker(maskTagId = config.maskTagId)
   private val capturer = ScreenCapturer(config.maxLongestSide, config.jpegQuality)
   private val faults = AtomicInteger()
   private val maskDrops = AtomicInteger()
 
-  /** The spec wire; null on the legacy path. */
-  private val pipeline: OtlpPipeline? = otlp?.let { o ->
+  /** Null when it could not be made: nothing is recorded. */
+  private val pipeline: OtlpPipeline? =
     try {
-      OtlpPipeline(app, config, o, capturer, logger)
+      OtlpPipeline(app, config, config.otlp, capturer, logger)
     } catch (e: Throwable) {
       faults.incrementAndGet()
       null
     }
-  }
 
-  /** OTLP was asked for but cannot run (no pipeline, no session id): nothing is recorded, never the legacy wire unasked. */
-  private var stopped = otlp != null && pipeline == null
-
-  // The legacy path: made on first use, never touched when OTLP was asked for.
-  private val differ = TileDiffer()
-  private val uploader by lazy { OuoReplay.uploader(app, config) }
-  private val spool by lazy { ChunkSpool(File(OuoReplayConfig.directory(app), SPOOL)) }
-  val mode = (otlp?.cadence ?: config.mode).resolved(totalMemory(app))
+  /** Stopped for good, or never started (no pipeline, no session id). */
+  private var stopped = pipeline == null
+  val mode = config.otlp.cadence.resolved(totalMemory(app))
   private val pacer = CapturePacer(mode, config.frameInterval.let { if (it.isFinite()) it else 1.0 })
-  private val builder by lazy {
-    ChunkBuilder(
-      ChunkBuilder.Config(config.flushIntervalMs, platform = "android", masked = rules.masksAnything, mode = mode.wire),
-      Viewport(0.0, 0.0, 1.0),
-      config.sessionId,
-      FileSeqStore(File(OuoReplayConfig.directory(app), SEQ)),
-      spool = spool,
-    ) { chunk -> uploader.enqueue(chunk) }
-  }
   private val touches = TouchRecorder({ app.resources.displayMetrics.density }) { t -> handle(t) }
 
   // Main thread from here on.
   private var current = WeakReference(activity)
   // Whether the app is in the foreground now: the host may start replay from the background (a
   // headless task), when Expo still reports the last activity.
-  private var started = if (activity != null && isVisible()) 1 else 0
+  // The activities themselves, not their number: one that started before this recorder and stops
+  // now (a splash screen) must not count for the one that is showing.
+  private val started = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>()).apply { if (activity != null && isVisible()) add(activity) }
   @Volatile var isRecording = false
     private set
   private var pausedByHost = false
   private var inFlight = false
   private var dirty = true
-  private var observed: View? = null
-  private val drawListener = ViewTreeObserver.OnDrawListener { safely("draw") { onDraw() } }
+
+  /** A draw listener, and the observer it is on: a dialog shown again has the same root view and a new observer. */
+  private class Watch(val observer: ViewTreeObserver, val listener: ViewTreeObserver.OnDrawListener)
+
+  /** The root views of the windows in the frame, watched for draws. */
+  private var observed: Map<View, Watch> = emptyMap()
   private val pass = Runnable { safely("pass") { captureIfDue() } }
   private val keepAlive = object : Runnable {
     override fun run() {
       safely("tick") {
         if (!isRecording) return@safely
-        val p = pipeline
-        if (p != null) {
-          if (!p.isActive) {
-            // The store refused a chunk or the stream disabled itself: the end record is out.
-            logger.warn("replay stopped: the stream ended")
-            stopped = true
-            stopCapture()
-            return@safely
-          }
-          p.tick()
-        } else {
-          onCompose("legacy.flushIfDue") { builder.flushIfDue() }
+        val p = pipeline ?: return@safely
+        if (!p.isActive) {
+          // The store refused a chunk or the stream disabled itself: the end record is out.
+          logger.warn("replay stopped: the stream ended")
+          stopped = true
+          stopCapture()
+          return@safely
         }
+        p.tick()
+        // A dialog or a popup that opens or closes over a still screen draws nothing the old
+        // windows' listeners hear.
+        WindowSpy.targets(current.get()).takeIf { it.isNotEmpty() }?.let(::watch)
+        schedule()
         main.postDelayed(this, 1000)
       }
     }
@@ -142,10 +128,11 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     } catch (e: Throwable) {
       try {
         fault(seam, e)
-        pendingCapture = null
+        abandon()
         inFlight = false
         dirty = true
-        if (faults.get() >= FAULT_LIMIT) disable() else schedule()
+        // Posted: a draw listener cannot be removed from inside the draw it is called in.
+        if (faults.get() >= FAULT_LIMIT) main.post { runCatching { disable() } } else schedule()
       } catch (ignored: Throwable) {
       }
     }
@@ -157,7 +144,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     logger.warn("$seam failed: ${e.javaClass.simpleName}")
   }
 
-  /** Too many errors: capture stops, and over OTLP the stream ends with reason `error`. */
+  /** Too many errors: capture stops and the stream ends with reason `error`. */
   private fun disable() {
     if (stopped) return
     stopped = true
@@ -183,8 +170,9 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
   private val lifecycle = object : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(a: Activity) = safely("lifecycle.started") {
-      started++
-      if (started == 1 && !pausedByHost) {
+      val first = started.isEmpty()
+      started.add(a)
+      if (first && !pausedByHost) {
         logger.log("foreground: resume with an immediate frame")
         resumeCapture()
       }
@@ -199,8 +187,7 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     }
 
     override fun onActivityStopped(a: Activity) = safely("lifecycle.stopped") {
-      started = maxOf(0, started - 1)
-      if (started == 0) {
+      if (started.remove(a) && started.isEmpty()) {
         logger.log("background: stop capturing, flush")
         stopCapture()
         closeForGap()
@@ -213,24 +200,26 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
     override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
 
-    override fun onActivityDestroyed(a: Activity) {}
+    override fun onActivityDestroyed(a: Activity) = safely("lifecycle.destroyed") {
+      // Not at the next pass: nothing here may keep a destroyed activity's window.
+      touches.forget(a.window)
+      val root = a.window?.peekDecorView()
+      if (root != null) observe(observed.keys.filter { it !== root })
+      if (current.get() === a) current = WeakReference(null)
+      pendingCapture?.let { if (it.targets.any { t -> t.root === root }) abandon() }
+    }
   }
 
   fun start() {
-    val p = pipeline
-    if (otlp != null) {
-      if (p == null || !p.start()) {
-        stopped = true
-        logger.warn("replay not started")
-        return
-      }
-    } else {
-      recoverSpool(app, config)
+    if (pipeline?.start() != true) {
+      stopped = true
+      logger.warn("replay not started")
+      return
     }
     app.registerActivityLifecycleCallbacks(lifecycle)
     pausedByHost = false
-    if (started > 0) resumeCapture()
-    logger.log("started endpoint=${config.endpoint} project=${config.projectId} cadence=${mode.wire} interval=${config.frameInterval}s")
+    if (started.isNotEmpty()) resumeCapture()
+    logger.log("started project=${config.projectId} cadence=${mode.wire} interval=${config.frameInterval}s")
   }
 
   fun pause() {
@@ -242,19 +231,14 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
   fun resume() {
     pausedByHost = false
-    if (started > 0) resumeCapture()
+    if (started.isNotEmpty()) resumeCapture()
     logger.log("resumed")
   }
 
-  /** Stops for good. Over OTLP the stream ends with `ouo.replay.ended` and [reason]; the legacy recorder just stops. */
+  /** Stops for good. The stream ends with `ouo.replay.ended` and [reason]. */
   fun stop(reason: ReplayEndReason = ReplayEndReason.STOP) {
     stopCapture()
-    val p = pipeline
-    if (p != null) {
-      if (!stopped) p.end(reason)
-    } else if (otlp == null) {
-      flush(null)
-    }
+    if (!stopped) pipeline?.end(reason)
     stopped = true
     runCatching { app.unregisterActivityLifecycleCallbacks(lifecycle) }
   }
@@ -269,10 +253,31 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     if (p != null) p.discard(completion) else onCompose("discard") { completion?.invoke() }
   }
 
-  /** The chunk closes; over OTLP what is captured next starts a new segment (RPL-8 to RPL-10). */
+  /**
+   * On the crashing thread, any thread. The work is done on a thread of its own: it needs neither
+   * the main looper nor the compose thread, and whatever lock the crashing thread or a stuck one
+   * holds, the wait here ends after [timeoutMs].
+   */
+  fun crashed(timeoutMs: Long): Boolean {
+    val p = pipeline ?: return false
+    val t = System.currentTimeMillis()
+    val onScreen = isRecording
+    val done = CountDownLatch(1)
+    var stored = false
+    Thread({
+      try {
+        stored = p.crashed(t, onScreen, timeoutMs)
+      } catch (ignored: Throwable) {
+      } finally {
+        done.countDown()
+      }
+    }, "ouo-replay-crash").apply { isDaemon = true }.start()
+    return done.await(timeoutMs, TimeUnit.MILLISECONDS) && stored
+  }
+
+  /** The chunk closes; what is captured next starts a new segment (RPL-8 to RPL-10). */
   private fun closeForGap() {
-    val p = pipeline
-    if (p != null) p.closeForGap() else flush(null)
+    pipeline?.closeForGap()
   }
 
   fun flush(completion: (() -> Unit)?) {
@@ -288,30 +293,12 @@ internal class ReplayRecorder(private val app: Application, private val config: 
       }
     }
     val p = pipeline
-    if (p != null) return p.flush(done)
-    if (otlp != null) {
-      done?.invoke()
-      return
-    }
-    // Behind every capture already handed to the compose thread, so their frames are in the chunk.
-    onCompose("legacy.flush") {
-      builder.flush()
-      uploader.drain { done?.invoke() }
-    }
+    if (p != null) p.flush(done) else done?.invoke()
   }
 
   fun sessionDidRotate(newId: String) {
     logger.log("session rotated -> $newId")
-    val p = pipeline
-    if (p != null) {
-      if (!stopped) p.rotate(newId)
-      return
-    }
-    if (otlp != null) return
-    onCompose("legacy.rotate") {
-      builder.sessionDidRotate(newId)
-      differ.reset()
-    }
+    if (!stopped) pipeline?.rotate(newId)
   }
 
   /** Buffer mode: sends the ring and records on as a session. */
@@ -323,25 +310,30 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     pipeline?.setViewId(id)
   }
 
-  /** Counters of the OTLP path under the names of the iOS recorder; empty on the legacy path. */
+  /** Counters under the names of the iOS recorder. */
   fun diagnostics(): Map<String, Int> = pipeline?.diagnostics(maskDrops.get(), faults.get()) ?: emptyMap()
 
   /**
-   * A new screen (or a feedback asking for the screen): its frame in `navigation` mode; in
-   * `session` mode the next interval frame, even when nothing drew since the last one (as on iOS,
-   * whose interval frames do not wait for a draw). On the legacy path that frame is a full image.
+   * A new screen (or a feedback asking for the screen): its frame in `navigation` cadence; in
+   * `session` cadence the next interval frame, even when nothing drew since the last one (as on
+   * iOS, whose interval frames do not wait for a draw).
    */
   fun screenDidChange() {
-    if (otlp == null) onCompose("differ.reset") { differ.reset() }
     pacer.screenDidChange(now())
     dirty = true
+    schedule()
+  }
+
+  /** A frame of the screen as it is now, in every mode, kept even when it did not change. */
+  fun frameForFeedback() {
+    if (!isRecording) return
+    pacer.requestFrame(FrameReason.FEEDBACK, now())
     schedule()
   }
 
   private fun resumeCapture() {
     if (isRecording || stopped) return
     isRecording = true
-    if (otlp == null) onCompose("differ.reset") { differ.reset() }
     pacer.requestFrame(FrameReason.RESUME, now())
     main.removeCallbacks(keepAlive)
     main.postDelayed(keepAlive, 1000)
@@ -350,33 +342,46 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
   private fun stopCapture() {
     isRecording = false
-    // A capture waiting for a draw is dropped; `inFlight` clears when it was not requested yet.
-    if (pendingCapture != null) {
-      pendingCapture = null
-      inFlight = false
-    }
-    main.removeCallbacks(drawTimeout)
+    abandon()
     main.removeCallbacks(pass)
     main.removeCallbacks(keepAlive)
-    observe(null)
+    observe(emptyList())
     touches.detach()
   }
 
-  private fun handle(t: Touch) {
-    if (!isRecording) return
-    val p = pipeline
-    if (p != null) p.touch(t) else onCompose("legacy.touch") { builder.add(t) }
+  /** Drops a capture that waits for a draw; one already handed to the GPU ends on its own. */
+  private fun abandon() {
+    main.removeCallbacks(drawTimeout)
+    if (pendingCapture == null) return
+    pendingCapture = null
+    inFlight = false
   }
 
-  private fun onDraw() {
+  private fun handle(t: Touch) {
+    if (isRecording) pipeline?.touch(t)
+  }
+
+  private fun onDraw(root: View) {
     // A capture waiting for this draw walks the tree now: dispatchOnDraw runs after layout and
     // before the frame is recorded, so the walk sees what this frame shows. The copy is requested
     // first thing after the draw, so the RenderThread copies this frame.
-    pendingCapture?.let { p ->
-      pendingCapture = null
+    pendingCapture?.let { c ->
       val start = now()
-      val before = plan(p.target.root)
-      main.postAtFrontOfQueue { safely("copy") { copyAndCompose(p.target, p.reason, before, now() - start + p.spent) } }
+      val frame = AnimationUtils.currentAnimationTimeMillis()
+      val i = c.targets.indexOfFirst { it.root === root }
+      if (i >= 0) {
+        c.masks[i] = plan(root)
+        c.layoutLater[i] = walker.readCompose
+        c.drawnAt[i] = frame
+      }
+      // The windows of one frame draw one after the other: the last one takes the capture.
+      if (c.targets.indices.all { c.drawnAt[it] == frame || isSettled(c.targets[it].root) }) {
+        for (j in c.targets.indices) if (c.drawnAt[j] != frame) c.masks[j] = plan(c.targets[j].root)
+        pendingCapture = null
+        main.removeCallbacks(drawTimeout)
+        main.postAtFrontOfQueue { safely("copy") { afterDraw(c) } }
+      }
+      c.spent += now() - start
       return
     }
     if (dirty) return
@@ -385,11 +390,21 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     main.post { safely("schedule") { schedule() } }
   }
 
-  private fun observe(root: View?) {
-    if (observed === root) return
-    observed?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnDrawListener(drawListener)
-    observed = root
-    root?.viewTreeObserver?.addOnDrawListener(drawListener)
+  /** Listens to the draws and the touches of exactly these windows. */
+  private fun watch(targets: List<WindowSpy.Target>) {
+    observe(targets.map { it.root })
+    touches.attach(targets.mapNotNull { it.window }, targets[0].root)
+  }
+
+  private fun observe(roots: List<View>) {
+    if (roots.size == observed.size && roots.all { observed[it]?.observer === it.viewTreeObserver }) return
+    val before = observed
+    observed = roots.associateWith { root ->
+      val observer = root.viewTreeObserver
+      before[root]?.takeIf { it.observer === observer }
+        ?: Watch(observer, ViewTreeObserver.OnDrawListener { safely("draw") { onDraw(root) } }).also { observer.addOnDrawListener(it.listener) }
+    }
+    for ((root, w) in before) if (observed[root] !== w && w.observer.isAlive) w.observer.removeOnDrawListener(w.listener)
     dirty = true
   }
 
@@ -404,13 +419,12 @@ internal class ReplayRecorder(private val app: Application, private val config: 
 
   private fun captureIfDue() {
     if (!isRecording || inFlight) return
-    val target = WindowSpy.captureTarget(current.get())
-    if (target == null) {
+    val targets = WindowSpy.targets(current.get())
+    if (targets.isEmpty()) {
       main.postDelayed(pass, 500)
       return
     }
-    observe(target.root)
-    touches.attach(target.window)
+    watch(targets)
     val start = now()
     val reason = when (val d = pacer.decide(start, dirty)) {
       is CapturePacer.Decision.Capture -> d.reason
@@ -422,102 +436,155 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     // same. With a layout or an invalidation not drawn yet (a setText from a plain Handler message,
     // a spinner's next frame) the masks would be where the new content is and the old content
     // unmasked: the walk and the copy wait for the next draw instead.
-    if (!isSettled(target.root)) {
-      pendingCapture = PendingCapture(target, reason, now() - start)
-      main.postDelayed(drawTimeout, DRAW_TIMEOUT_MS)
-      return
+    val c = Capture(targets, reason)
+    if (targets.all { isSettled(it.root) }) {
+      for (i in targets.indices) c.masks[i] = plan(targets[i].root)
+      c.spent = now() - start
+      return copyAndCompose(c)
     }
-    copyAndCompose(target, reason, plan(target.root), now() - start)
+    c.spent = now() - start
+    pendingCapture = c
+    main.postDelayed(drawTimeout, DRAW_TIMEOUT_MS)
   }
 
-  /** The draw a pending capture waits for did not come (the window stopped drawing): drop it. */
+  /**
+   * The draw a pending capture waits for did not come. The frame's own window stopped drawing: drop
+   * it. A window above it did: that one is covered, or it would keep every frame from being taken.
+   */
   private val drawTimeout = Runnable {
     safely("drawTimeout") {
-      val p = pendingCapture ?: return@safely
+      val c = pendingCapture ?: return@safely
       pendingCapture = null
-      inFlight = false
-      pacer.dropped(p.reason, now())
-      dirty = true
-      schedule()
+      if (!isSettled(c.targets[0].root)) {
+        inFlight = false
+        pacer.dropped(c.reason, now())
+        dirty = true
+        return@safely schedule()
+      }
+      val start = now()
+      for (i in c.targets.indices) c.masks[i] = if (isSettled(c.targets[i].root)) plan(c.targets[i].root) else null
+      c.spent += now() - start
+      copyAndCompose(c)
     }
   }
 
-  private class PendingCapture(val target: WindowSpy.Target, val reason: FrameReason, val spent: Double)
+  /** One frame being taken: its windows (the frame's own first) and, for each, the masks of its tree at its last draw; null when they are not known. */
+  private class Capture(val targets: List<WindowSpy.Target>, val reason: FrameReason) {
+    val masks = arrayOfNulls<List<Box>>(targets.size)
 
-  private var pendingCapture: PendingCapture? = null
+    /** The animation time of the frame each window's masks were taken in, 0 when it did not draw since. */
+    val drawnAt = LongArray(targets.size)
 
-  /** Masks of the tree as it is, in window pixels; null when the walk failed (the frame is dropped). */
+    /** A Compose view may lay out again inside the draw, after the draw listener's walk. */
+    val layoutLater = BooleanArray(targets.size)
+    var spent = 0.0
+  }
+
+  /**
+   * The first message after the draw. Where Compose laid out during it (a scroll does), the walk of
+   * the draw listener saw the frame before; the tree is now what was drawn, so it is read again. No
+   * layout is forced on the app.
+   */
+  private fun afterDraw(c: Capture) {
+    val start = now()
+    for (i in c.targets.indices) if (c.layoutLater[i]) c.masks[i] = plan(c.targets[i].root)
+    c.spent += now() - start
+    copyAndCompose(c)
+  }
+
+  private var pendingCapture: Capture? = null
+
+  /** Masks of the tree as it is, in window pixels; null when the walk failed. */
   private fun plan(root: View): List<Box>? =
     try {
       planner.rects(walker.walk(root), Box(0f, 0f, root.width.toFloat(), root.height.toFloat()))
     } catch (e: Throwable) {
-      // PRV-8: the masked state of this frame is not known.
+      // PRV-8: the masked state of this window is not known.
       fault("walk", e)
       null
     }
 
-  /** Main thread, `inFlight` set: copies the window, walks again, and hands the frame to the compose thread. */
-  private fun copyAndCompose(target: WindowSpy.Target, reason: FrameReason, before: List<Box>?, spentBefore: Double) {
-    main.removeCallbacks(drawTimeout)
-    val root = target.root
+  /** Main thread, `inFlight` set: copies the windows, walks again, and hands the frame to the compose thread. */
+  private fun copyAndCompose(c: Capture) {
+    val root = c.targets[0].root
     val t0 = now()
-    if (before == null || !isRecording || !root.isAttachedToWindow || root.width <= 0 || root.height <= 0) {
-      pacer.spent(spentBefore, t0)
-      pacer.dropped(reason, t0)
-      inFlight = false
-      return schedule()
-    }
+    val before = c.masks[0]
+    if (before == null || !isRecording || c.targets.any { !it.root.isAttachedToWindow } || root.width <= 0 || root.height <= 0) return drop(c, t0, "not ready")
     val w = root.width
     val h = root.height
     val bitmap = capturer.bitmapFor(w, h)
     val scale = bitmap.width.toFloat() / w
     val ts = System.currentTimeMillis()
-    capturer.copy(target, bitmap, main) { ok ->
-      safely("copied") {
-        val t1 = now()
-        val after = if (ok && root.isAttachedToWindow && root.width == w && root.height == h) plan(root) else null
-        pacer.spent(spentBefore + (now() - t1), t1)
-        if (after == null || !same(before, after)) {
-          logger.log("frame ${reason.wire} dropped: ${if (after == null) "copy failed" else "a masked view moved"}")
-          maskDrops.incrementAndGet()
-          inFlight = false
-          pacer.motion(t1)
-          pacer.dropped(reason, t1)
-          dirty = true
-          return@safely schedule()
-        }
+    val origin = WindowSpy.bounds(root)
+    val places = c.targets.map { WindowSpy.bounds(it.root) }
+    // A window whose masks are not known is not copied at all.
+    val bitmaps = arrayOfNulls<Bitmap>(c.targets.size)
+    for (i in 1 until c.targets.size) if (c.masks[i] != null && i <= MAX_LAYERS) bitmaps[i] = capturer.layerBitmap(places[i].width.toInt(), places[i].height.toInt(), scale)
+    bitmaps[0] = bitmap
+    var waiting = bitmaps.count { it != null }
+    var copied = true
+    val done = {
+      val t1 = now()
+      // Not when capture stopped meanwhile: the host may have hidden this very screen.
+      val still = copied && isRecording && c.targets.indices.all { i ->
+        val r = c.targets[i].root
+        bitmaps[i] == null || r.isAttachedToWindow && WindowSpy.bounds(r) == places[i] && plan(r)?.let { same(c.masks[i]!!, it) } == true
+      }
+      c.spent += now() - t1
+      if (!still) {
+        for (i in 1 until bitmaps.size) bitmaps[i]?.recycle()
+        maskDrops.incrementAndGet()
+        pacer.motion(t1)
+        drop(c, t1, if (copied) "a masked view moved" else "copy failed")
+      } else {
+        pacer.spent(c.spent, t1)
         val density = app.resources.displayMetrics.density.let { if (it.isFinite() && it > 0f) it else 1f }
-        val points = w / density.toDouble()
-        val viewport = Viewport(points, h / density.toDouble(), bitmap.width / points)
-        val p = pipeline
-        onCompose("compose.frame") {
-          // Anything that throws here (the encoder, the disk, the adapter) drops this frame only.
-          var failed = true
-          try {
-            if (p != null) {
-              failed = !p.look(PixelLook(bitmap, before, scale, bitmap.width / points, reason), ts)
-            } else {
-              builder.updateViewport(viewport)
-              when (val r = capturer.compose(bitmap, before, scale, differ, builder.needsFullFrame, ts, reason)) {
-                is ScreenCapturer.Result.Made -> {
-                  builder.add(r.frame)
-                  logger.log("frame ${reason.wire} ${if (r.frame.isFull) "full" else "${r.frame.patches?.size} patches"} ${r.frame.imageBytes} bytes, ${before.size} masks")
-                  failed = false
-                }
-                ScreenCapturer.Result.Failed -> {}
-                ScreenCapturer.Result.Unchanged -> failed = false
-              }
-            }
-          } finally {
-            val dropped = failed
-            main.post {
-              safely("composed") {
-                inFlight = false
-                if (dropped) pacer.dropped(reason, now())
-                schedule()
-              }
+        val layers = (1 until bitmaps.size).map { i ->
+          PixelLayer(bitmaps[i], c.masks[i] ?: emptyList(), bitmaps[i]?.let { it.width / places[i].width } ?: scale, places[i].offset(-origin.left, -origin.top))
+        }
+        compose(PixelLook(bitmap, before, scale, scale * density.toDouble(), c.reason, layers), ts)
+      }
+    }
+    for (i in bitmaps.indices) {
+      val b = bitmaps[i] ?: continue
+      capturer.copy(c.targets[i], b, main) { ok ->
+        safely("copied") {
+          if (!ok) {
+            // The frame's own window: no frame. One above it: covered.
+            if (i == 0) copied = false else {
+              bitmaps[i] = null
+              b.recycle()
             }
           }
+          if (--waiting == 0) done()
+        }
+      }
+    }
+    c.spent += now() - t0
+  }
+
+  private fun drop(c: Capture, now: Double, why: String) {
+    logger.log("frame ${c.reason.wire} dropped: $why")
+    inFlight = false
+    pacer.spent(c.spent, now)
+    pacer.dropped(c.reason, now)
+    dirty = true
+    schedule()
+  }
+
+  private fun compose(look: PixelLook, ts: Long) = onCompose("compose.frame") {
+    // Anything that throws here (the encoder, the disk, the adapter) drops this frame only.
+    var taken = false
+    try {
+      taken = pipeline?.look(look, ts) == true
+    } finally {
+      for (l in look.layers) l.bitmap?.recycle()
+      val dropped = !taken
+      main.post {
+        safely("composed") {
+          inFlight = false
+          if (dropped) pacer.dropped(look.reason, now())
+          schedule()
         }
       }
     }
@@ -529,20 +596,17 @@ internal class ReplayRecorder(private val app: Application, private val config: 
     }
 
   companion object {
-    const val SPOOL = "open-chunk.jsonl"
-    const val SEQ = "seq.json"
-
     /** How long a capture waits for the draw of a changed tree before it is dropped. */
     const val DRAW_TIMEOUT_MS = 1000L
+
+    /** Windows above the frame's own that are copied; any more are covered. */
+    const val MAX_LAYERS = 8
 
     /** Errors caught on the main and compose threads after which capture stops (ERR-6). */
     const val FAULT_LIMIT = 20
 
-    /** Shared by every recorder, so a restarted recorder recovers the spool only after the previous one cut its chunk. */
+    /** Shared by every recorder, so a restarted recorder starts its stream only after the previous one ended its own. */
     val compose = Executors.newSingleThreadExecutor { r -> Thread(r, "ouo-replay-compose").apply { isDaemon = true } }
-
-    /** Compose thread only. */
-    private var recovered = false
 
     fun now(): Double = SystemClock.uptimeMillis() / 1000.0
 
@@ -577,33 +641,5 @@ internal class ReplayRecorder(private val app: Application, private val config: 
           Log.w("ouo", "[replay] $message")
         }
       }
-
-    /**
-     * Sends the chunk the previous process left open (crash, ANR kill, force stop), whether or not
-     * this launch records, then whatever earlier processes queued. Once per process, on the compose
-     * thread, so before any frame of this process.
-     */
-    fun recoverSpool(context: Context, config: OuoReplayConfig, crashSessionId: String? = null, crashAt: Long? = null) {
-      val app = context.applicationContext
-      compose.execute {
-        if (recovered) return@execute
-        recovered = true
-        val uploader = OuoReplay.uploader(app, config)
-        val spool = ChunkSpool(File(OuoReplayConfig.directory(app), SPOOL))
-        spool.recover(crashSessionId = crashSessionId, crashAt = crashAt)?.let {
-          logger(config.debug).log("recovered open chunk ${it.sessionId}#${it.seq}: ${it.frames.size} frames")
-          uploader.enqueue(it)
-        }
-        // After enqueue stored it in the outbox: a kill before this line sends it again.
-        spool.clear()
-        uploader.drain {}
-      }
-    }
-
-    /** Runs [body] on the compose thread once the previous run's open chunk was recovered. */
-    fun afterRecovery(context: Context, config: OuoReplayConfig, body: () -> Unit) {
-      recoverSpool(context, config)
-      compose.execute(body)
-    }
   }
 }

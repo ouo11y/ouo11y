@@ -30,6 +30,7 @@ One folder per agent or team. Each folder has `index.md`, `tracker.md` and `summ
 | [sdk-features](sdk-features/) | Step 4 of the post-MVP plan: `project/kb/client-sdk-features/`, the feature catalog, vendor comparison, target list and spec gaps | post-MVP step 4 |
 | [sdk-state](sdk-state/) | Step 5 of the post-MVP plan: `project/kb/client-sdk-state/`, the SDKs' spec compliance, gaps against Sentry and measured overhead, with the harnesses in `measure/` | post-MVP step 5 |
 | [sdk-safety](sdk-safety/) | The golden rule, "the app must not pay for the SDK's failures": `project/kb/client-sdk-safety/`, checklist, incidents, SDK grades and spec proposal | before post-MVP step 7 |
+| [sdk-android](sdk-android/) | The native Android SDK in `sdk/android` (ADR-0033) and the shared checker `tests/e2e/mobile-conformance/` | paid beta |
 | [vendor-research](vendor-research/) | Step 6 of the post-MVP plan: `project/kb/vendor-internals/`, Sentry, Datadog and PostHog internals (SDKs, wire formats, storage, read APIs) and the capture demos (Datadog and PostHog harnesses removed 2026-12-04, GC5; pinned at `8cc1a3fc` in the kb) | post-MVP step 6 |
 | [session-replay](session-replay/) | Session replay internals and borrowing recorders: `project/kb/session-replay/`; the Sentry iOS recorder spike, with its harness in `measure/` | post-MVP |
 | [muninn-design](muninn-design/) | Step 8 design of the post-MVP plan: ADR-0019, `docs/specs/muninn.md` and `project/kb/muninn/`, the Collector to Muninn replay path | post-MVP step 8 (design) |

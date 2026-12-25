@@ -1,0 +1,6 @@
+<resources>
+  <!-- `Ouo.setLabel(view, name)`. -->
+  <item name="ouo_label" type="id" />
+  <!-- `Ouo.replay.mask(view)` and `unmask(view)`. -->
+  <item name="ouo_mask" type="id" />
+</resources>

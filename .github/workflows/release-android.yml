@@ -1,0 +1,153 @@
+# Publishes the native Android SDK to Maven Central when the founder pushes an android-v* tag:
+#   android-v0.1.0 -> sdk/android -> io.github.ouo11y:ouo11y-android:0.1.0
+# The tag must equal sdk/android/version.txt (the release PR bumps it).
+#
+# Every run tests, builds the release AAR with sources and POM into a Maven repository layout, zips
+# it and writes SHA256SUMS. A real publish uploads that zip to the Central Publisher Portal as
+# USER_MANAGED: the portal validates it, and the founder presses Publish there. A version on
+# Central can never be changed or deleted.
+#
+# Required before a real run (docs/releasing.md, section 8):
+#   secrets   OUO_MAVEN_CENTRAL_USERNAME, OUO_MAVEN_CENTRAL_PASSWORD   the portal's user token
+#   secrets   OUO_MAVEN_SIGNING_KEY, OUO_MAVEN_SIGNING_PASSWORD        an ASCII-armored GPG private key
+#   variable  OUO_MAVEN_GROUP    only when the verified namespace is not io.github.ouo11y
+# Without them the workflow builds, keeps the files on the run and ends with a notice.
+#
+# Dry run: Actions > release-android > Run workflow with the tag to rehearse, or any pull request
+# that changes this file. A fork pull request gets no secrets.
+name: release-android
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  pull_request:
+    paths:
+      - .github/workflows/release-android.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to rehearse, e.g. android-v0.1.0 (dry run: builds the bundle, uploads nothing)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-android-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # gh release create
+    env:
+      DRY_RUN: ${{ github.event_name != 'push' }}
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: ver
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push)              tag="$GITHUB_REF_NAME" ;;
+            workflow_dispatch) tag="$INPUT_TAG" ;;
+            *)                 tag="android-v$(cat sdk/android/version.txt)" ;;
+          esac
+          version="${tag#android-v}"
+          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$tag is not android-v<major>.<minor>.<patch>[-rc.N]"; exit 1
+          fi
+          actual=$(cat sdk/android/version.txt)
+          if [ "$actual" != "$version" ]; then
+            echo "::error::tag $tag says $version but sdk/android/version.txt says $actual"; exit 1
+          fi
+          case "$version" in *-*) pre=true ;; *) pre=false ;; esac
+          { echo "tag=$tag"; echo "version=$version"; echo "prerelease=$pre"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check the publishing secrets
+        id: keys
+        env:
+          READY: ${{ secrets.OUO_MAVEN_CENTRAL_USERNAME != '' && secrets.OUO_MAVEN_CENTRAL_PASSWORD != '' && secrets.OUO_MAVEN_SIGNING_KEY != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          [ "$READY" = true ] || echo "::notice::The Maven Central secrets are not set: nothing will be uploaded. See docs/releasing.md, section 8."
+
+      - name: Test and build the bundle
+        working-directory: sdk/android
+        env:
+          OUO_MAVEN_SIGNING_KEY: ${{ secrets.OUO_MAVEN_SIGNING_KEY }}
+          OUO_MAVEN_SIGNING_PASSWORD: ${{ secrets.OUO_MAVEN_SIGNING_PASSWORD }}
+          GROUP: ${{ vars.OUO_MAVEN_GROUP || 'io.github.ouo11y' }}
+        run: >-
+          ./gradlew --console=plain -PouoGroup="$GROUP"
+          :replay-core:test :signals-core:test :sdk-core:test :sample:assembleWithRelease
+          :sdk:publishReleasePublicationToStagingRepository
+
+      - name: Zip and sums
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir out
+          cd sdk/android/sdk/build/staging
+          # Central makes its own index.
+          find . -name 'maven-metadata*' -delete
+          zip -qr "$GITHUB_WORKSPACE/out/ouo11y-android-$VERSION-bundle.zip" .
+          find . -name "*.aar" -exec cp {} "$GITHUB_WORKSPACE/out/" \;
+          cd "$GITHUB_WORKSPACE/out"
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload to the Central Portal
+        if: env.DRY_RUN != 'true' && steps.keys.outputs.ready == 'true'
+        env:
+          USERNAME: ${{ secrets.OUO_MAVEN_CENTRAL_USERNAME }}
+          PASSWORD: ${{ secrets.OUO_MAVEN_CENTRAL_PASSWORD }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          token=$(printf '%s:%s' "$USERNAME" "$PASSWORD" | base64 -w0)
+          echo "::add-mask::$token"
+          id=$(curl -fsS -H "Authorization: Bearer $token" -F "bundle=@out/ouo11y-android-$VERSION-bundle.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?name=ouo11y-android-$VERSION&publishingType=USER_MANAGED")
+          for _ in $(seq 1 30); do
+            state=$(curl -fsS -X POST -H "Authorization: Bearer $token" "https://central.sonatype.com/api/v1/publisher/status?id=$id")
+            case "$(printf '%s' "$state" | jq -r .deploymentState)" in
+              VALIDATED) echo "Validated. Publish deployment $id at https://central.sonatype.com/publishing/deployments"; exit 0 ;;
+              FAILED) printf '%s\n' "$state" | jq .errors; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::deployment $id was not validated in 5 minutes"; exit 1
+
+      - name: Notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          .github/scripts/changelog-section.sh sdk/android/CHANGELOG.md "$VERSION" > release-notes.md || echo "ouo11y-android $VERSION" > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: GitHub release
+        if: env.DRY_RUN != 'true' && steps.keys.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          set -- --verify-tag --latest=false --title "ouo11y-android $VERSION" --notes-file release-notes.md
+          [ "$PRERELEASE" = true ] && set -- "$@" --prerelease
+          gh release create "$TAG" "$@" out/*.aar out/SHA256SUMS
+
+      - name: Keep the files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.ver.outputs.tag }}
+          path: out/
+          retention-days: 7

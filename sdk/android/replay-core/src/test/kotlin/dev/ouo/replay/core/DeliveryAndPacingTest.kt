@@ -4,7 +4,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,88 +19,93 @@ class DeliveryAndPacingTest {
     }
   }
 
-  private fun chunk(sid: String, seq: Int) =
-    FrameChunk(sid, seq, 1000, 2000, Viewport(400.0, 800.0, 1.0), frames = listOf(Frame.full(1000, byteArrayOf(-1, -40), FrameReason.TIMER)), touches = emptyList(), masked = true)
+  private fun queue(dir: File, t: Transport?, retry: (Int) -> Long = { 3_600_000 }) =
+    DiskQueue(dir, DiskQueue.Config(maxBytes = 1 shl 20, retryDelayMs = retry), t) { e, body -> HttpRequest("http://x", mapOf("tag" to e.tag), body) }
 
-  private fun drain(u: ChunkUploader) {
+  private fun drain(q: DiskQueue) {
     val done = CountDownLatch(1)
-    u.drain { done.countDown() }
+    q.drain { done.countDown() }
     assertTrue(done.await(5, TimeUnit.SECONDS))
   }
 
   private fun dir(): File = Files.createTempDirectory("ouo-outbox").toFile()
 
   @Test
-  fun uploadsGzipWithTheHeadersInOrder() {
-    val t = Recording(mutableListOf(HttpAnswer(200)))
-    val u = ChunkUploader("http://10.0.2.2:4319/", "demo", "pt_dev", dir(), transport = t)
-    u.enqueue(chunk("s1", 0))
-    u.enqueue(chunk("s1", 1))
-    drain(u)
-    assertEquals(2, t.requests.size)
-    val r = t.requests[0]
-    assertEquals("http://10.0.2.2:4319/v1/replay/chunks", r.url)
-    assertEquals("Basic ZGVtbzpwdF9kZXY=", r.headers["Authorization"])
-    assertEquals("gzip", r.headers["content-encoding"])
-    assertEquals("s1", r.headers["x-ouo-session-id"])
-    assertEquals(listOf("0", "1"), t.requests.map { it.headers["x-ouo-seq"] })
-    assertEquals(chunk("s1", 0), FrameChunk.decode(GZIPInputStream(r.body.inputStream()).readBytes()))
-    assertEquals(0, u.queuedCount)
-    u.close()
+  fun base64MatchesTheJdk() {
+    for (n in 0..40) {
+      val bytes = ByteArray(n) { (it * 37 + 11).toByte() }
+      assertEquals(java.util.Base64.getEncoder().encodeToString(bytes), base64(bytes))
+    }
+    assertEquals("Basic ZGVtbzpwdF9kZXY=", basicAuthorization("demo", "pt_dev"))
   }
 
   @Test
   fun retriesOutagesAndDropsRejections() {
     val d = dir()
     val t = Recording(mutableListOf(HttpAnswer(503, "0"), HttpAnswer(0)))
-    val u = ChunkUploader("http://x", "p", "t", d, ChunkUploader.Config(retryDelayMs = { 3_600_000 }), transport = t)
-    u.enqueue(chunk("s1", 0))
-    drain(u)
-    assertEquals("an outage keeps the chunk on disk", 1, u.queuedCount)
-    u.close()
+    val q = queue(d, t)
+    q.put(byteArrayOf(1), "a")
+    drain(q)
+    assertEquals("an outage keeps the entry on disk", 1, q.count)
+    q.close()
     // The next process sends it; a 400 removes it without a retry.
     val t2 = Recording(mutableListOf(HttpAnswer(400)))
-    val u2 = ChunkUploader("http://x", "p", "t", d, transport = t2)
-    drain(u2)
+    val q2 = queue(d, t2)
+    drain(q2)
     assertEquals(1, t2.requests.size)
-    assertEquals(0, u2.queuedCount)
-    assertEquals(1, u2.failed)
-    u2.close()
+    assertEquals(0, q2.count)
+    assertEquals(1, q2.rejected)
+    q2.close()
   }
 
-  /** N55: only 429, 502, 503 and 504 are retried; a 500 is final, so it does not block the chunks behind it. */
+  /** TRN-8: neither a new entry nor a drain (every trip to the background is one) sends before `Retry-After` is over. */
+  @Test
+  fun aRetryAfterBindsPutAndDrain() {
+    val t = Recording(mutableListOf(HttpAnswer(429, "1"), HttpAnswer(200)))
+    val q = queue(dir(), t)
+    q.put(byteArrayOf(1), "a")
+    drain(q)
+    q.put(byteArrayOf(2), "b")
+    drain(q)
+    assertEquals(1, t.requests.size)
+    assertEquals(2, q.count)
+    val end = System.nanoTime() + 5_000_000_000
+    while (q.count > 0 && System.nanoTime() < end) Thread.sleep(20)
+    assertEquals(listOf("a", "a", "b"), t.requests.map { it.headers["tag"] })
+    q.close()
+  }
+
+  /** N55: only 429, 502, 503 and 504 are retried; a 500 is final, so it does not block what is behind it. */
   @Test
   fun aFiveHundredIsFinalAndDoesNotBlock() {
     assertTrue(listOf(429, 502, 503, 504).all { DiskQueue.retryable(it) })
     assertTrue(listOf(304, 400, 408, 500, 501, 505).none { DiskQueue.retryable(it) })
     val t = Recording(mutableListOf(HttpAnswer(500), HttpAnswer(200)))
-    val u = ChunkUploader("http://x", "p", "t", dir(), ChunkUploader.Config(retryDelayMs = { 0 }), transport = t)
-    u.enqueue(chunk("s1", 0))
-    u.enqueue(chunk("s1", 1))
-    drain(u)
-    assertEquals(listOf("0", "1"), t.requests.map { it.headers["x-ouo-seq"] })
-    assertEquals(1, u.failed)
-    assertEquals(0, u.queuedCount)
-    u.close()
+    val q = queue(dir(), t) { 0 }
+    q.put(byteArrayOf(1), "a")
+    q.put(byteArrayOf(2), "b")
+    drain(q)
+    assertEquals(listOf("a", "b"), t.requests.map { it.headers["tag"] })
+    assertEquals(1, q.rejected)
+    assertEquals(0, q.count)
+    q.close()
   }
 
   @Test
-  fun heldChunksWaitForTheDecision() {
+  fun aQueueWithoutATransportHoldsUntilItsEntriesMove() {
     val d = dir()
     val t = Recording(mutableListOf(HttpAnswer(200)))
-    val u = ChunkUploader("http://x", "p", "t", d, ChunkUploader.Config(hold = true), transport = t)
-    u.enqueue(chunk("old", 0))
-    u.enqueue(chunk("old", 1))
-    u.enqueue(chunk("other", 0))
-    drain(u)
+    val held = queue(File(d, "held"), null)
+    val sending = queue(d, t)
+    for (tag in listOf("a", "b", "c")) held.put(byteArrayOf(1), tag)
+    drain(held)
     assertEquals(0, t.requests.size)
-    assertEquals(listOf("old" to 2, "other" to 1), u.heldSessions().map { it.sessionId to it.chunks })
-    u.release("old", keep = true)
-    u.release("other", keep = false)
-    drain(u)
-    assertEquals(listOf("0", "1"), t.requests.map { it.headers["x-ouo-seq"] })
-    assertEquals(emptyList<ChunkUploader.HeldSession>(), u.heldSessions())
-    u.close()
+    for (e in held.entries()) if (e.tag == "c") held.remove(e) else held.move(e, sending)
+    drain(sending)
+    assertEquals(listOf("a", "b"), t.requests.map { it.headers["tag"] })
+    assertEquals(0, held.count)
+    held.close()
+    sending.close()
   }
 
   @Test
