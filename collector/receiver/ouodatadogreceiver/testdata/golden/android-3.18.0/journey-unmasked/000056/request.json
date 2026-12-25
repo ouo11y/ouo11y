@@ -1,0 +1,35 @@
+{
+  "seq": 56,
+  "time": "2026-12-25T01:08:57.102277Z",
+  "method": "POST",
+  "path": "/api/v2/replay",
+  "raw_query": "",
+  "header": {
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Type": [
+      "multipart/form-data; boundary=d375b2ad-1795-456b-b969-ab3ddd1a26fd"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "android"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.18.0"
+    ],
+    "Dd-Request-Id": [
+      "e4c71ebd-aff1-48fa-8845-b6a8df0abf7a"
+    ],
+    "User-Agent": [
+      "Dalvik/2.1.0 (Linux; U; Android 15; sdk_gphone64_arm64 Build/AE3A.240806.043)"
+    ]
+  },
+  "body_len": 2009,
+  "body_sha256": "3d6db17bd2a2bcecf24e163ef9d2d0b5d8c1172df8c8f717113b66152ca389a6"
+}

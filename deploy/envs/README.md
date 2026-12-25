@@ -34,7 +34,7 @@ deploy/envs/ouo-env proxy up|down        # the shared proxy (up is implicit in `
 ## Hostnames
 
 Through the proxy on port 80: `grafana`, `otlp` (4318), `sentry-bridge`
-(4320, the collector's Sentry bridge), `collector` (health), `loki`, `tempo`, `mimir`, `muninn`, each as
+(4320, the collector's Sentry bridge), `datadog-bridge` (4322, its Datadog bridge), `collector` (health), `loki`, `tempo`, `mimir`, `muninn`, each as
 `http://<name>.<env>.ouo.localhost` (main: `http://<name>.ouo.localhost`). Traefik's dashboard is
 http://traefik.ouo.localhost.
 
@@ -64,11 +64,11 @@ edit (`.local` would be mDNS on macOS and slow). The collector's CORS allows `ht
 
 Only what an SDK on a simulator or phone needs is published on the host, per env block:
 
-| Env | OTLP/HTTP | Sentry bridge |
-|---|---|---|
-| `main` (block 0) | 4318 | 4320 |
-| `sbx` (block 1) | 20010 | 20012 |
-| ephemeral block n ≥ 2 | 20000+10n | +2 |
+| Env | OTLP/HTTP | Sentry bridge | Datadog bridge |
+|---|---|---|---|
+| `main` (block 0) | 4318 | 4320 | 4322 |
+| `sbx` (block 1) | 20010 | 20012 | 20014 |
+| ephemeral block n ≥ 2 | 20000+10n | +2 | +4 |
 
 Offsets +1 (the removed replay port 4319) and +3 (the removed demo backend) stay unused so
 existing envs keep their ports.
@@ -80,7 +80,7 @@ existing envs keep their ports.
   loopback) and cannot reach the Mac's loopback. Use the Mac's LAN IP and the published port, with
   the phone on the same Wi-Fi: `deploy/envs/ouo-env url main --lan` prints e.g.
   `OTLP http://192.168.8.35:4318`, and a Sentry DSN for the bridge becomes
-  `http://<public key>@192.168.8.35:4320/<project id>`. iOS needs the app's ATS exception for
+  `http://<public key>@192.168.8.35:4320/<project id>`; a Datadog SDK sends to `http://192.168.8.35:4322`. iOS needs the app's ATS exception for
   plain HTTP to a LAN address (`NSAllowsLocalNetworking` or a per-domain exception).
 
 ## Migrating an existing stack into an env (one-off)

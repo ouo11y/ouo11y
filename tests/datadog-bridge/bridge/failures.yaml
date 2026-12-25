@@ -1,0 +1,44 @@
+# bridge/failures.mjs: two bridges, one with a passthrough for tokens it does not know, and limits small
+# enough to hit. The collector's OTLP goes back to the test as JSON.
+receivers:
+  ouodatadog:
+    endpoint: 127.0.0.1:4641
+    max_request_body_size: 1048576
+    max_translate_bytes: 4194304
+    upstream_timeout: 1s
+    passthrough_upstream: http://127.0.0.1:4640
+    projects:
+      - client_tokens: [pubforward]
+        upstream: http://127.0.0.1:4640
+        ouo_project_id: forward
+      - client_tokens: [pubsecond]
+        upstream: http://127.0.0.1:4640
+        ouo_project_id: second
+      - client_tokens: [pub00000000000000000000000000000000] # the demo shop's
+        upstream: none
+        ouo_project_id: none
+  ouodatadog/strict:
+    endpoint: 127.0.0.1:4642
+    projects:
+      - client_tokens: [pubforward]
+        upstream: http://127.0.0.1:4640
+        ouo_project_id: strict
+exporters:
+  otlp_http:
+    endpoint: http://127.0.0.1:4643
+    encoding: json
+    compression: none
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus: { host: 127.0.0.1, port: 4644 }
+  pipelines:
+    logs:
+      receivers: [ouodatadog, ouodatadog/strict]
+      exporters: [otlp_http]
+    traces:
+      receivers: [ouodatadog, ouodatadog/strict]
+      exporters: [otlp_http]

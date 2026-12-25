@@ -1,0 +1,47 @@
+{
+  "seq": 13,
+  "time": "2026-12-23T19:07:15.131931Z",
+  "method": "POST",
+  "path": "/",
+  "raw_query": "ddforward=%2Fapi%2Fv2%2Frum%3Fddsource%3Dbrowser%26dd-api-key%3Dpub00000000000000000000000000000000%26dd-evp-origin-version%3D7.22.0%26dd-evp-origin%3Dbrowser%26dd-request-id%3D8c80e281-cfc8-43f0-a3ce-c6387f87d290%26batch_time%3D1798052835111%26_dd.api%3Dfetch",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Content-Length": [
+      "16094"
+    ],
+    "Content-Type": [
+      "text/plain;charset=UTF-8"
+    ],
+    "Origin": [
+      "http://localhost:4610"
+    ],
+    "Priority": [
+      "u=3, i"
+    ],
+    "Referer": [
+      "http://localhost:4610/"
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+    ]
+  },
+  "body_len": 16094,
+  "body_sha256": "9216fbe98bc563aed9d5c846bc2cc2ba018d00f5f6173979be2b0755e07b61e0"
+}

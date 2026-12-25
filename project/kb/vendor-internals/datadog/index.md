@@ -28,6 +28,7 @@ Start with the explainer. Datadog cannot be self-hosted and no account was creat
 | [wire-format/event-schema.md](wire-format/event-schema.md) | What do view, view_update, action, resource, error, long_task, vital, telemetry and log events contain? |
 | [wire-format/browser-replay-format.md](wire-format/browser-replay-format.md) | How is a browser replay segment built, and how does Datadog's v7 "Change" format differ from rrweb? |
 | [wire-format/fixtures/index.md](wire-format/fixtures/index.md) | Which captured, redacted payloads can tests and other agents reuse? |
+| [bridge/index.md](bridge/index.md) | What did building the Datadog bridge teach: how to redirect each SDK, what is retried, which fields mislead? (2026-12, newer SDK versions) |
 | [apis/read-apis.md](apis/read-apis.md) | Which public APIs could a Datadog bridge call (events search, aggregate, replay segments), with auth, pagination and rate limits? |
 | [apis/storage-and-retention.md](apis/storage-and-retention.md) | What is publicly known about how long and where Datadog keeps RUM events and replays? |
 

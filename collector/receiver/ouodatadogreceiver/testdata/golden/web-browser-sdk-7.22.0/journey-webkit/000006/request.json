@@ -1,0 +1,50 @@
+{
+  "seq": 6,
+  "time": "2026-12-23T19:06:28.058749Z",
+  "method": "POST",
+  "path": "/",
+  "raw_query": "ddforward=%2Fapi%2Fv2%2Freplay%3Fddsource%3Dbrowser%26dd-api-key%3Dpub00000000000000000000000000000000%26dd-evp-origin-version%3D7.22.0%26dd-evp-origin%3Dbrowser%26dd-request-id%3D745cb7a2-d7e0-4abb-a8b9-d5498292ce0b",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Cache-Control": [
+      "max-age=0"
+    ],
+    "Content-Length": [
+      "2312"
+    ],
+    "Content-Type": [
+      "multipart/form-data; boundary=----WebKitFormBoundaryz12NX8L2SYLKNpyF"
+    ],
+    "Origin": [
+      "http://localhost:4610"
+    ],
+    "Priority": [
+      "u=7, i"
+    ],
+    "Referer": [
+      "http://localhost:4610/"
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "no-cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+    ]
+  },
+  "body_len": 2312,
+  "body_sha256": "2651a8408f2f384aae8de5891121159d5dc29ee5422379fa58d9983da6d34f2a"
+}

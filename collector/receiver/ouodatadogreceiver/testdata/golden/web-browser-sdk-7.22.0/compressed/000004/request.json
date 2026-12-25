@@ -1,0 +1,53 @@
+{
+  "seq": 4,
+  "time": "2026-12-23T19:06:10.638701Z",
+  "method": "POST",
+  "path": "/api/v2/rum",
+  "raw_query": "ddsource=browser&dd-api-key=pub00000000000000000000000000000000&dd-evp-origin-version=7.22.0&dd-evp-origin=browser&dd-request-id=b9f1b9a5-8604-43de-ba76-225cd5ae264b&dd-evp-encoding=deflate&batch_time=1798052770623&_dd.api=fetch",
+  "header": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate, br, zstd"
+    ],
+    "Accept-Language": [
+      "en-US"
+    ],
+    "Content-Length": [
+      "1418"
+    ],
+    "Content-Type": [
+      "text/plain"
+    ],
+    "Origin": [
+      "http://localhost:4610"
+    ],
+    "Referer": [
+      "http://localhost:4610/"
+    ],
+    "Sec-Ch-Ua": [
+      "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"HeadlessChrome\";v=\"156\""
+    ],
+    "Sec-Ch-Ua-Mobile": [
+      "?0"
+    ],
+    "Sec-Ch-Ua-Platform": [
+      "\"Windows\""
+    ],
+    "Sec-Fetch-Dest": [
+      "empty"
+    ],
+    "Sec-Fetch-Mode": [
+      "cors"
+    ],
+    "Sec-Fetch-Site": [
+      "cross-site"
+    ],
+    "User-Agent": [
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.4 Safari/537.36"
+    ]
+  },
+  "body_len": 1418,
+  "body_sha256": "2e3467c9eae81a77b942097102b146efb3647279b4485f59d069737af656656d"
+}

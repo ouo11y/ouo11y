@@ -141,6 +141,9 @@ Validation: a project must be configured (ADR-0007: there is no auth-off mode).
 {{- if and .Values.collector.enabled (not .Values.projects) (not .Values.collector.existingProjectsSecret) -}}
 {{- fail "ouo: set projects (list of {id, token}) or collector.existingProjectsSecret; the collector refuses every ingest request without a project (ADR-0007)" -}}
 {{- end -}}
+{{- if and .Values.collector.enabled .Values.collector.datadog.enabled (gt (int .Values.collector.replicas) 1) -}}
+{{- fail "ouo: collector.datadog.enabled needs collector.replicas 1 (the Datadog bridge keeps sessions, views and replay sequence numbers in memory; two pods would report one view twice and split its recording)" -}}
+{{- end -}}
 {{- $seen := dict -}}
 {{- range .Values.projects -}}
 {{- if hasKey $seen (toString .id) -}}

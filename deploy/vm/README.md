@@ -129,6 +129,9 @@ the bridge stamps `ouo.project.id=demo` on what it translates (`ouo_project_id` 
 `deploy/compose/collector/config.yaml`), so bridged sessions show under project `demo`, not
 the install's project.
 
+The Datadog bridge (ADR-0031, port 4322) is not part of this install yet: it needs a collector newer than
+the released 0.7, and a hostname of its own, because Datadog's paths overlap `/api/*` above.
+
 ## Files
 
 | File | Purpose |

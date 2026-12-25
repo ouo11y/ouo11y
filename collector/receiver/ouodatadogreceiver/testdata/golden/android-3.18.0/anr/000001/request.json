@@ -1,0 +1,38 @@
+{
+  "seq": 1,
+  "time": "2026-12-25T03:47:02.570632Z",
+  "method": "POST",
+  "path": "/api/v2/rum",
+  "raw_query": "ddsource=android",
+  "header": {
+    "Accept-Encoding": [
+      "gzip"
+    ],
+    "Content-Encoding": [
+      "gzip"
+    ],
+    "Content-Type": [
+      "text/plain;charset=UTF-8"
+    ],
+    "Dd-Api-Key": [
+      "pub00000000000000000000000000000000"
+    ],
+    "Dd-Evp-Origin": [
+      "android"
+    ],
+    "Dd-Evp-Origin-Version": [
+      "3.18.0"
+    ],
+    "Dd-Idempotency-Key": [
+      "47552a82bf5fd6dba5c3c5db6421e5873566e01f"
+    ],
+    "Dd-Request-Id": [
+      "97571c47-0fa6-4a4e-9b75-bb73b44e4c3a"
+    ],
+    "User-Agent": [
+      "Dalvik/2.1.0 (Linux; U; Android 15; sdk_gphone64_arm64 Build/AE3A.240806.043)"
+    ]
+  },
+  "body_len": 2215,
+  "body_sha256": "8ed437d13053ec8fa22a8b0d9973e215ce3267afcb80a5031516a45b1f5ab428"
+}

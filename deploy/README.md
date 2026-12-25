@@ -10,7 +10,7 @@ in one Docker Compose project. `deploy/vm` adds TLS and systemd for a server ins
 ```
 browser SDK ──┐  Authorization: Basic base64("<project id>:<project token>")
 mobile SDK  ──┼──> ouo-collector :4318  /v1/traces /v1/logs /v1/metrics  (OTLP/HTTP; replay = logs of scope ouo.replay)
-any OTel SDK ─┤                  :4320  Sentry SDK envelopes (bridge, ADR-0008)
+any OTel SDK ─┤                  :4320  Sentry SDK envelopes (bridge, ADR-0008)   :4322  Datadog SDK requests (bridge, ADR-0031)
 your backend ─┘        │  401 no/unknown credential · CORS preflight · 413 · 429 (per project, per client)
                        │  stamps resource ouo.project.id = Basic username (client value overwritten)
                        ├──OTLP──> tempo  (traces)   loki (logs / session events)   mimir (metrics)
@@ -46,6 +46,23 @@ fails after a release until the file is regenerated, and when the file or its se
 drift from `compose.yaml` + `compose.images.yaml`, the release set breaks
 [compatibility.md](../docs/compatibility.md), the `compose.images.yaml` / `.env.example` pins
 lag, or a digest no longer matches ghcr.io.
+
+## Datadog SDKs through the bridge
+
+```bash
+docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.datadog.yaml up -d
+```
+
+The receiver is in the collector built from source, not yet in a released image, so the quickstart, the
+released-images override and the VM install run without it. `ouo-env up` includes it (not with `--images`).
+
+Apps that keep the Datadog SDK change only where it sends, to port 4322 ([per SDK](../docs/specs/datadog-bridge.md#2-what-the-app-changes)).
+In `.env`: `OUO_DATADOG_CLIENT_TOKEN` is the app's client token (`pub...`), `OUO_DATADOG_UPSTREAM` the intake of your
+Datadog site (`https://browser-intake-datadoghq.com`, `https://browser-intake-datadoghq.eu`, ...). The default `none`
+answers the SDKs locally, for an app without Datadog. In front of a production Datadog also set
+`OUO_DATADOG_PASSTHROUGH_UPSTREAM` (usually the same URL), where requests with any other token go. Every variable is explained
+in [collector/datadog.yaml](compose/collector/datadog.yaml). Sessions show under project `demo`. Like the Sentry bridge it
+runs as [one replica](../docs/sentry-bridge-deployment.md). Try it with the real SDKs: [tests/datadog-bridge](../tests/datadog-bridge/README.md).
 
 ## Self-hosted Sentry as the bridge's upstream (testing)
 
@@ -86,6 +103,7 @@ plain `compose.yaml` above builds the same two from source.
 |---|---|---|---|
 | otel-collector | `0.0.0.0:4318` | 4318 | **OTLP/HTTP for every SDK**: `/v1/traces`, `/v1/logs`, `/v1/metrics`; Basic credential required; CORS for browsers |
 | otel-collector | `0.0.0.0:4320` | 4320 | Sentry SDK bridge (ADR-0008), DSN key auth |
+| otel-collector | `0.0.0.0:4322` | 4322 | Datadog SDK bridge (ADR-0031), Datadog client token; only with `compose.datadog.yaml` |
 | otel-collector | `127.0.0.1:4317` | 4317 | OTLP/gRPC for backend development on this host |
 | otel-collector | `127.0.0.1:13133` | 13133 | collector health (`GET /`) |
 | grafana | `0.0.0.0:3000` | 3000 | UI, `admin` / `testing567` |
@@ -200,6 +218,7 @@ deploy/compose/quickstart.yaml                   generated no-clone stack on the
 deploy/compose/.env.example                      ports, Muninn tokens, script project, VM variables (dev values, loud warning)
 deploy/compose/collector/config.yaml             ouo-collector config: basicauth, CORS, ouoratelimit, project stamp, replay routed to Muninn -> tempo / loki / mimir / muninn
 deploy/compose/collector/projects.htpasswd       development project registry (demo); one `{SHA}` line per project token
+deploy/compose/compose.datadog.yaml              opt-in override: the Datadog SDK bridge on 4322 (collector from source), config in collector/datadog.yaml
 deploy/compose/compose.external.yaml             opt-in override: your existing Loki / Tempo / Mimir (or your OTel collector) instead of the bundled ones
 deploy/compose/external/                         collector exporters merged over collector/config.yaml, Grafana datasources for compose.external.yaml
 deploy/compose/muninn/config.yaml                Muninn config file (-config.file, ${VAR} expansion for the tokens / S3 keys)
@@ -212,7 +231,7 @@ deploy/scripts/gen-quickstart.sh                writes / checks compose/quicksta
 deploy/envs/                                    ouo-env: named local envs behind one Traefik proxy (README)
 deploy/vm/                                      Caddy TLS override, install.sh, systemd unit, README
 deploy/helm/                                    Kubernetes chart (helm agent)
-collector/                                      ocb manifest, Dockerfile, ouosentry receiver, ouoratelimit processor, ouoauth extension (collector agent)
+collector/                                      ocb manifest, Dockerfile, ouosentry and ouodatadog receivers, ouoratelimit processor, ouoauth extension (collector agent)
 ```
 
 ## The collector
@@ -220,7 +239,7 @@ collector/                                      ocb manifest, Dockerfile, ouosen
 `collector/` is a custom OpenTelemetry Collector distribution built with ocb: upstream
 `otlp` receiver, `basicauth`, `resource`/`attributes`/`transform`, `batch`,
 `memory_limiter`, `routing`, the OTLP exporters, `file_storage`, `health_check`, plus ouo's
-`ouosentry` receiver, `ouoauth` extension and `ouoratelimit` processor. Compose builds it as `ouo/collector` from
+`ouosentry` and `ouodatadog` receivers, `ouoauth` extension and `ouoratelimit` processor. Compose builds it as `ouo/collector` from
 `../../collector` and mounts `deploy/compose/collector/config.yaml` at
 `/etc/otelcol/config.yaml` and `projects.htpasswd` at `/etc/otelcol/projects.htpasswd`.
 It needs `MUNINN_ENDPOINT`, `MUNINN_INGEST_TOKEN` and `MUNINN_TENANT` in its environment

@@ -25,7 +25,7 @@ browsers, phones, backends ──OTLP──▶ ouo collector (public edge, ADR-0
 ```
 
 - The **ouo collector stays the only public ingest** (ADR-0007). Project credentials, CORS,
-  rate limits, `ouo.project.id` stamping, replay routing and the Sentry bridge all live there.
+  rate limits, `ouo.project.id` stamping, replay routing and the Sentry and Datadog bridges all live there.
   Your collectors are a downstream hop. They are not an edge for ouo's SDKs.
 - **Replays never reach Loki.** The collector routes the `ouo.replay.chunk` log records to
   Muninn, which keeps them in its own store. Their retention is Muninn's
