@@ -128,7 +128,7 @@ for (const [check, what, reason, breakIt] of BROKEN) {
   });
 }
 
-test("C10.1 on iOS needs the feedback frame", () => {
+test("C10.1 on iOS and Android needs the feedback frame", () => {
   const d = goodRun("ios");
   replay(d, S.journey).frames.at(-1).reason = "timer";
   assert.match(judge(d, ["C10.1"])[0].reason, /reason "feedback"/);

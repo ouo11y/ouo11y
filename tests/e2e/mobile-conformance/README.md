@@ -129,3 +129,15 @@ The log has one JSON line per request: `time`, `mode`, `method`, `path` (no quer
 node --test tests/e2e/mobile-conformance/test/*.test.mjs
 (cd tests/e2e/mobile-conformance/reader && go vet ./... && go test ./...)
 ```
+
+## Android
+
+The golden app is the module `sample` of [`sdk/android`](../../../sdk/android/README.md), minified. The driver runs every scenario in about five minutes and then the checker:
+
+```bash
+eval "$(deploy/envs/ouo-env env <env>)"
+(cd sdk/android && ./gradlew :sample:assembleWithRelease)
+node tests/e2e/mobile-conformance/android/run.mjs --serial emulator-5554
+```
+
+`--only journey,crash` runs some scenarios, `--check C2.1` some checks. The emulator needs a `google_apis` image: `kill` ends the process as root.

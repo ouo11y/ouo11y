@@ -92,7 +92,7 @@ export function goodRun(platform = "android") {
     rec(scenario, session, from, "ouo.replay.chunk", { "ouo.replay.id": replayId }, "");
     delete records.at(-1).labels.user_id;
   };
-  replay("journey", S.journey, 1, 400, 11_000, "session_end", [[400, "frame", "timer"], [9000, "patch", "timer"], [10_000, "patch", platform === "ios" ? "feedback" : "timer"]]);
+  replay("journey", S.journey, 1, 400, 11_000, "session_end", [[400, "frame", "timer"], [9000, "patch", "timer"], [10_000, "patch", platform === "flutter" ? "timer" : "feedback"]]);
   replay("rotate", S.rotate1, 2, 20_400, 24_000, "session_end", [[20_400, "frame", "timer"]]);
   replay("rotate", S.rotate2, 3, 90_400, 93_000, "session_end", [[90_400, "frame", "resume"]]);
   replay("crash", S.crash, 4, 100_400, 102_500, "crash", [[100_400, "frame", "timer"]]);

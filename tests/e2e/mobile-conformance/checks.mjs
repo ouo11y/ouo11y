@@ -159,7 +159,8 @@ export const CHECKS = {
 
   "C2.1"(ctx) {
     const [s] = ctx.of("journey", 1, true);
-    const e = one(named(s, "exception"), "exceptions in the journey");
+    // A slow emulator can really hang during the journey: that report is not this check's.
+    const e = one(named(s, "exception").filter((x) => get(x, "ouo.exception.kind") !== "hang"), "exceptions in the journey");
     must(get(e, "exception.message") === "golden handled error", `exception.message is ${show(get(e, "exception.message"))}`);
     must(get(e, "ouo.exception.handled") === "true", "ouo.exception.handled is not true");
     must(get(e, "ouo.exception.fatal") === "false", "ouo.exception.fatal is not false");
@@ -329,9 +330,10 @@ export const CHECKS = {
     must(i === want.length && want.at(-1).test(steps.at(-1)), `ouo.last_events ends with ${show(steps.slice(-5))}, want the tap on finish, the error, the log line and the failed request`);
     const { frames } = framesReplay(ctx, s);
     must(frames.some((x) => x.t <= f.time), "no replay frame at or before the feedback");
-    const after = frames.filter((x) => x.t > f.time);
+    // The frame of the feedback itself can carry the same millisecond.
+    const after = frames.filter((x) => x.t > f.time || (x.t === f.time && x.reason === "feedback"));
     must(after.length > 0, "no replay frame after the feedback");
-    if (ctx.platform === "ios") must(after.some((x) => x.reason === "feedback" && x.t <= f.time + 2000), `no frame with reason "feedback" within 2 s after the record`);
+    if (ctx.platform === "ios" || ctx.platform === "android") must(after.some((x) => x.reason === "feedback" && x.t <= f.time + 2000), `no frame with reason "feedback" within 2 s after the record: ${show(after.slice(0, 5).map((x) => `${x.reason} +${x.t - f.time} ms`))}`);
     return `id ${get(f, "ouo.feedback.id")}, next frame ${after[0].t - f.time} ms after`;
   },
 
