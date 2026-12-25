@@ -119,8 +119,14 @@ anr() {
   sleep 5
   press "Freeze"
   sleep 1
-  adb shell input tap 540 1200 # the system waits 5 s for this one, then kills the app
-  sleep 15
+  # The system waits 5 s for an unanswered touch, then kills the app.
+  local end=$((SECONDS + 50))
+  while [ -n "$(adb shell pidof "$app" || true)" ]; do
+    [ $SECONDS -lt $end ] || { echo "the system did not end the frozen app"; return 1; }
+    adb shell input tap 540 1200
+    sleep 2
+  done
+  sleep 2
   launch
   press "Open product"
   sleep 8
