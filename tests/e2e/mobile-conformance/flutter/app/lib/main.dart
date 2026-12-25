@@ -120,10 +120,14 @@ Future<void> _play(Stopwatch sinceInit) async {
 
 /// A signal on iOS, an uncaught Java exception on Android (../template/MainActivity.kt).
 void _crash() {
-  File('$_out/crash_at_$_scenario').writeAsStringSync('${DateTime.now().millisecondsSinceEpoch}', flush: true);
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final noted = File('$_out/crash_at_$_scenario');
   if (Platform.isAndroid) {
-    unawaited(const MethodChannel('golden').invokeMethod<void>('crash'));
+    // The main thread may be busy with the first frame for a while: it notes the time itself.
+    debugPrint('golden: $_scenario asked at $now');
+    unawaited(const MethodChannel('golden').invokeMethod<void>('crash', noted.path));
   } else {
+    noted.writeAsStringSync('$now', flush: true);
     DynamicLibrary.process().lookupFunction<Int32 Function(Int32), int Function(int)>('raise')(11);
   }
 }
@@ -282,8 +286,11 @@ class Pulse extends StatefulWidget {
 }
 
 class _PulseState extends State<Pulse> {
-  bool _on = false;
-  late final Timer _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => setState(() => _on = !_on));
+  // Two colours in turn would look the same in two pictures a second apart, and the SDK keeps no
+  // picture of a screen that did not change: a replay would end before the last one.
+  static final _greys = [for (var v = 0x40; v < 0xd0; v += 0x18) Color.fromARGB(255, v, v, v)];
+  int _count = 0;
+  late final Timer _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => setState(() => _count++));
   @override
   void initState() {
     super.initState();
@@ -297,7 +304,7 @@ class _PulseState extends State<Pulse> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(width: 48, height: 48, color: _on ? Colors.grey : Colors.black26);
+  Widget build(BuildContext context) => Container(width: 48, height: 48, color: _greys[_count % _greys.length]);
 }
 
 /// One of each kind that must be masked (C8.2), each in a colour nothing else has.
