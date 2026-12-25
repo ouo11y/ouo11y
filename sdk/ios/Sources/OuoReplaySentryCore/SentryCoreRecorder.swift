@@ -20,6 +20,8 @@ import UIKit
 public enum OuoMaskPlan: Equatable {
     /// Paint these rectangles (window points) black, then the frame may be encoded.
     case mask([CGRect])
+    /// The screen has to be seen at rest first: ask again on every run-loop pass.
+    case again
     /// Not now (a view controller transition runs, or animations are about to settle): look again
     /// shortly. No frame is taken.
     case wait
@@ -195,6 +197,7 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
 
     private func stopScheduler() {
         running = false
+        settling = nil
         if let token { scheduler.stop(token: token) }
         token = nil
         nextCaptureActivityCheckAt = nil
@@ -214,11 +217,18 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
 
     private enum DeferralDecision { case none, `defer`, captureAfterDeferral }
 
+    /// The due capture whose plan is not decided yet.
+    private var settling: (deferral: DeferralDecision, isInteraction: Bool)?
+
     private func captureFrameIfNeeded(isInteractiveRunLoopMode: Bool) {
         guard running else { return }
         let now = Date()
         guard !processingScreenshot else {
             cutSegmentIfDue(now)
+            return
+        }
+        if let (deferral, isInteraction) = settling, let plan = options.plan, let rootView = Self.keyWindow() {
+            captureWithOuoMasking(rootView, plan: plan, at: now, deferral: deferral, isInteraction: isInteraction)
             return
         }
         guard shouldCheckCaptureActivity(at: now, isInteractiveRunLoopMode: isInteractiveRunLoopMode),
@@ -263,6 +273,12 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
     private func captureWithOuoMasking(_ rootView: UIView, plan: (UIView) -> OuoMaskPlan, at now: Date, deferral: DeferralDecision, isInteraction: Bool) {
         let t0 = ProcessInfo.processInfo.systemUptime
         let decision = plan(rootView)
+        if decision == .again {
+            if settling == nil { wake() }
+            settling = (deferral, isInteraction)
+            return
+        }
+        settling = nil
         guard case .mask(let rects) = decision else {
             if decision == .drop { onDrop?() }
             onCapture?(OuoCaptureTiming(mainThread: ProcessInfo.processInfo.systemUptime - t0, background: 0))
@@ -292,6 +308,13 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             image.draw(in: CGRect(origin: .zero, size: size))
             context.cgContext.setFillColor(UIColor.black.cgColor)
             context.cgContext.fill(rects)
+        }
+    }
+
+    /// While a plan is not decided: a run loop with nothing to do makes no pass.
+    private func wake() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
+            if self?.settling != nil { self?.wake() }
         }
     }
 

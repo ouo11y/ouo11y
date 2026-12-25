@@ -38,6 +38,9 @@ public enum ReplayMode: String, Codable, Sendable {
 /// - **Retry**: a requested frame (resume, a new screen) that was dropped is asked for again
 ///   `retryDelay` later, at most `maxRetries` times.
 ///
+/// - **Still screen**: while frames come out unchanged, the next is drawn after 2, then 4 intervals. The look in
+///   between is a walk only: something new to mask, a touch or a new screen ends it (`isStill`).
+///
 /// `wakeAt` is the earliest time a frame can become due: the recorder wakes the run loop then and
 /// skips every pass before it, so no pass walks the view tree while a frame waits.
 public struct CapturePacer: Sendable {
@@ -61,6 +64,8 @@ public struct CapturePacer: Sendable {
     private var lastMotionAt: TimeInterval?
     private var pending: (reason: FrameReason, at: TimeInterval)?
     private var retries = 0
+    private var unchanged = 0
+    private var drawnAt: TimeInterval = 0
     private var bank: TimeInterval
     private var bankUpdatedAt: TimeInterval?
 
@@ -75,12 +80,14 @@ public struct CapturePacer: Sendable {
         pending = (reason, at)
         deferringSince = nil
         retries = 0
+        unchanged = 0
     }
 
     /// A new screen: in `navigation` mode the frame is taken once the screen settled. A waiting
     /// `feedback` frame stays one (a feedback form that dismissed itself): it waits for the new
     /// screen to settle too, and the frame still says it is the feedback's.
     public mutating func screenDidChange(now: TimeInterval) {
+        unchanged = 0
         guard mode == .navigation else { return }
         requestFrame(pending?.reason == .feedback ? .feedback : .navigation, at: now + settleDelay)
     }
@@ -97,6 +104,22 @@ public struct CapturePacer: Sendable {
         retries += 1
         pending = (reason, now + retryDelay)
     }
+
+    /// What the last drawn frame came to.
+    public mutating func drawn(changed: Bool) {
+        unchanged = changed ? 0 : min(unchanged + 1, 2)
+    }
+
+    public mutating func touched() { unchanged = 0 }
+
+    /// The last frames were all the same and it is not time to draw another: a look that finds the same things
+    /// to mask as the last frame had is enough.
+    public func isStill(now: TimeInterval) -> Bool {
+        pending == nil && unchanged > 0 && now < drawnAt + interval * TimeInterval(1 << unchanged) - interval / 2
+    }
+
+    /// Looked, and nothing to draw.
+    public mutating func skipped(now: TimeInterval) { lastCaptureAt = now }
 
     /// Cheap check before the view walk: false when nothing can be captured on this pass.
     public mutating func isDue(now: TimeInterval) -> Bool {
@@ -136,6 +159,7 @@ public struct CapturePacer: Sendable {
         let reason = pending?.reason ?? .timer
         pending = nil
         lastCaptureAt = now
+        drawnAt = now
         return .capture(reason)
     }
 

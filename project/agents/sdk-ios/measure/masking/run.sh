@@ -24,7 +24,8 @@ xcrun simctl uninstall "$U" $ID || true
 xcrun simctl install "$U" "$APP"
 xcrun simctl launch "$U" $ID >/dev/null
 D="$(xcrun simctl get_app_container "$U" $ID data)/Documents"
-i=0; while [ ! -e "$D/log.txt" ] && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
+i=0; while [ ! -e "$D/log.txt" ] && [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done
+[ -e "$D/log.txt" ] || { echo "the gallery did not finish"; exit 1; }
 rm -rf "$OUT"; cp -R "$D" "$OUT"; xcrun simctl uninstall "$U" $ID
 awk '{print $2}' "$OUT/log.txt" | sort | uniq -c
 swift "$W/ocr.swift" "$OUT"

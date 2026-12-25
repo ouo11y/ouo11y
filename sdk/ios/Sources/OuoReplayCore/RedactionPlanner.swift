@@ -6,6 +6,8 @@ import CoreGraphics
 /// Platform-neutral snapshot of one view, built by walking `UIView.subviews` in the UIKit target
 /// (`frameInWindow` = `convert(bounds, to: nil)`). Tests build trees by hand.
 public struct ViewNode: Sendable {
+    /// Which view or layer this is, the same from one walk to the next.
+    public var id = 0
     public var className: String
     /// Superclass names, nearest first, so a `RCTUITextField` (subclass of `UITextField`) is
     /// masked by the `UITextField` rule. Empty when the caller only knows the leaf class.
@@ -153,33 +155,46 @@ public struct RedactionRules: Sendable {
 /// Computes the rectangles (window coordinates, points) to paint black before a frame is encoded.
 public struct RedactionPlanner: Sendable {
     public var rules: RedactionRules
-    /// Merge rectangles that overlap into their union (fewer fills, same coverage).
-    public var mergeOverlapping: Bool
 
-    public init(rules: RedactionRules = RedactionRules(), mergeOverlapping: Bool = true) {
+    public init(rules: RedactionRules = RedactionRules()) {
         self.rules = rules
-        self.mergeOverlapping = mergeOverlapping
+    }
+
+    /// One thing to mask: where it is, and which view or layer.
+    public struct Area: Equatable, Sendable {
+        public var id: Int
+        public var rect: CGRect
+        var byClass = true
+
+        public init(id: Int, rect: CGRect) {
+            self.id = id
+            self.rect = rect
+        }
     }
 
     /// `window` is the window bounds; rectangles outside it are clipped, empty ones dropped.
     /// Nil means the frame must be dropped (masking fails closed): a rectangle to mask sits on a
     /// layer that is moving, so the pixels the render server drew may be elsewhere.
     public func rects(for root: ViewNode, window: CGRect) -> [CGRect]? {
-        var out: [(rect: CGRect, byClass: Bool)] = []
+        self.areas(for: root, window: window)?.map(\.rect)
+    }
+
+    /// `rects`, with what each one covers.
+    public func areas(for root: ViewNode, window: CGRect) -> [Area]? {
+        var out: [Area] = []
         let masked = rules.maskedClasses
         guard visit(root, window: window, masked: masked, moving: false, unmasked: false, bar: .none, into: &out) else { return nil }
         // `.ouoUnmask()` areas: the rectangles masked by class inside them are left out.
-        let areas = Self.unmaskAreas(root)
-        if !areas.isEmpty { out.removeAll { r in r.byClass && areas.contains { $0.insetBy(dx: -1, dy: -1).contains(r.rect) } } }
-        let rects = out.map(\.rect)
-        return mergeOverlapping ? RedactionPlanner.merge(rects) : rects
+        let open = Self.unmaskAreas(root)
+        if !open.isEmpty { out.removeAll { r in r.byClass && open.contains { $0.insetBy(dx: -1, dy: -1).contains(r.rect) } } }
+        return out
     }
 
     /// Where the walk is: outside bars, inside a system bar, or inside a SwiftUI item in a bar.
     private enum Bar { case none, bar, item }
 
     /// False when a masked rectangle is moving.
-    private func visit(_ node: ViewNode, window: CGRect, masked: Set<String>, moving: Bool, unmasked: Bool, bar: Bar, into out: inout [(rect: CGRect, byClass: Bool)]) -> Bool {
+    private func visit(_ node: ViewNode, window: CGRect, masked: Set<String>, moving: Bool, unmasked: Bool, bar: Bar, into out: inout [Area]) -> Bool {
         // Hidden or transparent views hide their whole subtree, unless still fading out.
         if node.hidden || (node.alpha <= 0.01 && !node.animating) { return true }
         let forced = node.accessibilityIdentifier == RedactionRules.maskIdentifier || node.maskOverride == .mask
@@ -205,7 +220,9 @@ public struct RedactionPlanner: Sendable {
         let secure = rules.strict && node.secure
         if visible, forced || node.truncated || byClass || secure {
             if moving { return false }
-            out.append((clipped, !forced && !node.truncated && !secure))
+            var area = Area(id: node.id, rect: clipped)
+            area.byClass = !forced && !node.truncated && !secure
+            out.append(area)
             // The rectangle covers the subtree: no need to look inside.
             return true
         }
@@ -227,7 +244,6 @@ public struct RedactionPlanner: Sendable {
         classes.contains(node.className) || node.superclassNames.contains { classes.contains($0) }
     }
 
-    /// Union-merges every pair of intersecting rectangles until none intersect.
     /// Diagnostic: class names in the tree that look like text or images but matched no rule.
     /// Logged in debug mode so new UIKit / React Native classes can be added to the rules.
     public func unmatchedContentClasses(in root: ViewNode) -> [String] {
@@ -243,22 +259,60 @@ public struct RedactionPlanner: Sendable {
         visit(root)
         return out.sorted()
     }
+}
 
-    public static func merge(_ rects: [CGRect]) -> [CGRect] {
-        var result = rects
-        var changed = true
-        while changed {
-            changed = false
-            outer: for i in 0..<result.count {
-                for j in (i + 1)..<result.count where result[i].intersects(result[j]) {
-                    let union = result[i].union(result[j])
-                    result.remove(at: j)
-                    result[i] = union
-                    changed = true
-                    break outer
-                }
-            }
+/// When a frame may be drawn. The recorder looks after Core Animation's commit, and `drawHierarchy` still draws
+/// what was on the screen before it: text that left, moved or was hidden in the same pass is in the picture and
+/// not in the tree. So every run-loop pass looks, and only once all of them saw the same things in the same
+/// places for `hold` is the screen what the tree says. Nothing else has to say that something moved: not a
+/// programmatic scroll, not SwiftUI up to iOS 26, which moves its layers without an animation.
+///
+/// The same things, not only the same rectangles: a list that scrolled by one row has those.
+public struct MaskAgreement: Sendable {
+    public enum Answer: Equatable, Sendable {
+        /// Look again on every pass, at the latest at `wakeAt`.
+        case again
+        /// The screen did not come to rest within `patience`.
+        case drop
+        case mask([CGRect])
+    }
+
+    /// Three display frames.
+    public static let hold: TimeInterval = 0.05
+    public static let patience: TimeInterval = 0.3
+    /// Points something may shift within `hold`: the mask is off by less than that.
+    static let slack: CGFloat = 1
+
+    private var began: TimeInterval?
+    private var first: (areas: [RedactionPlanner.Area]?, at: TimeInterval) = (nil, 0)
+
+    public init() {}
+
+    /// The time of the look that can decide, nil when none has begun.
+    public var wakeAt: TimeInterval? { began == nil ? nil : first.at + Self.hold }
+
+    /// `areas` is nil when a masked view says that it moves.
+    public mutating func look(_ areas: [RedactionPlanner.Area]?, now: TimeInterval) -> Answer {
+        let start = began ?? now
+        if began != nil, let areas, let before = first.areas, Self.same(areas, before) {
+            guard now - first.at >= Self.hold else { return .again }
+            began = nil
+            return .mask(areas.map(\.rect))
         }
-        return result
+        guard now - start < Self.patience else {
+            began = nil
+            return .drop
+        }
+        (began, first) = (start, (areas, now))
+        return .again
+    }
+
+    /// A pass went by without a look.
+    public mutating func reset() { began = nil }
+
+    public static func same(_ a: [RedactionPlanner.Area], _ b: [RedactionPlanner.Area]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { x, y in
+            x.id == y.id && max(abs(x.rect.minX - y.rect.minX), abs(x.rect.minY - y.rect.minY), abs(x.rect.maxX - y.rect.maxX), abs(x.rect.maxY - y.rect.maxY)) <= slack
+        }
     }
 }

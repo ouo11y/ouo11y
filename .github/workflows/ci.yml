@@ -351,7 +351,16 @@ jobs:
           xcrun simctl boot "$udid" || true
           xcrun simctl bootstatus "$udid" > /dev/null
           sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP/masking/log.txt"; exit 1; }
-          grep -E "^(7|8|9|10)-" "$RUNNER_TEMP/masking/log.txt"
+          awk '{ split($1, p, "-"); n[p[1] " " $2]++ } END { for (k in n) print "page", k, n[k] }' "$RUNNER_TEMP/masking/log.txt" | sort -k2n
+      # The gallery's text is made up; the pictures and layer trees say what drew it.
+      - name: Keep the pictures of a leak
+        if: ${{ failure() && env.udid != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: masking-gallery
+          path: ${{ runner.temp }}/masking
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Android (roadmap W9): the replay-core and signals-core unit tests on the JVM, the Android libraries and the
   # instrumented tests compiled. ubuntu-latest ships the Android SDK (ANDROID_HOME) and JDK 17 as the default java.

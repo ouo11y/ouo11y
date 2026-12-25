@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import UIKit
 @testable import OuoReplay
+import OuoReplayCore
 @testable import OuoReplaySentryCore
 
 /// The masking plan of `pixel/video` is the one of `pixel/frames` (`ReplayMaskPlanner`): the host's
@@ -37,6 +38,13 @@ import UIKit
         return []
     }
 
+    /// What a planner answers once it has seen the screen twice, `hold` apart: nothing changes in between.
+    private func atRest(_ w: UIWindow, _ rules: RedactionRules = RedactionRules()) -> OuoMaskPlan {
+        let p = ReplayMaskPlanner(rules: rules)
+        #expect(p.plan(w, now: 0) == .again || ReplayMaskPlanner.isTransitioning(w.rootViewController))
+        return p.plan(w, now: MaskAgreement.patience)
+    }
+
     private func covers(_ rects: [CGRect], _ frame: CGRect) -> Bool {
         rects.contains { $0.insetBy(dx: -0.5, dy: -0.5).contains(frame) }
     }
@@ -61,12 +69,11 @@ import UIKit
         CATransaction.flush()
         // The card is centred: text, image and a plain colour, 100 points each.
         let mid = w.rootViewController!.view.safeAreaLayoutGuide.layoutFrame.midY
-        #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) == .drop, "layers never seen may be moving")
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid - 100)) }, "text: \(r)")
         #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid)) }, "image: \(r)")
         #expect(!r.contains { $0.contains(CGPoint(x: 200, y: mid + 100)) }, "colour: \(r)")
-        let open = rects(ReplayMaskPlanner(rules: RedactionRules(maskText: false, maskImages: false)).plan(w))
+        let open = rects(atRest(w, RedactionRules(maskText: false, maskImages: false)))
         #expect(open.isEmpty)
     }
 
@@ -81,7 +88,7 @@ import UIKit
         let plain = UIView(frame: CGRect(x: 10, y: 300, width: 100, height: 100))
         plain.backgroundColor = .red
         [text, field, image, plain].forEach(root.addSubview)
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(covers(r, text.frame))
         #expect(covers(r, field.frame))
         #expect(covers(r, image.frame))
@@ -114,22 +121,33 @@ import UIKit
         host.addSubview(label("IBAN DE89", CGRect(x: 0, y: 0, width: 200, height: 20)))
         host.layer.frame = CGRect(x: 10, y: 500, width: 200, height: 40)
         root.layer.addSublayer(host.layer)
+        // Gradient text: a colour in the shape of a label. A clip to a shape is no text.
+        let gradient = UIView(frame: CGRect(x: 200, y: 100, width: 100, height: 20))
+        gradient.backgroundColor = .red
+        gradient.mask = label("Balance 12", CGRect(x: 0, y: 0, width: 100, height: 20))
+        let clipped = UIView(frame: CGRect(x: 200, y: 200, width: 100, height: 20))
+        let shape = CAShapeLayer()
+        shape.path = CGPath(ellipseIn: clipped.bounds, transform: nil)
+        clipped.layer.mask = shape
+        [gradient, clipped].forEach(root.addSubview)
         let text = label("Total 4.50", CGRect(x: 200, y: 600, width: 100, height: 20))
         root.addSubview(text)
         w.layoutIfNeeded()
         let copy = try #require(text.snapshotView(afterScreenUpdates: true))
         copy.frame = CGRect(x: 10, y: 600, width: 100, height: 20)
         root.addSubview(copy)
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(covers(r, bare.frame), "image layer: \(r)")
         #expect(covers(r, own.frame), "view with an image: \(r)")
+        #expect(covers(r, gradient.frame), "colour cut out by a label: \(r)")
+        #expect(!covers(r, clipped.frame), "clip: \(r)")
         #expect(!covers(r, border.frame), "border: \(r)")
         #expect(covers(r, lone.frame), "label's layer: \(r)")
         #expect(covers(r, CGRect(x: 10, y: 500, width: 200, height: 20)), "label inside a lone view: \(r)")
         #expect(covers(r, copy.frame), "copy of a view: \(r)")
         #expect(!r.contains { $0.minY < 90 }, "nothing is up there: \(r)")
         // Images shown, text masked: the copy holds text.
-        let open = rects(ReplayMaskPlanner(rules: RedactionRules(maskImages: false)).plan(w))
+        let open = rects(atRest(w, RedactionRules(maskImages: false)))
         #expect(!covers(open, bare.frame) && covers(open, copy.frame), "\(open)")
     }
 
@@ -147,8 +165,6 @@ import UIKit
         ReplayMaskRegistry.shared.reset()
         let w = window()
         let planner = ReplayMaskPlanner(rules: RedactionRules())
-        LayerMotion.stop()
-        defer { LayerMotion.stop() }
         w.rootViewController = UIHostingController(rootView: Sliding())
         w.layoutIfNeeded()
         func text(_ l: CALayer) -> CALayer? {
@@ -157,23 +173,24 @@ import UIKit
         var dropped = 0
         var seen: [String] = []
         for _ in 0..<6 {
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(nanoseconds: 40_000_000)
+            // Two looks, as the recorder takes them.
+            _ = planner.plan(w)
+            try await Task.sleep(nanoseconds: 60_000_000)
             let plan = planner.plan(w)
-            if case .drop = plan { dropped += 1 }
+            if case .mask = plan {} else { dropped += 1 }
             let t = text(w.layer)
             seen.append("model \(t?.position.y ?? -1) shown \(t?.presentation()?.position.y ?? -1) \(t?.animationKeys() ?? []) \(plan)")
         }
         #expect(dropped >= 3, "\(dropped) of 6: \(seen.joined(separator: "; "))")
         try await Task.sleep(nanoseconds: 1_200_000_000)
         CATransaction.flush()
-        #expect(!rects(planner.plan(w)).isEmpty, "still again: masked, not dropped")
+        #expect(!rects(atRest(w)).isEmpty, "still again: masked, not dropped")
     }
 
-    /// How SwiftUI moves text up to iOS 26: the model, frame by frame. A few points are a clock's digits.
+    /// How SwiftUI moves text up to iOS 26: the model, frame by frame. Nothing on the layer tells.
     @Test func ASwiftUILayerWhoseModelMovesDropsTheFrame() async throws {
         ReplayMaskRegistry.shared.reset()
-        LayerMotion.stop()
-        defer { LayerMotion.stop() }
         let w = window()
         w.rootViewController = UIHostingController(rootView: Text("Card ending 4242"))
         w.layoutIfNeeded()
@@ -183,23 +200,39 @@ import UIKit
         }
         let t = try #require(text(w.layer))
         let planner = ReplayMaskPlanner(rules: RedactionRules())
-        #expect(planner.plan(w) == .drop, "never seen")
-        #expect(!rects(planner.plan(w)).isEmpty)
-        func move(_ points: CGFloat) {
+        for i in 0..<20 {
+            #expect(planner.plan(w, now: Double(i) / 60) == (i == 18 ? .drop : .again), "\(i)")
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            t.position.y += points
+            t.position.y += 5
             CATransaction.commit()
             CATransaction.flush()
+            #expect(t.presentation()?.position == t.position && (t.animationKeys() ?? []).isEmpty)
         }
-        move(3)
-        #expect(!rects(planner.plan(w)).isEmpty, "3 points")
-        move(20)
-        #expect(t.presentation()?.position == t.position && (t.animationKeys() ?? []).isEmpty, "nothing else tells")
-        #expect(planner.plan(w) == .drop)
-        #expect(planner.plan(w) == .drop)
-        try await Task.sleep(nanoseconds: 150_000_000)
-        #expect(!rects(planner.plan(w)).isEmpty, "still again")
+        #expect(!rects(atRest(w)).isEmpty, "still again")
+    }
+
+    /// The recorder looks after the commit, and what it draws is what was on the screen before: text that left in
+    /// the pass of the frame is in the picture, not in the tree.
+    @Test(arguments: ["removed", "hidden", "root replaced", "shown for one pass"]) func TextThatLeavesInThePassOfTheFrame(_ how: String) {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let text = label("Card ending 4242", CGRect(x: 10, y: 100, width: 200, height: 20))
+        text.isHidden = how == "shown for one pass"
+        w.rootViewController!.view.addSubview(text)
+        let planner = ReplayMaskPlanner(rules: RedactionRules())
+        #expect(planner.plan(w, now: 0) == .again)
+        switch how {
+        case "removed": text.removeFromSuperview()
+        case "hidden": text.isHidden = true
+        case "root replaced": w.rootViewController = UIViewController()
+        default:
+            text.isHidden = false
+            #expect(planner.plan(w, now: 0.045) == .again)
+            text.isHidden = true
+        }
+        #expect(planner.plan(w, now: 0.05) == .again, "not a frame without the mask")
+        #expect(planner.plan(w, now: 0.11) == .mask([]), "it is gone from the screen")
     }
 
     /// While a transition fades text in, the model stays at 0.003: only the render tree knows it is readable.
@@ -226,7 +259,7 @@ import UIKit
             guard let t = text(w.layer) else { continue }
             if t.opacity < 0.01 { fading += 1 }
             // Masked, or no frame: the first look at a layer.
-            #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) != .mask([]), "model \(t.opacity), shown \(t.presentation()?.opacity ?? -1)")
+            #expect(atRest(w, RedactionRules()) != .mask([]), "model \(t.opacity), shown \(t.presentation()?.opacity ?? -1)")
         }
         #expect(fading > 2, "SwiftUI no longer fades in the render tree only: this test shows nothing")
     }
@@ -242,7 +275,7 @@ import UIKit
         lit.isHighlighted = true
         let empty = UIImageView(frame: CGRect(x: 10, y: 300, width: 40, height: 40))
         [playing, lit, empty].forEach(w.rootViewController!.view.addSubview)
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(covers(r, playing.frame) && covers(r, lit.frame) && !covers(r, empty.frame), "\(r)")
     }
 
@@ -260,7 +293,7 @@ import UIKit
             try await Task.sleep(nanoseconds: 70_000_000)
             let layer = playing.layer
             let keys = (layer.animationKeys() ?? []).map { "\($0): \(layer.animation(forKey: $0).map { "\(type(of: $0)) \(($0 as? CAPropertyAnimation)?.keyPath ?? "-")" } ?? "nil")" }
-            let plan = ReplayMaskPlanner(rules: RedactionRules()).plan(w)
+            let plan = atRest(w, RedactionRules())
             guard case .mask(let r) = plan else { Issue.record("\(plan) \(keys) bounds \(layer.bounds) shown \(layer.presentation()?.bounds ?? .null)"); continue }
             #expect(covers(r, playing.frame))
         }
@@ -306,7 +339,7 @@ import UIKit
         let unmasked = label("Espresso cup", CGRect(x: 0, y: 400, width: 200, height: 20))
         unmasked.accessibilityIdentifier = "ouo-unmask"
         [rn, shown, unmasked].forEach(root.addSubview)
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(covers(r, rn.frame))
         #expect(!covers(r, shown.convert(visible.frame, to: nil)))
         #expect(covers(r, shown.convert(secret.frame, to: nil)))
@@ -323,7 +356,7 @@ import UIKit
         secret.isSecureTextEntry = true
         [text, secret].forEach(root.addSubview)
         let none = RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)
-        let r = rects(ReplayMaskPlanner(rules: none).plan(w))
+        let r = rects(atRest(w, none))
         #expect(!covers(r, text.frame))
         #expect(covers(r, secret.frame))
     }
@@ -338,7 +371,7 @@ import UIKit
         move.toValue = 300
         move.duration = 10
         text.layer.add(move, forKey: "move")
-        #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) == .drop)
+        #expect(atRest(w, RedactionRules()) == .drop)
     }
 
     @Test func NoLookWhileAViewControllerTransitionRuns() {
@@ -350,7 +383,7 @@ import UIKit
         w.layoutIfNeeded()
         nav.pushViewController(UIViewController(), animated: true)
         #expect(nav.transitionCoordinator != nil)
-        #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) == .wait)
+        #expect(atRest(w, RedactionRules()) == .wait)
     }
 
     /// The leak: a screen's views committed in the pass that captures. The plan walks the views,
@@ -368,13 +401,13 @@ import UIKit
         w.rootViewController!.view.addSubview(screen)
         w.layoutIfNeeded()
         CATransaction.flush()
-        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        let r = rects(atRest(w, RedactionRules()))
         #expect(covers(r, screen.convert(text.frame, to: nil)))
     }
 
     /// A programmatic scroll moves the offset from a display link: no layer animation, not
-    /// dragging, yet the render lags the model. An offset that changed within the settle time
-    /// drops the frame; once it held that long, the next look masks.
+    /// dragging, yet the render lags the model. A frame waits until the
+    /// offset held for as long as the render may lag.
     @Test func AScrollOffsetThatJustMovedDropsTheFrame() {
         ReplayMaskRegistry.shared.reset()
         let w = window()
@@ -383,14 +416,13 @@ import UIKit
         let text = label("IBAN DE89 3704 0044 0532 0130 01  balance 113.1", CGRect(x: 10, y: 1000, width: 380, height: 20))
         scroll.addSubview(text)
         w.rootViewController!.view.addSubview(scroll)
+        guard case .mask = atRest(w) else { Issue.record("first look"); return }
         let planner = ReplayMaskPlanner(rules: RedactionRules())
-        guard case .mask = planner.plan(w) else { Issue.record("first look"); return }
+        #expect(planner.plan(w, now: 0) == .again)
         scroll.contentOffset = CGPoint(x: 0, y: 936)
         #expect(scroll.layer.animationKeys() == nil && !scroll.isDragging && !scroll.isDecelerating)
-        #expect(planner.plan(w) == .drop)
-        #expect(planner.plan(w) == .drop)
-        RunLoop.main.run(until: Date().addingTimeInterval(LayerMotion.settle + 0.05))
-        let r = rects(planner.plan(w))
+        #expect(planner.plan(w, now: 0.06) == .again)
+        let r = rects(planner.plan(w, now: 0.12))
         #expect(covers(r, scroll.convert(text.frame, to: nil)))
     }
 

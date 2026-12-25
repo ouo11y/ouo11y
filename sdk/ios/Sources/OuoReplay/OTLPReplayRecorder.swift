@@ -51,6 +51,9 @@ final class OTLPReplayRecorder {
     }
     private var pacer: CapturePacer
     private var captureInFlight = false
+    private var agreement = MaskAgreement()
+    /// What the last frame masked.
+    private var lastAreas: [RedactionPlanner.Area] = []
     private var runLoopObserver: CFRunLoopObserver?
     private var keepAlive: Timer?
     private var wakeTimer: Timer?
@@ -395,8 +398,7 @@ final class OTLPReplayRecorder {
         // Cuts the open segment; it still reaches the stream (`ship`).
         if isRecording { video?.pause() }
         isRecording = false
-        // The layers stop being sampled on every run-loop pass.
-        LayerMotion.stop()
+        agreement.reset()
     }
 
     /// The stream ended on its own (the store refused a chunk, or too many errors): stop looking.
@@ -437,6 +439,7 @@ final class OTLPReplayRecorder {
             }
             return
         }
+        pacer.touched()
         let stream = self.stream
         Self.queue.async { stream.touch(touch) }
     }
@@ -446,10 +449,12 @@ final class OTLPReplayRecorder {
         let start = ProcessInfo.processInfo.systemUptime
         defer { scheduleWake(now: start) }
         if ReplayMaskPlanner.isTransitioning(window.rootViewController) {
+            agreement.reset()
             pacer.motion(now: start)
             return
         }
-        guard !captureInFlight, pacer.isDue(now: start) else { return }
+        guard !captureInFlight, pacer.isDue(now: start) else { return agreement.reset() }
+        if attachedWindow !== window { agreement.reset() }
         attachTouchObserverIfNeeded(window)
         let ts = Clock.nowMillis()
         let detail = ViewTreeBuilder.Detail(masks: ReplayMaskRegistry.shared.snapshot())
@@ -457,17 +462,29 @@ final class OTLPReplayRecorder {
         let walkFault = OuoReplayCatch { walked = ViewTreeBuilder.walk(window, detail: detail) }
         guard let walk = walked, walkFault == nil else {
             // The tree is not known, so neither is what must be masked: no frame (PRV-8).
+            agreement.reset()
             pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             fault("view walk", walkFault)
+            return
+        }
+        let bounds = window.bounds
+        let areas = capturer.areas(walk.tree, bounds: bounds)
+        if agreement.wakeAt == nil, pacer.isStill(now: start), let areas, MaskAgreement.same(areas, lastAreas) {
+            pacer.skipped(now: start)
+            pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
+            return
+        }
+        let answer = agreement.look(areas, now: start)
+        if answer == .again {
+            pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             return
         }
         guard case .capture(let reason) = pacer.decide(now: start, animations: walk.animations) else {
             pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             return
         }
-        let bounds = window.bounds
-        // Masking fails closed before the render: a masked view on a moving layer drops the frame.
-        guard let rects = capturer.plan(walk.tree, bounds: bounds) else {
+        // Masking fails closed before the render: a screen that is not at rest drops the frame.
+        guard case .mask(let rects) = answer else {
             pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             pacer.dropped(reason, now: start)
             maskDrops += 1
@@ -475,7 +492,7 @@ final class OTLPReplayRecorder {
             return
         }
         var snapshot: ScreenCapturer.Snapshot?
-        let renderFault = OuoReplayCatch { snapshot = self.capturer.snapshot(window: window, tree: walk.tree, rects: rects) }
+        let renderFault = OuoReplayCatch { snapshot = self.capturer.snapshot(window: window, rects: rects) }
         guard let snap = snapshot, renderFault == nil else {
             pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             pacer.dropped(reason, now: start)
@@ -487,17 +504,19 @@ final class OTLPReplayRecorder {
         pacer.spent(mainSeconds, now: start)
         OuoReplay.captureStats.record(millis: mainSeconds * 1000)
         captureInFlight = true
+        lastAreas = areas ?? []
         let stream = self.stream
         let logger = self.logger
         let handedAt = ProcessInfo.processInfo.systemUptime
         Self.queue.async { [weak self] in
             let queuedAt = ProcessInfo.processInfo.systemUptime
-            stream.look(look, at: ts)
+            let changed = stream.look(look, at: ts)
             // What one look cost: on the main thread (counted against the time bank) and on the queue.
             logger.log(String(format: "look %@: main %.0f ms, waited %.0f ms, encode %.0f ms", reason.rawValue, mainSeconds * 1000, (queuedAt - handedAt) * 1000, (ProcessInfo.processInfo.systemUptime - queuedAt) * 1000))
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.captureInFlight = false
+                self.pacer.drawn(changed: changed)
                 self.scheduleWake(now: ProcessInfo.processInfo.systemUptime)
             }
         }
@@ -529,7 +548,7 @@ final class OTLPReplayRecorder {
     }
 
     private func scheduleWake(now: TimeInterval) {
-        guard isRecording, let at = pacer.wakeAt(now: now), at > now else { return }
+        guard isRecording, let at = agreement.wakeAt ?? pacer.wakeAt(now: now), at > now else { return }
         let fire = Date(timeIntervalSinceNow: at - now)
         if let t = wakeTimer, t.isValid, t.fireDate <= fire, t.fireDate > Date() { return }
         wakeTimer?.invalidate()

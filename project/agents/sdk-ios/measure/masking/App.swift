@@ -1,8 +1,9 @@
 // The masking gallery: screens full of SwiftUI and UIKit controls whose every visible word starts with "secret" or a
-// digit. Takes the frame as the recorder does (walk, plan, drawHierarchy) with the default rules, several times while
+// digit. Takes the frame as the recorder does (on a run-loop pass: walk, plan, drawHierarchy) with the default rules, several times while
 // each screen is still and while it moves, and writes the masked and the raw picture. ocr.swift then reads them.
 @testable import OuoReplay
 import OuoReplayCore
+import OuoReplaySentryCore
 import MapKit
 import SwiftUI
 import UIKit
@@ -75,6 +76,7 @@ struct Gallery: View {
                 .onAppear { sheet = true }
         case 6: LayerContent()
         case 7, 8, 9, 10: Jumps(kind: page)
+        case 11, 12: Blinks(remove: page == 11)
         default:
             Text("secret under").alert("secret alert", isPresented: $sheet) { Button("secret ok") {} } message: { Text("secret message") }
                 .onAppear { sheet = true }
@@ -111,6 +113,34 @@ struct UIKitLabel: UIViewRepresentable {
     func updateUIView(_ v: UILabel, context: Context) {}
 }
 
+/// Labels that come and go in one pass, every few display frames: the picture still has what the tree has not.
+struct Blinks: UIViewRepresentable {
+    let remove: Bool
+    final class V: UIView {
+        var remove = false
+        var frames = 0, link: CADisplayLink?
+        let label = UILabel(frame: CGRect(x: 20, y: 300, width: 300, height: 40))
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            link?.invalidate()
+            guard window != nil else { return }
+            (label.text, label.font) = (remove ? "secret removed" : "secret hidden", .boldSystemFont(ofSize: 24))
+            addSubview(label)
+            link = CADisplayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
+        // On for 3, 4 or 5 frames, off as long: the frame is due after 50 ms, so in the pass of a change now and then.
+        @objc func tick() {
+            frames += 1
+            guard frames % (3 + frames / 40 % 3) == 0 else { return }
+            if label.superview != nil, !label.isHidden { Runner.onLeave?() }
+            if remove { if label.superview == nil { addSubview(label) } else { label.removeFromSuperview() } } else { label.isHidden.toggle() }
+        }
+    }
+    func makeUIView(context: Context) -> V { let v = V(); v.remove = remove; return v }
+    func updateUIView(_ v: V, context: Context) {}
+}
+
 /// Content outside text and image views: an image on a layer, a drawn copy of a view, a label's layer without the label.
 struct LayerContent: UIViewRepresentable {
     final class V: UIView {
@@ -123,6 +153,10 @@ struct LayerContent: UIViewRepresentable {
             image.frame = CGRect(x: 20, y: 100, width: 200, height: 40)
             image.contents = Gallery.picture.cgImage
             layer.addSublayer(image)
+            let gradient = UIView(frame: CGRect(x: 20, y: 600, width: 240, height: 40)), stencil = UILabel(frame: CGRect(x: 0, y: 0, width: 240, height: 40))
+            (stencil.text, stencil.font) = ("secret stencil", .boldSystemFont(ofSize: 24))
+            (gradient.backgroundColor, gradient.mask) = (.red, stencil)
+            addSubview(gradient)
             let own = UIView(frame: CGRect(x: 20, y: 200, width: 200, height: 40))
             own.layer.contents = Gallery.picture.cgImage
             addSubview(own)
@@ -150,16 +184,31 @@ final class Runner {
     init(_ w: UIWindow) { window = w }
 
     @MainActor func run() async {
-        for page in 0..<11 {
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, _ in self?.pass() }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        for page in 0..<14 {
             window.rootViewController?.dismiss(animated: false)
-            window.rootViewController = UIHostingController(rootView: Gallery(page: page))
+            window.rootViewController = page == 13 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 24 : 4) {
+            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 40 : 4) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)
-                shoot("\(page)-\(shot)")
+                // Where content leaves in one pass, every other frame is due in that pass; the others at any time, and
+                // the pass that decides is that of a change now and then.
+                let name = "\(page)-\(shot)"
+                if page > 10, page < 13, shot % 2 == 0 {
+                    due = "wait"
+                    Self.onLeave = { [weak self] in self?.due = name; Self.onLeave = nil }
+                } else {
+                    due = name
+                }
+                if page == 13 {
+                    if shot % 2 == 1 { try? await Task.sleep(nanoseconds: UInt64(shot) * 2_000_000) }
+                    window.rootViewController = words("secret root \(shot)")
+                }
+                while due != nil { try? await Task.sleep(nanoseconds: 5_000_000) }
             }
         }
         try? log.joined(separator: "\n").write(to: Self.docs.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
@@ -174,22 +223,52 @@ final class Runner {
         return String(format: "y %.1f shown %.1f, opacity %.3f shown %.3f, keys %@", l.position.y, p?.position.y ?? -1, l.opacity, p?.opacity ?? -1, (l.animationKeys() ?? []).joined(separator: ","))
     }
 
-    @MainActor func shoot(_ name: String) {
+    /// The frame to take, as soon as the planner lets it.
+    var due: String?
+    static var onLeave: (() -> Void)?
+    var shown: Set<Substring> = []
+
+    func words(_ text: String) -> UIViewController {
+        let v = UIViewController(), l = UILabel(frame: CGRect(x: 20, y: 200 + CGFloat(Int.random(in: 0..<8)) * 50, width: 340, height: 40))
+        (l.text, l.font, v.view.backgroundColor) = (text, .boldSystemFont(ofSize: 24), .white)
+        v.view.addSubview(l)
+        return v
+    }
+
+    /// Every pass of the main run loop, after the commit, as the recorder's.
+    func pass() {
+        guard let name = due, name != "wait" else { return }
+        let plan = planner.plan(window)
+        if plan == .again { return }
+        due = nil
+        shoot(name, plan)
+    }
+
+    /// Every layer, to find what drew a leak.
+    func tree(_ l: CALayer, _ depth: Int) -> String {
+        let f = l.convert(l.bounds, to: window.layer)
+        let own = String(repeating: " ", count: depth) + "\(type(of: l)) \(l.delegate.map { "\(type(of: $0))" } ?? "") \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))\(l.contents == nil ? "" : " contents")\(l.isHidden ? " hidden" : "")\n"
+        return own + (l.mask.map { String(repeating: " ", count: depth) + "mask:\n" + tree($0, depth + 1) } ?? "") + (l.sublayers ?? []).map { tree($0, depth + 1) }.joined()
+    }
+
+    func shoot(_ name: String, _ plan: OuoMaskPlan) {
         var rects: [CGRect] = []
-        switch planner.plan(window) {
+        switch plan {
         case .mask(let r): rects = r
-        case .wait: log.append("\(name) wait"); return
+        case .wait, .again: log.append("\(name) wait"); return
         case .drop: log.append("\(name) drop \(text(window.layer) ?? "")"); return
         @unknown default: return
         }
-        guard let s = capturer.snapshot(window: window, tree: ViewNode(className: "", frameInWindow: .zero), rects: rects) else { return }
+        guard let s = capturer.snapshot(window: window, rects: rects) else { return }
         let masked = UIGraphicsImageRenderer(size: s.bounds.size).image { c in
             UIImage(cgImage: s.image).draw(in: s.bounds)
             UIColor.black.setFill()
             rects.forEach { c.fill($0) }
         }
         try? masked.pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-masked.png"))
-        try? UIImage(cgImage: s.image).pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-raw.png"))
+        // One a screen, to show that the reader reads.
+        if shown.insert(name.prefix { $0 != "-" }).inserted { try? UIImage(cgImage: s.image).pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-raw.png")) }
+        if name.hasSuffix("-1") { try? tree(window.layer, 0).write(to: Self.docs.appendingPathComponent("\(name)-tree.txt"), atomically: true, encoding: .utf8) }
         log.append("\(name) mask \(rects.count) \(text(window.layer) ?? "")")
 
     }

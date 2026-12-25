@@ -12,7 +12,6 @@ final class ScreenCapturer {
     /// Main-thread result: the raw (unredacted) frame and everything needed to redact it later.
     struct Snapshot {
         let image: CGImage
-        let tree: ViewNode
         /// What to paint black, window points.
         let rects: [CGRect]
         let bounds: CGRect
@@ -27,7 +26,7 @@ final class ScreenCapturer {
     private let logger: ReplayLogger
 
     init(rules: RedactionRules, maxLongestSide: Double, logger: ReplayLogger) {
-        self.planner = RedactionPlanner(rules: rules, mergeOverlapping: true)
+        self.planner = RedactionPlanner(rules: rules)
         self.maxLongestSide = CGFloat(maxLongestSide)
         self.logger = logger
     }
@@ -53,8 +52,8 @@ final class ScreenCapturer {
         ))
     }
 
-    /// The rectangles to mask, nil when the frame must be dropped (a masked view is moving).
-    func plan(_ tree: ViewNode, bounds: CGRect) -> [CGRect]? {
+    /// What to mask, nil when a masked view is moving.
+    func areas(_ tree: ViewNode, bounds: CGRect) -> [RedactionPlanner.Area]? {
         if logger.enabled {
             let unmatched = planner.unmatchedContentClasses(in: tree)
             if !unmatched.isEmpty, unmatched != lastUnmatched {
@@ -62,11 +61,11 @@ final class ScreenCapturer {
                 logger.log("redaction: unmatched content-like classes \(unmatched)")
             }
         }
-        return planner.rects(for: tree, window: bounds)
+        return planner.areas(for: tree, window: bounds)
     }
 
-    /// Main thread only (`drawHierarchy` requires it). `tree` and `rects` are from the same pass.
-    func snapshot(window: UIWindow, tree: ViewNode, rects: [CGRect]) -> Snapshot? {
+    /// Main thread only (`drawHierarchy` requires it). `rects` are from the same pass.
+    func snapshot(window: UIWindow, rects: [CGRect]) -> Snapshot? {
         let bounds = window.bounds
         guard bounds.width > 0, bounds.height > 0 else { return nil }
         let screenScale = window.screen.scale
@@ -89,7 +88,7 @@ final class ScreenCapturer {
         }
         UIGraphicsPopContext()
         guard let image = ctx.makeImage() else { return nil }
-        return Snapshot(image: image, tree: tree, rects: rects, bounds: bounds, scale: renderScale(for: bounds, screenScale: screenScale))
+        return Snapshot(image: image, rects: rects, bounds: bounds, scale: renderScale(for: bounds, screenScale: screenScale))
     }
 
 }

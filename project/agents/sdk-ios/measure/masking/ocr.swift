@@ -7,7 +7,6 @@ let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 var leaks = 0, read = 0, frames = 0
 for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) where f.pathExtension == "png" {
     let raw = f.lastPathComponent.hasSuffix("-raw.png")
-    if raw, !f.lastPathComponent.hasSuffix("-3-raw.png") { continue }
     let r = VNRecognizeTextRequest()
     r.recognitionLevel = .accurate
     r.usesLanguageCorrection = false
@@ -17,7 +16,7 @@ for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertie
     if raw { read += words.count; continue }
     frames += 1
     leaks += words.count
-    if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words)") }
+    if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words) at \((r.results ?? []).map { VNImageRectForNormalizedRect($0.boundingBox, i.width, i.height) }.map { "x \(Int($0.minX)) y \(i.height - Int($0.maxY)) \(Int($0.width))x\(Int($0.height)) of \(i.width)x\(i.height)" })") }
 }
 print("\(frames) masked frames, \(read) lines of text in the raw ones, \(leaks) readable after masking")
 exit(leaks == 0 && read > 0 ? 0 : 1)

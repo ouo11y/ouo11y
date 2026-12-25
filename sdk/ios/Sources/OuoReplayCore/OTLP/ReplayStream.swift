@@ -343,10 +343,12 @@ public final class ReplayStream {
 
     // MARK: input
 
-    /// One look at the screen. The adapter masks and encodes it; a look it refuses is dropped.
-    public func look(_ look: ReplayLook, at t: EpochMillis) {
+    /// One look at the screen. The adapter masks and encodes it; a look it refuses is dropped. False when it
+    /// was the same as the one before.
+    @discardableResult
+    public func look(_ look: ReplayLook, at t: EpochMillis) -> Bool {
         lock.withLock {
-            guard !ended else { return }
+            guard !ended else { return true }
             if needSegment || segmentDue(t) {
                 needSegment = true
                 adapter.requestKeyframe()
@@ -359,7 +361,7 @@ public final class ReplayStream {
                 logger.warn("frame dropped: \(error)")
                 // A masking failure is the format doing its job (PRV-8), not an SDK error.
                 if (error as? ReplayFormatError) != .maskingFailed { noteError() }
-                return
+                return true
             }
             if adapter.selfContainedSegments {
                 appendSegment(events)
@@ -367,6 +369,7 @@ public final class ReplayStream {
                 append(events)
                 keepOpen()
             }
+            return !events.isEmpty
         }
     }
 

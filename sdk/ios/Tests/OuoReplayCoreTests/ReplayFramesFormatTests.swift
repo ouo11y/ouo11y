@@ -164,7 +164,7 @@ import CoreGraphics
     private func strict(_ rules: RedactionRules = RedactionRules()) -> RedactionPlanner {
         var rules = rules
         rules.strict = true
-        return RedactionPlanner(rules: rules, mergeOverlapping: false)
+        return RedactionPlanner(rules: rules)
     }
 
     @Test func ASecureFieldIsMaskedWhateverTheOptionsAndOverridesSay() throws {

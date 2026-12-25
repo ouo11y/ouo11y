@@ -7,8 +7,7 @@ import OuoReplayCore
 enum ViewTreeBuilder {
     struct Walk {
         let tree: ViewNode
-        /// Layer animations running in the visible tree (Sentry defers a capture at 4 or more). A SwiftUI
-        /// layer met for the first time counts as so many: whether it moves is known at the next look.
+        /// Layer animations running in the visible tree (Sentry defers a capture at 4 or more).
         let animations: Int
     }
 
@@ -105,6 +104,18 @@ enum ViewTreeBuilder {
         return ["UIImageView"]
     }
 
+    /// What a layer is cut out by: a gradient or a colour in the shape of text shows that text. iOS 26 draws SwiftUI's
+    /// `foregroundStyle` gradients so, and UIKit apps do it with a label as a view's `mask`. The shape of a clip says nothing.
+    private static func stencil(_ layer: CALayer) -> [String] {
+        guard let mask = layer.mask else { return [] }
+        func kinds(_ l: CALayer) -> [String] {
+            let owner = (l.delegate as? UIView).map { names(of: type(of: $0)) }
+            let own = NSStringFromClass(type(of: l)).contains("CGDrawingLayer") ? ["SwiftUI.CGDrawingView"] : drawn(by: l)
+            return own + (owner.map { [$0.name] + $0.superclasses } ?? []) + (l.sublayers ?? []).flatMap(kinds)
+        }
+        return kinds(mask)
+    }
+
     private static func maskOverride(of view: UIView, names: (name: String, superclasses: [String]), detail: Detail) -> ViewNode.MaskOverride? {
         let named = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
         guard named != .mask, overrides.count > 0, let mask = overrides.object(forKey: view)?.boolValue else { return named }
@@ -124,21 +135,26 @@ enum ViewTreeBuilder {
         animations += keys.count
         let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
         let ownerNames = owner.map { names(of: type(of: $0)) }
-        return ViewNode(
+        var node = ViewNode(
             className: ownerNames?.name ?? drawingClass(layer),
-            superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer),
+            superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer) + stencil(layer),
             frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
             hidden: layer.isHidden,
             // At any opacity: SwiftUI starts a fade at 0.003, and the next frame may be on the screen already.
             alpha: opacity(layer) > 0 ? 1 : 0,
             accessibilityIdentifier: owner?.accessibilityIdentifier,
             animating: !keys.isEmpty,
-            moving: !layer.isHidden && (isSwiftUI(layer) ? movesInSwiftUI(layer, keys, animations: &animations) : moves(layer, keys)),
+            moving: !layer.isHidden && moves(layer, keys),
             children: children,
             secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
+        node.id = id(layer)
+        return node
     }
+
+    /// Of the layer, for a view too: a view and its lone layer are one thing.
+    private static func id(_ layer: CALayer) -> Int { Int(bitPattern: ObjectIdentifier(layer)) }
 
     private static func isSwiftUI(_ layer: CALayer) -> Bool {
         names(of: type(of: layer)).name.contains("SwiftUI") || layer.delegate.map { names(of: type(of: $0)).name.contains("SwiftUI") } ?? false
@@ -150,15 +166,6 @@ enum ViewTreeBuilder {
         if name.contains("CGDrawingLayer") { return "SwiftUI.CGDrawingView" }
         let plain = type(of: layer) == CALayer.self || layer is CAGradientLayer || layer is CATransformLayer || name == "CABackdropLayer"
         return plain && layer.contents == nil ? name : "SwiftUI._UIGraphicsView"
-    }
-
-    /// `moves`, for a layer SwiftUI places. Up to iOS 26 it moves the model on every frame, with no animation
-    /// and nothing in the presentation, and the render lags it: the layer is watched, like a scroll view. One
-    /// that was not watched yet counts as moving.
-    private static func movesInSwiftUI(_ layer: CALayer, _ keys: [String], animations: inout Int) -> Bool {
-        let motion = LayerMotion.look(layer, slack: LayerMotion.slack, now: ProcessInfo.processInfo.systemUptime)
-        if motion == .new { animations += 4 }
-        return motion != .still || moves(layer, keys)
     }
 
     private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
@@ -194,13 +201,9 @@ enum ViewTreeBuilder {
         let alpha = opacity(layer)
         let invisible = view.isHidden || (alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
-        // The view SwiftUI puts a UIKit view in moves the same way.
-        var moving = !view.isHidden && names.name.contains("SwiftUI") ? movesInSwiftUI(layer, keys, animations: &animations) : moves(layer, keys)
+        var moving = moves(layer, keys)
         // Scrolling moves content without an animation, and the screen shows the previous offset.
-        if let scroll = view as? UIScrollView {
-            if scroll.isDragging || scroll.isDecelerating { moving = true }
-            if !view.isHidden, LayerMotion.look(layer, slack: 0, now: ProcessInfo.processInfo.systemUptime) == .moving { moving = true }
-        }
+        if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating { moving = true }
         var children: [ViewNode] = []
         var truncated = false
         if !invisible {
@@ -223,10 +226,10 @@ enum ViewTreeBuilder {
            imageView.animationImages == nil, imageView.highlightedAnimationImages == nil {
             className = "UIView"
         }
-        return ViewNode(
+        var node = ViewNode(
             className: className,
             // Text a view draws in a layer of its own.
-            superclassNames: names.superclasses + drawn(by: layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
+            superclassNames: names.superclasses + drawn(by: layer) + stencil(layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
             frameInWindow: frame,
             hidden: view.isHidden,
             alpha: alpha,
@@ -238,78 +241,8 @@ enum ViewTreeBuilder {
             secure: secure,
             maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
-    }
-}
-
-/// Whether a layer is moving right now, when nothing on it says so. A programmatic scroll
-/// (`setContentOffset(_:animated: true)`) moves the offset from a display link, and SwiftUI up to iOS 26 moves
-/// its layers so: no animation, not dragging, not decelerating, the presentation layer equal to the model, yet
-/// the render lags the model by a frame, so text slid out from under its mask (found by the `pixel/video` leak
-/// measurement, in both pixel recorders). The layers a walk meets are sampled once per main run-loop pass (an
-/// observer before Core Animation's commit); one that moved within `settle` is moving, so masked content in it
-/// drops the frame. Main thread.
-enum LayerMotion {
-    enum State { case new, still, moving }
-
-    static let settle: TimeInterval = 0.1
-    /// Points a SwiftUI layer may shift within `settle`: a clock whose digits change width is not moving.
-    static let slack: CGFloat = 4
-
-    private final class Track {
-        let slack: CGFloat
-        var position: CGPoint, bounds: CGRect, transform: CATransform3D
-        var since: TimeInterval
-        var movedAt: TimeInterval?
-
-        init(_ layer: CALayer, slack: CGFloat, now: TimeInterval) {
-            self.slack = slack
-            (position, bounds, transform, since) = (layer.position, layer.bounds, layer.transform, now)
-        }
-
-        func sample(_ layer: CALayer, now: TimeInterval) {
-            let p = layer.position, b = layer.bounds, t = layer.transform
-            let shift = max(abs(p.x - position.x), abs(p.y - position.y), abs(b.minX - bounds.minX), abs(b.minY - bounds.minY), abs(b.width - bounds.width), abs(b.height - bounds.height))
-            let moved = shift > slack || !CATransform3DEqualToTransform(t, transform)
-            guard moved || now - since > settle else { return }
-            (position, bounds, transform, since) = (p, b, t, now)
-            if moved { movedAt = now }
-        }
-    }
-
-    private static let tracks = NSMapTable<CALayer, Track>.weakToStrongObjects()
-    private static var observer: CFRunLoopObserver?
-
-    static func look(_ layer: CALayer, slack: CGFloat, now: TimeInterval) -> State {
-        guard let track = tracks.object(forKey: layer) else {
-            tracks.setObject(Track(layer, slack: slack, now: now), forKey: layer)
-            installIfNeeded()
-            return .new
-        }
-        track.sample(layer, now: now)
-        guard let at = track.movedAt else { return .still }
-        return now - at < settle ? .moving : .still
-    }
-
-    /// Removes the run-loop observer and forgets every layer: capture stopped, nothing samples them until the
-    /// next walk installs it again.
-    static func stop() {
-        if let observer {
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
-            self.observer = nil
-        }
-        tracks.removeAllObjects()
-    }
-
-    /// One observer while capture runs (`stop()` removes it); the table's keys are weak, so a gone layer costs
-    /// nothing.
-    private static func installIfNeeded() {
-        guard observer == nil else { return }
-        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
-            let now = ProcessInfo.processInfo.systemUptime
-            for case let layer as CALayer in tracks.keyEnumerator().allObjects { tracks.object(forKey: layer)?.sample(layer, now: now) }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
-        observer = o
+        node.id = id(layer)
+        return node
     }
 }
 #endif
