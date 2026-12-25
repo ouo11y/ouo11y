@@ -101,9 +101,9 @@ Every event is counted in `ouo_datadog_events_total{event, translated}`.
 
 ### 7.1 `view`, `view_update`
 
-A state is taken in when its `_dd.document_version` is higher than the known one, or the same and it is a full `view` where the known one is an update: Android sends every tenth state and the last one twice, first as an update, and only the full one says that the session is over. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. The state is kept until the view is quiet for `view_idle`, also after it was reported. When the bridge does not have it (after a restart, or when a view goes on after that) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view; a partial end waits for one until `view_idle`.
+A state is taken in when its `_dd.document_version` is higher than the known one, or the same and it is a full `view` where the known one is an update: Android sends every tenth state and the last one twice, first as an update, and only the full one says that the session is over. A `view_update` (the default on mobile) holds only what changed and is merged into the known state. The state is kept until the view is quiet for `view_idle`, also after it was reported. When the bridge does not have all of it (after a restart, when a view goes on after that, or when an update skips a version, as Android's often do) the record is marked `ouo.datadog.view.partial = true` until the SDK sends a full view, which holds everything. A partial end waits for that view until `view_idle`.
 
-An update that arrives after a newer one is not taken in: the bridge cannot tell which of its values are older. What only it said is missing, without a mark, until the next full view. The bridge cannot see the gap either, because Android skips versions in normal use.
+An update that arrives after a newer one is not taken in: the bridge cannot tell which of its values are older. The gap it left has marked the state as partial already.
 
 | When | Record |
 |---|---|

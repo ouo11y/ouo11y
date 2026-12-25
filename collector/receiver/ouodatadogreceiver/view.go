@@ -55,7 +55,7 @@ type viewData struct {
 	Privacy struct {
 		ReplayLevel str `json:"replay_level"`
 	} `json:"privacy"`
-	partial bool // built from updates only: the bridge does not have the view they change
+	partial bool // the bridge does not have all updates since the last full view
 }
 
 type counter struct {
@@ -118,12 +118,15 @@ func (t *translator) view(r *record, line []byte, start float64, leaving bool) (
 	if v.version > 0 && version <= v.version && (version < v.version || !full || v.full) {
 		return nil // a state the bridge already has, or a later one
 	}
+	skipped := version > v.version+1 // Android does; the next full view tells what those said
 	if version > v.version || version == 0 {
 		v.reported = false
 	}
 	v.version, v.full = version, full
 	if v.data == nil || full {
 		v.data = &viewData{partial: !full}
+	} else if skipped {
+		v.data.partial = true
 	}
 	_ = decode(line, v.data) // the line was read before
 	size := v.data.bound()

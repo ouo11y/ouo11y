@@ -360,6 +360,29 @@ func TestWholeViewRepeatsAnUpdate(t *testing.T) {
 	got.one(t, "datadog.view")
 }
 
+// Android skips versions; what those said is only in the next full view.
+func TestSkippedVersion(t *testing.T) {
+	update := strings.Replace(viewEvent("android", 7, `,"is_active":false,"time_spent":1000000`, ""), `"view"`, `"view_update"`, 1)
+	whole := viewEvent("android", 7, `,"is_active":false,"action":{"count":3}`, "")
+	for name, tc := range map[string]struct {
+		last string
+		want map[string]any
+	}{
+		"the whole view comes": {whole, map[string]any{"ouo.datadog.view.action_count": 3, "ouo.datadog.view.partial": nil}},
+		"it does not":          {"", map[string]any{"ouo.datadog.view.action_count": 1, "ouo.datadog.view.partial": true}},
+	} {
+		tr := newTestTranslator()
+		got := tr.send("rum", viewEvent("android", 5, `,"action":{"count":1}`, ""))
+		got.logs = append(got.logs, tr.send("rum", update).logs...)
+		if tc.last != "" {
+			got.logs = append(got.logs, tr.send("rum", tc.last).logs...)
+		}
+		got.add(tr.sweep(testNow.Add(time.Hour)))
+		t.Log(name)
+		wantAttrs(t, got.one(t, "datadog.view").Attributes(), tc.want)
+	}
+}
+
 // Android writes a state as an update and then, with the same version, in full.
 func TestUpdateThenFullView(t *testing.T) {
 	full := strings.Replace(viewEvent("android", 7, `,"is_active":false`, ""), `"`+sid+`"`, `"`+sid+`","is_active":false`, 1)
