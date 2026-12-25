@@ -16,8 +16,8 @@ PKG
   xcodebuild -quiet -scheme Bench -configuration Debug -destination "generic/platform=iOS Simulator" -derivedDataPath "$B/dd" ARCHS=arm64 ENABLE_DEBUG_DYLIB=NO build
   rm -rf "$APP"; mkdir -p "$APP"; cp "$B/dd/Build/Products/Debug-iphonesimulator/Bench" "$APP/"
   sed "s/__BUNDLE_ID__/$ID/" "$PLIST" > "$APP/Info.plist"
-  codesign --force --sign - "$APP"
-  rm -rf "$B/new"; mkdir -p "$B/new"; cp -R "$APP" "$B/new/"; sh "$W/../stamp.sh" "$B/new/Masking.app"
+  rm -rf "$B/new"; mkdir -p "$B/new"; cp -R "$APP" "$B/new/"
+  sh "$W/../stamp.sh" "$B/new/Masking.app"; sh "$W/../stamp.sh" "$APP" 16.0
   exit 0
 fi
 U=$2; OUT=$3; rm -rf "$OUT"; mkdir -p "$OUT"; BAD=0

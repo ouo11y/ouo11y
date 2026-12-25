@@ -1,9 +1,9 @@
 #!/bin/sh
-# SwiftPM writes the deployment target of an executable as its SDK version, and iOS picks behaviour by that number: an
+# SwiftPM of Xcode 27 writes the deployment target of an executable as its SDK version (Xcode 26 the real one), and iOS picks behaviour by that number: an
 # app "of the iOS 16 SDK" gets the SwiftUI drawing of old apps. This writes the SDK of the Xcode in use, as an app has it.
-#   stamp.sh <simulator .app with a Bench>
+#   stamp.sh <simulator .app with a Bench> [another SDK version]
 set -eu
-V=$(xcrun --sdk iphonesimulator --show-sdk-version); X="$1/Bench"
+V=${2:-$(xcrun --sdk iphonesimulator --show-sdk-version)}; X="$1/Bench"
 MIN=$(vtool -show-build "$X" | awk '/minos/ { print $2 }')
 vtool -set-build-version iossim "$MIN" "$V" -replace -output "$X.new" "$X" 2>/dev/null
 mv "$X.new" "$X"; chmod +x "$X"; codesign --force --sign - "$1"

@@ -64,7 +64,7 @@ Up to iOS 18, and in an app built with an older SDK, `SwiftUI._UIGraphicsView` a
 
 ## Which SDK an app is of
 
-iOS picks SwiftUI's drawing by the SDK version **in the binary**, not by the iOS version. SwiftPM writes the deployment target there for an executable (`vtool -show-build App/Bench`: `sdk 16.0`), so a harness built with it runs as an old app and never shows the layers without a view. `measure/stamp.sh` writes the real one. The gallery runs in both forms, on the same iOS. An app target of Xcode and the UIKit tests have the right number by themselves.
+iOS picks SwiftUI's drawing by the SDK version **in the binary**, not by the iOS version. SwiftPM of Xcode 27 writes the deployment target there for an executable (`vtool -show-build App/Bench`: `sdk 16.0`), so a harness built with it runs as an old app and never shows the layers without a view. SwiftPM of Xcode 26 writes the real one (`26.5` in CI). Set it, do not assume it: `measure/stamp.sh`. The gallery runs in both forms, on the same iOS. An app target of Xcode and the UIKit tests have the right number by themselves.
 
 ## Edges
 

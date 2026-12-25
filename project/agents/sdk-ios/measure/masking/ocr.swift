@@ -1,18 +1,26 @@
 // Reads the gallery's pictures with Vision: every word found in a masked one is a leak; a raw one per screen shows the reader works.
 //   swift ocr.swift <documents folder>
 import AppKit
+import CryptoKit
 import Vision
 
 let dir = URL(fileURLWithPath: CommandLine.arguments[1])
+// Most frames are the same picture as another one: each picture is read once.
+var seen: [SHA256.Digest: (words: [String], at: [String])] = [:]
 var black = 0, leaks = 0, read = 0, frames = 0
 for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) where f.pathExtension == "png" {
     let raw = f.lastPathComponent.hasSuffix("-raw.png")
-    let r = VNRecognizeTextRequest()
-    r.recognitionLevel = .accurate
-    r.usesLanguageCorrection = false
     guard let i = NSImage(contentsOf: f)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-    try VNImageRequestHandler(cgImage: i).perform([r])
-    let words = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.lowercased().contains("s") || $0.rangeOfCharacter(from: .decimalDigits) != nil }.filter { $0.count > 2 }
+    let digest = SHA256.hash(data: try Data(contentsOf: f))
+    if seen[digest] == nil {
+        let r = VNRecognizeTextRequest()
+        r.recognitionLevel = .accurate
+        r.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: i).perform([r])
+        let found = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.lowercased().contains("s") || $0.rangeOfCharacter(from: .decimalDigits) != nil }.filter { $0.count > 2 }
+        seen[digest] = (found, (r.results ?? []).map { VNImageRectForNormalizedRect($0.boundingBox, i.width, i.height) }.map { "x \(Int($0.minX)) y \(i.height - Int($0.maxY)) \(Int($0.width))x\(Int($0.height)) of \(i.width)x\(i.height)" })
+    }
+    let (words, at) = seen[digest]!
     if raw { read += words.count; continue }
     frames += 1
     // Ordinary screens (20 and up) stay a picture: with every text and image masked they are at 7 to 21 % black.
@@ -26,7 +34,7 @@ for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertie
         if share > 25 { black += 1; print("BLACK \(f.lastPathComponent): \(share) %") }
     }
     leaks += words.count
-    if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words) at \((r.results ?? []).map { VNImageRectForNormalizedRect($0.boundingBox, i.width, i.height) }.map { "x \(Int($0.minX)) y \(i.height - Int($0.maxY)) \(Int($0.width))x\(Int($0.height)) of \(i.width)x\(i.height)" })") }
+    if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words) at \(at)") }
 }
 print("\(frames) masked frames, \(read) lines of text in the raw ones, \(leaks) readable after masking")
 exit(leaks == 0 && black == 0 && read > 0 ? 0 : 1)
