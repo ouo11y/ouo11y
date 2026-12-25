@@ -1,0 +1,43 @@
+# 2026-12-25: the native iOS SDK
+
+## What was done
+
+- `OuoSDK` was rewritten on the client SDK spec ([ADR-0034](../../../../docs/adr/0034-ios-sdk.md)): sessions, sampling, consent, `beforeSend`, crashes, hangs, vitals, screens, taps, `URLSession`, spans, logs, feedback, replay. Swift and Objective-C, iOS 15, no dependency. A breaking 0.4; the [README](../../../../sdk/ios/README.md) has the migration table.
+- Replay goes to `/v1/logs` only; the uploader for `/v1/replay/chunks` is deleted (N105, iOS part). It survives a crash, and SwiftUI is masked where iOS 26 and later draw it.
+- `tests/e2e/mobile-conformance/ios`: a UIKit and a SwiftUI golden app and their driver, on the checker of the Android pull request (N101).
+- N84, N87 and N108 are closed. CI runs the Swift suite in parallel and the masking tests on a simulator.
+
+## What was verified, and how
+
+Numbers are in the [report](../reports/ios-sdk.html).
+
+| What | Where |
+|---|---|
+| All test bundles; thread and address sanitizer | macOS |
+| All test bundles, also with the thread sanitizer | iOS 27.0 simulator |
+| Conformance, 21 of 21 checks for each app | Release, env `sdk-swift` |
+| Masking read by OCR; ouo with Sentry, Firebase and opentelemetry-swift; soak; overhead | iOS 27.0 simulator |
+| `@ouo11y/react-native`: Vitest, `tsc`, its iOS module built in a blank Expo app in Release | not run on a device |
+
+## Bugs the simulator runs found, all fixed
+
+- SwiftUI text and images were readable in the replay of an app built with the SDK of iOS 26 or later. **`@ouo11y/react-native` 0.4.0 has this leak** for SwiftUI content and needs a release.
+- A crash lost the last seconds of its replay.
+- What a crash left was not sent when the next session does not record.
+- Feedback chose its screenshot flag before the session could change (N84).
+
+## Choices
+
+- The kill switch from the server is not built: no response for it is specified.
+- ouo started after Sentry does not see a signal crash. It is documented and logged, not worked around: that would need a Mach exception port that competes with Sentry's.
+- Dependencies: none in the package. The coexistence harness builds against Sentry, Firebase and opentelemetry-swift because those are what it tests.
+
+## Not verified
+
+- No physical iPhone (N51, battery), and no iOS but 27.0.
+- Conformance, coexistence, OCR, soak and overhead run by hand.
+
+## Next
+
+- Merge the Android pull request first: it brings the checker the iOS driver uses.
+- [PR 205](https://github.com/ouo11y/ouo11y/pull/205) can be closed; its test fixes are here. [PR 139](https://github.com/ouo11y/ouo11y/pull/139) then releases 0.4.0.

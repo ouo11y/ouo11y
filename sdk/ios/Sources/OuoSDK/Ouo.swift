@@ -184,6 +184,8 @@ public final class Ouo: NSObject {
     @discardableResult
     public static func feedback(_ message: String, contact: String? = nil, screenshot: Bool = false) -> String? {
         value("feedback", nil) { r in
+            // First: this may start a new session, which may not record.
+            r.core.activity()
             let recording = screenshot && (r.replay?.isRecording ?? false)
             let id = r.core.feedback(message: message, contact: contact, screenshot: recording)
             // After the record: the frame is the screen the feedback is about.

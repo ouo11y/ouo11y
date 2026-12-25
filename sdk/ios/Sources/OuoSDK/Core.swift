@@ -440,7 +440,7 @@ final class Core: @unchecked Sendable {
         }
         if screenshot { a["ouo.feedback.screenshot"] = true }
         locked {
-            // First: after an idle timeout this rotates, so the record lands on the session it is about.
+            // After an idle timeout this rotates, so the record lands on the session it is about.
             session.touch()
             emitLocked("feedback", a, at: hooks.now(), body: a["ouo.feedback.message"]?.text)
         }

@@ -6,3 +6,4 @@
 - **Never run two `swift test` in one package folder**: the second waits for the `.build` lock and looks like a hang. Use `--scratch-path` for sanitizer builds.
 - **Sanitizers** (`swift build --build-tests --sanitize=thread --scratch-path .build/san-thread`, then `swift test --skip-build` with the same flags): `SegfaultIsWrittenWithFramesAndImagesAndTheProcessStillDies` fails under TSan and ASan only, because their own SIGSEGV handler runs after ours and ends the probe with `abort` (signal 6). The report itself is written.
 - **SwiftPM exits with 66** when TSan reported anything, even with every test green: look for `WARNING: ThreadSanitizer` in the log.
+- **On the simulator TSan ends the process at the first report**, so xcodebuild restarts the bundle and the count of tests drops. Run it one bundle at a time (`-only-testing:<bundle>`) and read the log for `WARNING: ThreadSanitizer` and `Restarting`.
