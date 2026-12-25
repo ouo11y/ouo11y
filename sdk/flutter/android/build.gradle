@@ -30,8 +30,7 @@ android {
     }
 
     sourceSets {
-        main.java.srcDirs += ['src/main/kotlin', 'vendor']
-        test.java.srcDirs += ['src/test/kotlin']
+        main.kotlin.srcDirs += ['vendor']
     }
 
     testOptions {
