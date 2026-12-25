@@ -53,6 +53,8 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
         /// the rectangles black off the main thread, so masking is the frames recorder's exactly.
         /// Nil: the spike's behaviour, Sentry's own masking.
         public var plan: ((UIView) -> OuoMaskPlan)?
+        /// Asked right after a render: whether the plan still holds. If not, the picture is dropped.
+        public var confirm: ((UIView) -> Bool)?
 
         public init(
             maskAllText: Bool = true,
@@ -66,7 +68,8 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             enableViewRendererV2: Bool = true,
             enableFastViewRendering: Bool = false,
             directory: URL = SentryCoreRecorder.defaultDirectory,
-            plan: ((UIView) -> OuoMaskPlan)? = nil
+            plan: ((UIView) -> OuoMaskPlan)? = nil,
+            confirm: ((UIView) -> Bool)? = nil
         ) {
             self.maskAllText = maskAllText
             self.maskAllImages = maskAllImages
@@ -80,6 +83,7 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             self.enableFastViewRendering = enableFastViewRendering
             self.directory = directory
             self.plan = plan
+            self.confirm = confirm
         }
     }
 
@@ -279,18 +283,22 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             return
         }
         settling = nil
-        guard case .mask(let rects) = decision else {
-            if decision == .drop { onDrop?() }
+        var rects: [CGRect] = [], drawn: UIImage?
+        if case .mask(let planned) = decision {
+            (rects, drawn) = (planned, renderer.render(view: rootView))
+            if let confirm = options.confirm, !confirm(rootView) { drawn = nil }
+        }
+        guard let image = drawn else {
+            if decision != .wait { onDrop?() }
             onCapture?(OuoCaptureTiming(mainThread: ProcessInfo.processInfo.systemUptime - t0, background: 0))
             scheduleNextScreenshot(after: CapturePacing.captureDeferralInterval, from: Date())
             cutSegmentIfDue(now)
             return
         }
         let size = rootView.bounds.size
-        let image = renderer.render(view: rootView)
         let mainThread = ProcessInfo.processInfo.systemUptime - t0
         processingScreenshot = true
-        maskQueue.dispatchAsync { [weak self, replayMaker] in
+        maskQueue.dispatchAsync { [weak self, replayMaker, rects] in
             let b0 = ProcessInfo.processInfo.systemUptime
             let masked = Self.paint(image, size: size, rects: rects)
             replayMaker.addFrameAsync(timestamp: now, maskedViewImage: masked, forScreen: nil)

@@ -13,11 +13,14 @@ import OuoReplaySentryCore
 /// - The walk reads the host's overrides from `ReplayMaskRegistry` and marks secure fields; the
 ///   planner applies the strict rules (PRV-6, PRV-7: a mask inside an unmasked subtree masks, a
 ///   secure field is always masked).
+/// - After the render, `confirm` looks once more: something may have begun to move while it drew.
 /// - No plan, no frame (PRV-8): a walk that raised, a masked view on a moving layer, a transition, or a screen that is not at
 ///   rest (`MaskAgreement`). Until it answers, `plan` is asked on every pass.
 final class ReplayMaskPlanner {
     private let planner: RedactionPlanner
     private var agreement = MaskAgreement()
+    /// What the last `.mask` covers.
+    private var decided: [RedactionPlanner.Area] = []
 
     init(rules: RedactionRules) {
         var strict = rules
@@ -35,18 +38,33 @@ final class ReplayMaskPlanner {
             agreement.reset()
             return .wait
         }
-        let detail = ViewTreeBuilder.Detail(masks: ReplayMaskRegistry.shared.snapshot())
-        var walked: ViewTreeBuilder.Walk?
-        let fault = OuoReplayCatch { walked = ViewTreeBuilder.walk(window, detail: detail) }
-        guard let walk = walked, fault == nil else {
+        guard let walk = walk(window) else {
             agreement.reset()
             return .drop
         }
-        switch agreement.look(planner.areas(for: walk.tree, window: window.bounds), now: now) {
+        let areas = planner.areas(for: walk.tree, window: window.bounds)
+        switch agreement.look(areas, now: now) {
         case .again: return .again
         case .drop: return .drop
-        case .mask(let rects): return .mask(rects)
+        case .mask(let rects):
+            decided = areas ?? []
+            return .mask(rects)
         }
+    }
+
+    /// Right after the render, on the main thread: whether the plan still holds. If not, the picture may show
+    /// masked text beside its rectangle, and is thrown away.
+    func confirm(_ view: UIView) -> Bool {
+        guard let window = view as? UIWindow ?? view.window, let walk = walk(window),
+              let areas = planner.areas(for: walk.tree, window: window.bounds) else { return false }
+        return MaskAgreement.same(areas, decided)
+    }
+
+    private func walk(_ window: UIWindow) -> ViewTreeBuilder.Walk? {
+        let detail = ViewTreeBuilder.Detail(masks: ReplayMaskRegistry.shared.snapshot())
+        var walked: ViewTreeBuilder.Walk?
+        let fault = OuoReplayCatch { walked = ViewTreeBuilder.walk(window, detail: detail) }
+        return fault == nil ? walked : nil
     }
 
     /// A push, pop, present or dismiss is running somewhere under `vc`.

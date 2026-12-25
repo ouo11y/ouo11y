@@ -106,7 +106,8 @@ final class OTLPReplayRecorder {
             let planner = ReplayMaskPlanner(rules: rules)
             let core = SentryCoreRecorder(options: .init(
                 directory: config.directory.appendingPathComponent("video-frames", isDirectory: true),
-                plan: { planner.plan($0) }
+                plan: { planner.plan($0) },
+                confirm: { planner.confirm($0) }
             ))
             if config.debug {
                 OuoSentryCoreLog.minimum = .debug
@@ -496,8 +497,17 @@ final class OTLPReplayRecorder {
             return
         }
         var snapshot: ScreenCapturer.Snapshot?
-        let renderFault = OuoReplayCatch { snapshot = self.capturer.snapshot(window: window, rects: rects) }
-        guard let snap = snapshot, renderFault == nil else {
+        var holds = false
+        let renderFault = OuoReplayCatch {
+            snapshot = self.capturer.snapshot(window: window, rects: rects)
+            // Once more, now that it is drawn: something may have begun to move meanwhile, and be beside its mask.
+            holds = self.capturer.areas(ViewTreeBuilder.walk(window, detail: detail).tree, bounds: bounds).map { MaskAgreement.same($0, areas ?? []) } ?? false
+        }
+        if !holds, renderFault == nil {
+            maskDrops += 1
+            logger.log("look \(reason.rawValue) dropped: a masked view moved while it was drawn (\(maskDrops) so far)")
+        }
+        guard holds, let snap = snapshot, renderFault == nil else {
             pacer.spent(ProcessInfo.processInfo.systemUptime - start, now: start)
             pacer.dropped(reason, now: start)
             if renderFault != nil { fault("render", renderFault) }

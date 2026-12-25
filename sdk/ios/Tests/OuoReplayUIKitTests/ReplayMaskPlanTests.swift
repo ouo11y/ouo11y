@@ -465,10 +465,10 @@ import OuoReplayCore
     }
 
     /// A toast, a menu, a card: at its end in the tree from the first moment, and still on the screen.
-    @Test(arguments: ["itself", "its container", "shrinks", "a layer"]) func TextThatLeavesTheWindowDropsTheFrame(_ how: String) async throws {
+    @Test(arguments: ["itself", "its container", "shrinks", "a layer", "scrolls"]) func TextThatLeavesTheWindowDropsTheFrame(_ how: String) async throws {
         ReplayMaskRegistry.shared.reset()
         let w = window()
-        let box = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 100)), text = label("Card ending 4242", CGRect(x: 10, y: 10, width: 200, height: 20))
+        let box = UIScrollView(frame: CGRect(x: 0, y: 100, width: 400, height: 100)), text = label("Card ending 4242", CGRect(x: 10, y: 10, width: 200, height: 20))
         if how == "a layer" { box.layer.addSublayer(text.layer) } else { box.addSubview(text) }
         w.rootViewController!.view.addSubview(box)
         #expect(rects(atRest(w)).count == 1)
@@ -477,6 +477,7 @@ import OuoReplayCore
             switch how {
             case "itself": text.frame.origin.x = 900
             case "shrinks": text.bounds.size = .zero // a scale of 0 is not animated: the text is gone at once
+            case "scrolls": box.contentOffset.x = 900
             default: box.frame.origin.x = 900
             }
         }
@@ -485,6 +486,27 @@ import OuoReplayCore
         #expect(atRest(w) == .drop)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         #expect(atRest(w) == .mask([]))
+    }
+
+    /// The picture takes 25 ms: what begins to move in that time is beside its mask in it.
+    @Test func APictureIsThrownAwayWhenMaskedTextMovedWhileItWasDrawn() {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let text = label("Card ending 4242", CGRect(x: 10, y: 100, width: 200, height: 20)), plain = UIView(frame: CGRect(x: 0, y: 300, width: 50, height: 50))
+        w.rootViewController!.view.addSubview(text)
+        w.rootViewController!.view.addSubview(plain)
+        let p = ReplayMaskPlanner(rules: RedactionRules())
+        #expect(p.plan(w, now: 0) == .again)
+        #expect(rects(p.plan(w, now: MaskAgreement.hold)).count == 1)
+        #expect(p.confirm(w))
+        UIView.animate(withDuration: 1) { plain.frame.origin.x = 200 }
+        #expect(p.confirm(w), "nothing masked moved")
+        text.frame.origin.y += 17
+        #expect(!p.confirm(w))
+        text.frame.origin.y -= 17
+        #expect(p.confirm(w))
+        UIView.animate(withDuration: 1) { text.frame.origin.y += 0.5 }
+        #expect(!p.confirm(w), "it is on its way")
     }
 
     /// With every group off, a view the app marked and a password are masked still, and so while they fade out.

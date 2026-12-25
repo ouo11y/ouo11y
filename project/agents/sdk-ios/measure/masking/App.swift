@@ -136,7 +136,7 @@ struct Jumps: View {
     var body: some View {
         VStack(spacing: 0) {
             switch kind {
-            case 7: Text("secret offset").offset(y: on ? 300 : 0).animation(.easeInOut(duration: 0.4), value: on)
+            case 7: Text("secret offset").offset(y: on ? 560 : 0).animation(.easeInOut(duration: 0.4), value: on)
             case 8: if on { Spacer(); Text("secret matched").matchedGeometryEffect(id: 1, in: space) } else { Text("secret matched").matchedGeometryEffect(id: 1, in: space); Spacer() }
             case 9: if on { Text("secret enters").transition(.move(edge: .top)) }; Spacer()
             default: if on { Text("secret fades").transition(.opacity) }; Spacer()
@@ -283,7 +283,7 @@ final class Runner {
     @MainActor func video(_ page: Int, _ kind: Int) async {
         window.rootViewController = UIHostingController(rootView: Gallery(page: kind))
         let planner = ReplayMaskPlanner(rules: RedactionRules())
-        let core = SentryCoreRecorder(options: .init(directory: Self.docs.appendingPathComponent("video"), plan: { planner.plan($0) }))
+        let core = SentryCoreRecorder(options: .init(directory: Self.docs.appendingPathComponent("video"), plan: { planner.plan($0) }, confirm: { planner.confirm($0) }))
         var files: [URL] = [], drops = 0
         core.onDrop = { drops += 1 }
         core.onSegment = { s in
@@ -373,6 +373,7 @@ final class Runner {
         @unknown default: return
         }
         guard let s = capturer.snapshot(window: window, rects: rects) else { return }
+        guard planner.confirm(window) else { log.append("\(name) drop moved while it was drawn"); return }
         let masked = UIGraphicsImageRenderer(size: s.bounds.size).image { c in
             UIImage(cgImage: s.image).draw(in: s.bounds)
             UIColor.black.setFill()
