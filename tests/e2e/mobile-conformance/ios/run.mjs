@@ -4,6 +4,7 @@
 //   eval "$(deploy/envs/ouo-env env <env>)"
 //   node tests/e2e/mobile-conformance/ios/run.mjs --udid <simulator> --ui uikit|swiftui
 //        [--only journey,crash] [--check C1.1] [--out dir] [--build] [--build-only] [--shared dir]
+//        [--recheck --run <id> --out <dir>]   (the checks again, on a finished run)
 //
 // `--build` generates the Xcode project (xcodegen) and builds both apps first. Boot the simulator
 // before: it must be your own, another session may use the others. Only `journey` touches the screen
@@ -19,7 +20,7 @@ import { parseArgs } from "node:util";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({ options: {
   udid: { type: "string" }, ui: { type: "string", default: "uikit" }, only: { type: "string" }, check: { type: "string" }, out: { type: "string" }, run: { type: "string" },
-  build: { type: "boolean" }, "build-only": { type: "boolean" }, shared: { type: "string", default: path.join(here, "..") }, port: { type: "string", default: "18328" },
+  build: { type: "boolean" }, "build-only": { type: "boolean" }, recheck: { type: "boolean" }, shared: { type: "string", default: path.join(here, "..") }, port: { type: "string", default: "18328" },
 } });
 const DERIVED = path.join(here, ".build/derived");
 const PRODUCTS = path.join(DERIVED, "Build/Products");
@@ -73,7 +74,8 @@ const SCENARIOS = {
     launch("rotate", "-reset", "YES");
     await sleep(5);
     home();
-    await sleep(65);
+    // 60 s in the background: a busy simulator tells the app about it seconds after the switch.
+    await sleep(80);
     launch("rotate");
     await sleep(5);
     await end();
@@ -123,7 +125,7 @@ const SCENARIOS = {
 /** The journey's Home screen as Muninn has it, read where the app showed content (C8.2). */
 async function masking() {
   const get = async (p) => {
-    const r = await fetch(`${process.env.OUO_MUNINN_URL}/api/v1/projects/demo${p}`, { headers: { authorization: `Bearer ${process.env.OUO_MUNINN_READ_TOKEN}` } });
+    const r = await fetch(`${process.env.OUO_MUNINN_URL}/api/v1/projects/demo${p}`, { headers: { authorization: `Bearer ${process.env.OUO_MUNINN_READ_TOKEN ?? "mrt_dev_0000000000000000"}` } });
     if (!r.ok) throw new Error(`${p}: ${r.status}`);
     return r;
   };
@@ -149,24 +151,28 @@ async function masking() {
 }
 
 const names = args.only?.split(",") ?? Object.keys(SCENARIOS);
-const proxy = spawn(process.execPath, [path.join(args.shared, "proxy.mjs"), "--run", RUN, "--log", path.join(OUT, "requests.jsonl"), "--port", args.port], { stdio: ["ignore", "ignore", "inherit"] });
 const observed = { crash_at: {}, skipped: {} };
+const proxy = args.recheck ? undefined : spawn(process.execPath, [path.join(args.shared, "proxy.mjs"), "--run", RUN, "--log", path.join(OUT, "requests.jsonl"), "--port", args.port], { stdio: ["ignore", "ignore", "inherit"] });
 try {
-  await sleep(1);
-  if (proxy.exitCode !== null) throw new Error(`the proxy did not start on port ${args.port}`);
-  simctl("install", args.udid, path.join(PRODUCTS, "Release-iphonesimulator", `${NAME}.app`));
+  if (proxy) {
+    await sleep(1);
+    if (proxy.exitCode !== null) throw new Error(`the proxy did not start on port ${args.port}`);
+    simctl("install", args.udid, path.join(PRODUCTS, "Release-iphonesimulator", `${NAME}.app`));
+    console.log(`run ${RUN}, files in ${OUT}`);
+  }
   for (const s of names) {
-    console.log(`${new Date().toISOString().slice(11, 19)} ${s}`);
-    await SCENARIOS[s]();
+    if (proxy) {
+      console.log(`${new Date().toISOString().slice(11, 19)} ${s}`);
+      await SCENARIOS[s]();
+    }
     const at = path.join(OUT, `crash_at_${s}`);
     if (existsSync(at)) observed.crash_at[s] = Number(readFileSync(at, "utf8"));
   }
 } finally {
-  proxy.kill();
+  proxy?.kill();
 }
 if (names.includes("journey")) observed.masking = await masking();
 writeFileSync(path.join(OUT, "observed.json"), JSON.stringify(observed, null, 2));
-console.log(`run ${RUN}, files in ${OUT}`);
 const check = spawn(process.execPath, [path.join(args.shared, "check.mjs"), "--platform", "ios", "--run", RUN, "--observed", path.join(OUT, "observed.json"),
   "--proxy-log", path.join(OUT, "requests.jsonl"), "--out", path.join(OUT, "result.json"), ...(args.check ? ["--only", args.check] : [])], { stdio: "inherit" });
 check.on("exit", (code) => process.exit(code ?? 1));

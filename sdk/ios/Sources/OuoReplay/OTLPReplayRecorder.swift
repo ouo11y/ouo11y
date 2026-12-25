@@ -158,17 +158,21 @@ final class OTLPReplayRecorder {
         Self.whenNoneEnding { [weak self] in self?.begin() }
     }
 
-    private func begin() {
-        guard !stopped else { return }
-        // The stream a kill left open ends first (RPL-20), then what earlier runs queued is sent.
-        // On the queue, so before any chunk of this process.
-        let previousExit = options.previousExit
+    /// The stream a kill left open ends first (RPL-20), then what earlier runs queued is sent.
+    /// On the queue, so before any chunk of this process.
+    static func recover(_ config: OuoReplayConfig, delivery: ReplayDelivery, store: FileReplayStateStore) {
+        let previousExit = config.otlp.previousExit
         let directory = config.directory
-        Self.queue.async { [delivery, store] in
+        queue.async {
             ReplayFolder.removeRetiredFiles(in: directory)
             ReplayStream.endOpenStream(store: store, sink: delivery, reason: previousExit)
             delivery.drain {}
         }
+    }
+
+    private func begin() {
+        guard !stopped else { return }
+        Self.recover(config, delivery: delivery, store: store)
         delivery.onLoss = { [weak self] streamId in
             // The reference on the main thread, the stream's lock on the queue.
             DispatchQueue.main.async {

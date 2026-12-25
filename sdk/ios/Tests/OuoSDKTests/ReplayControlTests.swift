@@ -16,6 +16,8 @@ import Testing
             recording = true
             calls.append("start \(c.sessionId()) \(c.otlp.bufferSeconds.map { "buffer \(Int($0))" } ?? "session")")
         }
+        var recovered: [ReplayEndReason] = []
+        func recover(_ c: OuoReplayConfig) { recovered.append(c.otlp.previousExit) }
         func stop(_ reason: ReplayEndReason) { recording = false; calls.append("stop \(reason.rawValue)") }
         func pause() { calls.append("pause") }
         func resume() { calls.append("resume") }
@@ -67,6 +69,7 @@ import Testing
         let (off, _) = make { $0.sampleRate = 0 }
         off.sessionChanged(session("a"))
         #expect(fake.take().isEmpty)
+        #expect(fake.recovered == [.backgroundKill, .backgroundKill], "what the last run left is sent all the same")
     }
 
     @Test func TheBufferIsSentOnce() {
@@ -87,6 +90,7 @@ import Testing
         r.open(crashed: true)
         #expect(fake.take() == ["start a session"])
         #expect(fake.last?.otlp.previousExit == .crash)
+        #expect(fake.recovered == [.crash])
         r.setAllowed(false)
         #expect(fake.take() == ["discard"])
         r.setAllowed(true)

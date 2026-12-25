@@ -137,7 +137,7 @@ import Testing
             s.flush()
         }
         #expect(s.isActive)
-        #expect(s.stats.stateFailures == 5)
+        #expect(s.stats.stateFailures == 10, "each open chunk, then each state")
         #expect(try sink.chunks().count == 5)
         s.end(reason: .stop)
         #expect(try sink.ended().count == 1)

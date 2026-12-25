@@ -251,8 +251,17 @@ final class MemoryStateStore: ReplayStateStore {
         return true
     }
 
+    var kept: [Int: ReplayUnsentChunk] = [:]
+
     func load() -> ReplayStreamState? { state }
-    func clear() { state = nil }
+    func keep(_ chunk: ReplayUnsentChunk, slot: Int) -> Bool {
+        guard !failing else { return false }
+        kept[slot] = chunk
+        return true
+    }
+    func release(slot: Int) { kept[slot] = nil }
+    func unsent() -> [ReplayUnsentChunk] { kept.sorted { $0.key < $1.key }.map(\.value) }
+    func clear() { (state, kept) = (nil, [:]) }
 }
 
 let testScope = ReplayScope(resource: [ReplayAttribute("service.name", "tests")], scopeVersion: "0.0.1", schemaUrl: "https://example.test/schema")

@@ -5,6 +5,7 @@ import OuoReplayCore
 /// What `ReplayControl` drives; the live one is `OuoReplay`.
 protocol ReplayDriver {
     func start(_ config: OuoReplayConfig)
+    func recover(_ config: OuoReplayConfig)
     func stop(_ reason: ReplayEndReason)
     func pause()
     func resume()
@@ -21,6 +22,7 @@ protocol ReplayDriver {
 
 struct LiveReplay: ReplayDriver {
     func start(_ config: OuoReplayConfig) { OuoReplay.start(config) }
+    func recover(_ config: OuoReplayConfig) { OuoReplay.recover(config) }
     func stop(_ reason: ReplayEndReason) { OuoReplay.stop(reason: reason) }
     func pause() { OuoReplay.pause() }
     func resume() { OuoReplay.resume() }
@@ -66,6 +68,7 @@ final class ReplayControl: @unchecked Sendable {
     private var allowed = false
     private var opened = false
     private var previousExit = ReplayEndReason.backgroundKill
+    private var recovered = false
     private var viewId = ""
     private var userPaused = false
     private var screenHidden = false
@@ -121,7 +124,7 @@ final class ReplayControl: @unchecked Sendable {
         onMain {
             self.previousExit = crashed ? .crash : .backgroundKill
             self.opened = true
-            self.startPending()
+            self.ready()
         }
     }
 
@@ -129,7 +132,7 @@ final class ReplayControl: @unchecked Sendable {
         onMain {
             guard next != self.allowed else { return }
             self.allowed = next
-            guard !next else { return self.startPending() }
+            guard !next else { return self.ready() }
             // Deleted, without an end record: nothing more may be sent (PRV-4).
             if self.active != nil { self.pendingStart = self.current }
             self.active = nil
@@ -226,6 +229,17 @@ final class ReplayControl: @unchecked Sendable {
         guard s.sampled ?? false else { return nil }
         if Sampling.sampled(s.id, rate: settings.sampleRate, salt: Sampling.replay) { return .session }
         return Sampling.sampled(s.id, rate: settings.onErrorSampleRate, salt: Sampling.replayOnError) ? .buffer : nil
+    }
+
+    /// What the previous run left goes out also when no session of this one records.
+    private func ready() {
+        if allowed, opened, !recovered {
+            recovered = true
+            var c = config
+            c.otlp.previousExit = previousExit
+            driver.recover(c)
+        }
+        startPending()
     }
 
     private func startPending() {

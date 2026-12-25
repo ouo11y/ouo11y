@@ -129,6 +129,15 @@ public enum OuoReplay {
         }
     }
 
+    /// Sends what an earlier run left: its queue, and the stream a crash or a kill left open
+    /// (`config.otlp.previousExit`). `start` does it too; this is for a launch that does not record.
+    public static func recover(_ config: OuoReplayConfig) {
+        onMain {
+            guard recorder == nil else { return }
+            OTLPReplayRecorder.recover(config, delivery: delivery(config), store: FileReplayStateStore(url: config.stateURL))
+        }
+    }
+
     /// Buffer mode (`buffer: { seconds }`): sends the ring and records on as a session.
     /// `trigger` is `error`, `crash`, `anr`, `hang` or `manual`; anything else counts as `manual`.
     /// Does nothing when no buffer is waiting.
@@ -215,6 +224,7 @@ public enum OuoReplay {
         }
     }
     public static func start(_ config: OuoReplayConfig) { warnOnce() }
+    public static func recover(_ config: OuoReplayConfig) { warnOnce() }
     public static func pause() { warnOnce() }
     public static func resume() { warnOnce() }
     public static var isRecording: Bool { false }
