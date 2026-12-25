@@ -131,9 +131,10 @@ import Testing
             #expect(start(Harness(), { $0.replay.enabled = true }))
             await use()
             await shutdown()
-            #expect(seen.isSuperset(of: ["start", "locked", "network", "span", "open", "recordEvent", "feedback", "replay"]))
+            let seams = lock.withLock { seen }
+            #expect(seams.isSuperset(of: ["start", "locked", "network", "span", "open", "recordEvent", "feedback", "replay"]))
 
-            for seam in seen.sorted() {
+            for seam in seams.sorted() {
                 Guard.inject = { s in if s == seam { NSException(name: .genericException, reason: "injected").raise() } }
                 _ = start(Harness(), { $0.replay.enabled = true })
                 await use()

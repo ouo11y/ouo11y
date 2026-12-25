@@ -58,6 +58,8 @@ Posted to `POST /v1/replay/chunks` exactly like rrweb chunks (gzip JSON, headers
 
 ## Validation (collector replay receiver and rum-api)
 
+> **Since iOS 0.4 and React Native 0.4** a recorder sends this content as `ouo-frames/3`: `ouo.replay.chunk` log records to the collector's `/v1/logs`, NDJSON lines (`frame`, `touch`) instead of one JSON object, retried under the OTLP rules ([sdk-spec](../../project/kb/opentelemetry/rum-semantic-conventions/sdk-spec.md) section 11, [muninn.md](muninn.md)). `POST /v1/replay/chunks`, `schema_version` and `seq` are the 0.3 wire.
+>
 > rum-api, the MVP Grafana plugin and the `ouoreplay` receiver/exporter were removed on 2026-11-15. The validation, storage, API and player sections below describe that MVP path and no longer run on `main`; mobile replay now travels as OTLP records to Muninn ([muninn.md](muninn.md), [ADR-0019](../adr/0019-collector-to-muninn.md)). The chunk, frame, chunking and capture rules above stay normative.
 
 Both reject with 400:
@@ -114,21 +116,7 @@ The Grafana plugin reads `kind` from the meta and mounts either rrweb-player or 
 
 ## Host API (iOS package)
 
-```swift
-import OuoReplay
-
-OuoReplay.start(OuoReplayConfig(
-    endpoint: URL(string: "http://localhost:8080")!,
-    sessionId: { currentSessionId },      // called on every chunk
-    mode: .auto,                          // .session, .navigation, .auto
-    frameInterval: 1.0,
-    maskText: true, maskImages: true, maskWebViews: true,
-    debug: false))
-OuoReplay.pause(); OuoReplay.resume(); OuoReplay.isRecording
-OuoReplay.sessionDidRotate(newId: String)   // flushes, resets seq to 0
-OuoReplay.screenDidChange()                 // the frame for a new screen in navigation mode
-OuoReplay.flush()
-```
+Native apps use `Ouo.replay` and `config.replay` ([sdk/ios](../../sdk/ios/README.md)). The React Native and Flutter plugins drive the recorder itself: `OuoReplay.start(OuoReplayConfig(projectId:projectToken:sessionId:otlp:))`, `pause()`, `resume()`, `stop(reason:)`, `capture(trigger:)`, `setViewId(_:)`, `flush(completion:)`.
 
 React Native: `initRUM({ replay: { enabled: true, mode: "auto" } })` starts it through the Expo module; `rum.replay.pause()/resume()/isRecording()` mirror the web API; the JS session manager calls `sessionDidRotate` on rotation.
 

@@ -98,8 +98,9 @@ Groups and names are those of `@ouo11y/react-native`; each option is documented 
 
 ## Behaviour worth knowing
 
-- **Sessions** end after 30 min without activity, 15 min in the background, or 4 h, and on `setUser` with
-  another user. A background launch (push, fetch) has none until the app is opened.
+- **Sessions** end after 30 min without activity, 15 min in the background, or 4 h. `setUser` keeps the
+  session and changes `user.id` from there on; call `restartSession()` too if two people must not share one.
+  A background launch (push, fetch) has none until the app is opened.
 - **Network**: `-[NSURLSessionTask resume]` is hooked, so completion handlers, delegates and `async` are all
   seen. Background sessions run in another process and are left alone.
 - **Taps** carry the `accessibilityIdentifier` or the view type, never a visible title. In SwiftUI use
