@@ -107,6 +107,29 @@ class HarmlessTest {
   }
 
   @Test
+  fun aStartThatFailsHalfWayLeavesNothing() {
+    val handler = Thread.getDefaultUncaughtExceptionHandler()
+    // The last thing `start` installs fails, after the crash handler.
+    val broken = object : android.app.Application() {
+      init {
+        attachBaseContext(app)
+      }
+
+      override fun getApplicationContext() = this
+
+      override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks?): Unit = throw IllegalStateException("injected")
+    }
+    assertFalse(Ouo.start(broken, config(b)))
+    assertFalse(Ouo.isRunning)
+    assertTrue(Thread.getDefaultUncaughtExceptionHandler() === handler)
+    useTheApp()
+    assertTrue(Ouo.start(app, config(b)))
+    Ouo.addEvent("after")
+    flush()
+    assertTrue(b.records().any { it.name == "after" })
+  }
+
+  @Test
   fun appHooksThatThrowAreTheAppsProblemOnly() {
     Ouo.start(app, config(b) {
       beforeSend = OuoBeforeSend { error("app") }

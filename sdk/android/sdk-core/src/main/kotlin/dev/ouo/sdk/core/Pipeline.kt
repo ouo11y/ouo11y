@@ -286,6 +286,7 @@ class Pipeline(
       return
     }
     for (key in EXCEPTION_TEXT) (a[key] as? String)?.let { a[key] = sanitizer.sanitizeText(it) }
+    urls(a)
     var text = body
     if (!internal && !skipHook) {
       val out = hook("log", name, text, a) ?: return drops.count("log", "before_send")
@@ -330,6 +331,7 @@ class Pipeline(
       a["session.id"] = s.id
       s.previousId?.let { a["session.previous_id"] = it }
       common(a, stamp.user ?: if (stamp.early) sessions().user() else null, emptyMap())
+      urls(a)
       // An error's message, as on an `exception`.
       record.statusMessage = sanitizer.sanitizeText(record.statusMessage)
       if (!s.sampled) return@post drops.count("span", "sampling")
@@ -343,6 +345,11 @@ class Pipeline(
       add(spans, encoder.span(record), false)
     }
     if (!posted) drops.count("span", "queue_full")
+  }
+
+  /** The one place they are sanitised, whoever recorded them: the SDK, `startSpan`, an OpenTelemetry instrumentation. */
+  private fun urls(a: MutableMap<String, Any>) {
+    for (key in URLS) (a[key] as? String)?.let { a[key] = sanitizer.sanitize(it) }
   }
 
   private fun common(a: MutableMap<String, Any>, user: User?, app: Attrs) {
@@ -492,6 +499,7 @@ class Pipeline(
   }
 
   private companion object {
+    val URLS = arrayOf("url.full", "http.url")
     val EXCEPTION_TEXT = arrayOf("exception.message", "exception.stacktrace")
     val PERSIST_AT_ONCE = setOf("ui.tap", "navigation", "exception")
     const val FLUSH_MS = 1_000L

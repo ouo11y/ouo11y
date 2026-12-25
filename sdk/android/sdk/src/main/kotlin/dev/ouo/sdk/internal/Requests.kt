@@ -1,6 +1,7 @@
 package dev.ouo.sdk.internal
 
 import dev.ouo.sdk.OuoRequest
+import dev.ouo.sdk.core.Consent
 import dev.ouo.sdk.core.LiveSpan
 import dev.ouo.sdk.core.Severity
 import dev.ouo.sdk.core.SpanIds
@@ -20,7 +21,8 @@ internal class Requests(private val i: Instance) {
   fun headers(live: LiveSpan, target: String): Map<String, String> {
     if (live.ids == SpanIds.INVALID || !s.propagateTo.matches(target)) return emptyMap()
     val h = linkedMapOf("traceparent" to live.ids.traceparent())
-    if (s.sessionBaggage) i.sessions.active()?.let { h["baggage"] = "session.id=${it.id}" }
+    // The session's id leaves the device only when the user agreed, as in the browser SDK.
+    if (s.sessionBaggage && i.pipeline.consent == Consent.GRANTED) i.sessions.active()?.let { h["baggage"] = "session.id=${it.id}" }
     return h
   }
 
@@ -28,7 +30,7 @@ internal class Requests(private val i: Instance) {
   fun end(live: LiveSpan, method: String, url: String, status: Int, error: Throwable?) {
     if (!live.recording) return
     val recorded = i.sanitizer.sanitize(url)
-    val a = linkedMapOf<String, Any>("http.request.method" to method, "url.full" to recorded, "http.response.status_code" to status.toLong())
+    val a = linkedMapOf<String, Any>("http.request.method" to method, "url.full" to url, "http.response.status_code" to status.toLong())
     if (error == null) live.set("http.response.status_code", status.toLong())
     else {
       a["error.type"] = error.javaClass.name

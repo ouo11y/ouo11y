@@ -314,4 +314,24 @@ class PipelineTest {
     assertFalse(raw.contains("canary1"))
     r.kill()
   }
+
+  /** The URLs an app or an OpenTelemetry instrumentation records are cleaned like the SDK's own, and the app's hook sees each once. */
+  @Test
+  fun everyUrlIsSanitisedWhoeverRecordedIt() {
+    val r = Rig(tmp.root).launch()
+    val t = Tracer(r.pipeline, r.clock) { it }
+    t.start("own", mapOf("url.full" to "https://a.test/p?token=canary1")).end()
+    t.start("late").apply {
+      set("http.url", "https://u:canary2@a.test/p")
+      end()
+    }
+    t.request("GET", "https://a.test/p?token=canary3").end()
+    r.pipeline.event("e", mapOf("url.full" to "https://a.test/p?token=canary4"))
+    r.sent()
+    val raw = r.collector.requests.joinToString { GZIPInputStream(it.body.inputStream()).readBytes().toString(Charsets.ISO_8859_1) }
+    assertTrue(raw.contains("token=REDACTED"))
+    assertTrue(raw.contains("REDACTED:REDACTED@a.test"))
+    assertFalse(raw.contains("canary"))
+    r.kill()
+  }
 }

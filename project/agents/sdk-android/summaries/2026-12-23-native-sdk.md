@@ -27,6 +27,19 @@ See the [report](../reports/android-sdk.html) for numbers.
 - A minified app with `compileSdk` below 35 did not build.
 - A long press that opens a screen was not recorded; feedback on a still screen had no frame.
 
+## What the review found, all fixed
+
+The reviewer broke the first version with probes; each is now a test (`MovedViewsTest`, `ComposeMaskTest`, `SdkTest`, `HarmlessTest`, `PipelineTest`, `ValuesTest`).
+
+- **Masks missed what Android draws elsewhere**: running view animations, removed views that fade out, views in an overlay, stretched lists (also under a finger that holds still), lazy items that fade out, Material chips, number pickers, custom views ([kb](../../../kb/client-sdk-android/replay/views-drawn-elsewhere.md)).
+- A denial did not delete an earlier run's replay when replay had not run yet, and `shutdown` while consent was pending sent what it held.
+- `propagateTo` compared text: `https://api.example.com@evil.example` matched. It compares scheme, host and port now.
+- A span's error message skipped URL sanitising and `beforeSend`.
+- `beforeSend` could run while the main thread waited for the session's lock.
+- Runs of one process overlapped: a start right after a `shutdown` waits, on the worker, until the run before it has ended. An old run's denial deleted the new run's crash report.
+- A crash the app's own handler swallowed was reported as the end of the process.
+- Nulls from Java threw, or counted as internal errors.
+
 ## Not verified
 
 - No physical phone, no app of a client. The overhead numbers are an emulator's.
@@ -34,6 +47,9 @@ See the [report](../reports/android-sdk.html) for numbers.
 - `release-android.yml` has not run on GitHub before this PR; nothing was published.
 - The React Native module was compiled, not run on a device, after the replay changes.
 - Compose: run on 1.7.6 with material3 1.3.1 only.
+- One ANR in the second soak is an open observation, not explained (report, section 4).
+- A view that was in a `ViewOverlay` before recording began, and pictures of views that transitions draw, are not masked (README, Privacy).
+- No CI job compiles the React Native module's Kotlin against these sources; it was done by hand in a host app.
 
 ## Next
 

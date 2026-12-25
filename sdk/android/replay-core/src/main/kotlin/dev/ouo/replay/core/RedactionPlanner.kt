@@ -104,6 +104,7 @@ data class RedactionRules(
       "android.widget.NumberPicker", "android.widget.SimpleMonthView", "android.widget.RadialTimePickerView",
       "android.widget.CalendarViewLegacyDelegate\$WeekView", "android.inputmethodservice.KeyboardView", "android.gesture.GestureOverlayView",
       "com.google.android.material.textfield.TextInputLayout", "com.google.android.material.appbar.CollapsingToolbarLayout",
+      "androidx.constraintlayout.utils.widget.MotionLabel", "androidx.pdf.view.PdfView", "androidx.ink.authoring.InProgressStrokesView",
     )
 
     /**

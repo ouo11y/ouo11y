@@ -81,12 +81,12 @@ class Tracer(private val pipeline: Pipeline, private val clock: Clock, private v
 
   // ---- requests ----
 
-  /** A request's span: `HTTP GET`, CLIENT. [url] is sanitised here. */
+  /** A request's span: `HTTP GET`, CLIENT. The pipeline sanitises `url.full`. */
   fun request(method: String, url: String): LiveSpan {
     val recorded = sanitize(url)
     val a = LinkedHashMap<String, Any>()
     a["http.request.method"] = method
-    a["url.full"] = recorded
+    a["url.full"] = url
     UrlSanitizer.parse(recorded)?.let {
       a["server.address"] = it.host
       a["url.scheme"] = it.scheme

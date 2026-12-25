@@ -6,6 +6,8 @@ plugins {
 
 kotlin {
   jvmToolchain(17)
+  // A null from Java must not throw in the app's code: `Settings.of` says what is missing.
+  compilerOptions { freeCompilerArgs.add("-Xno-param-assertions") }
 }
 
 dependencies {

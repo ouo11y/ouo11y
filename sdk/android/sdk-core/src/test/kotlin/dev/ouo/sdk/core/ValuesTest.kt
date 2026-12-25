@@ -101,8 +101,7 @@ class ValuesTest {
     assertFalse(problems.joinToString().contains("secret"))
     // Java can pass null where Kotlin does not.
     val constructor = OuoConfig::class.java.constructors.first()
-    val nulls = runCatching { constructor.newInstance(null, null, null, null) as OuoConfig }.getOrNull()
-    if (nulls != null) assertNull(Settings.of(nulls).first)
+    assertNull(Settings.of(constructor.newInstance(null, null, null, null) as OuoConfig).first)
     // An option it set to null has its default, and the SDK starts.
     val some = OuoConfig("https://a.test", "p", "t", "s")
     for (f in OuoConfig::class.java.fields) if (!f.type.isPrimitive && !java.lang.reflect.Modifier.isStatic(f.modifiers)) f.set(some, null)

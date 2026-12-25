@@ -128,6 +128,23 @@ class SdkTest {
     assertEquals(1, records("navigation").size)
   }
 
+  /** The session's id is the user's to give: no backend gets it while the answer is open. */
+  @Test
+  fun baggageWaitsForConsent() {
+    Ouo.start(app, config(b) {
+      consentRequired = true
+      sessionBaggage = true
+      propagateTo = listOf(b.url)
+    })
+    launch<FirstActivity>()
+    fun headers(): Map<String, String> = Ouo.startRequest("GET", b.url + "/api").let { r -> r.headers().also { r.cancel() } }
+    assertNull(headers()["baggage"])
+    Ouo.setConsent(true)
+    assertEquals("session.id=${Ouo.sessionId}", headers()["baggage"])
+    Ouo.setConsent(false)
+    assertNull(headers()["baggage"])
+  }
+
   @Test
   fun okHttpCallsAreSpansAndThePropagationIsListed() {
     val other = Backend()

@@ -3,7 +3,6 @@ package dev.ouo.sdk
 import android.content.Context
 import android.util.Log
 import android.view.View
-import java.util.Objects
 import dev.ouo.sdk.core.Consent
 import dev.ouo.sdk.core.Settings
 import dev.ouo.sdk.core.User
@@ -32,17 +31,13 @@ object Ouo {
 
   internal val instance: Instance? get() = current?.takeIf { !it.guard.disabled }
 
-  private inline fun <T> on(name: String, block: Instance.() -> T): T? = instance?.let { i ->
-    i.guard.run(name) {
-      try {
-        i.block()
-      } catch (e: NullPointerException) {
-        // Java gave null for something that has to be there: the call does nothing. What is only
-        // used on another thread is checked here first.
-        i.guard.hostFailed(name, e)
-        null
-      }
+  /** [required]: what Java may have given as null although it has to be there. Then the call does nothing, and it is no error of the SDK. */
+  private inline fun <T> on(name: String, vararg required: Any?, block: Instance.() -> T): T? = instance?.let { i ->
+    if (required.any { it == null }) {
+      i.guard.hostFailed(name, NullPointerException())
+      return@let null
     }
+    i.guard.run(name) { i.block() }
   }
 
   /** Starts the SDK. False when it stays off: the configuration cannot work, or something failed. True when it runs already. */
@@ -60,9 +55,15 @@ object Ouo {
       val app = context.applicationContext ?: context
       val i = Instance(app as android.app.Application, settings, last)
       i.tracer.external = { externalSpan?.invoke() }
-      i.start { gone -> synchronized(this) { if (current === gone) current = null } }
-      current = i
       last = i
+      try {
+        i.start { gone -> synchronized(this) { if (current === gone) current = null } }
+      } catch (t: Throwable) {
+        // What it had installed goes again.
+        i.abandon()
+        throw t
+      }
+      current = i
       true
     } catch (t: Throwable) {
       runCatching { Log.w("ouo", "not started: ${t.javaClass.name}") }
@@ -85,7 +86,7 @@ object Ouo {
   @JvmStatic
   @JvmOverloads
   fun setUser(id: String, attributes: Map<String, Any> = emptyMap()) {
-    on("setUser") {
+    on("setUser", id, attributes) {
       if (id.isEmpty()) return@on
       val (clean, refused) = UserAttributes.clean(attributes)
       drops.count("attribute", "invalid", refused.toLong())
@@ -101,12 +102,12 @@ object Ouo {
   /** `ouo.attr.<key>` on every later record of this run. Adds to what is set; the same key replaces. */
   @JvmStatic
   fun setAttributes(attributes: Map<String, Any>) {
-    on("setAttributes") { setAttributes(attributes) }
+    on("setAttributes", attributes) { setAttributes(attributes) }
   }
 
   @JvmStatic
   fun removeAttribute(key: String) {
-    on("removeAttribute") { removeAttribute(key) }
+    on("removeAttribute", key) { removeAttribute(key) }
   }
 
   /**
@@ -115,7 +116,7 @@ object Ouo {
    */
   @JvmStatic
   fun setGlobalAttributes(attributes: Map<String, Any>) {
-    on("setGlobalAttributes") { setGlobalAttributes(attributes) }
+    on("setGlobalAttributes", attributes) { setGlobalAttributes(attributes) }
   }
 
   /**
@@ -144,38 +145,32 @@ object Ouo {
   @JvmStatic
   @JvmOverloads
   fun addEvent(name: String, attributes: Map<String, Any> = emptyMap(), body: String? = null) {
-    on("addEvent") { customEvent(name, attributes, body) }
+    on("addEvent", name, attributes) { customEvent(name, attributes, body) }
   }
 
   /** An error the app handled. */
   @JvmStatic
   @JvmOverloads
   fun captureError(error: Throwable, attributes: Map<String, Any> = emptyMap()) {
-    on("captureError") {
-      Objects.requireNonNull(error)
-      captureError(error, attributes, manual = true)
-    }
+    on("captureError", error, attributes) { captureError(error, attributes, manual = true) }
   }
 
   @JvmStatic
   @JvmOverloads
   fun log(level: OuoLogLevel, message: String, attributes: Map<String, Any> = emptyMap()) {
-    on("log") { log(level, message, attributes) }
+    on("log", level, message, attributes) { log(level, message, attributes) }
   }
 
   /** The screen the user sees now, for navigation the SDK cannot see. The same name again is ignored. */
   @JvmStatic
   fun trackScreen(name: String) {
-    on("trackScreen") {
-      Objects.requireNonNull(name)
-      onMain { screens.track(name) }
-    }
+    on("trackScreen", name) { onMain { screens.track(name) } }
   }
 
   /** A tap on something the SDK cannot see (a game's canvas). */
   @JvmStatic
   fun trackTap(target: String) {
-    on("trackTap") {
+    on("trackTap", target) {
       sessions.touch()
       taps.manual(target)
     }
@@ -202,13 +197,13 @@ object Ouo {
    */
   @JvmStatic
   @JvmOverloads
-  fun feedback(message: String, contact: String? = null, screenshot: Boolean = false): String? = on("feedback") { feedback(message, contact, screenshot) }
+  fun feedback(message: String, contact: String? = null, screenshot: Boolean = false): String? = on("feedback", message) { feedback(message, contact, screenshot) }
 
   /** A span that is a child of [parent], or of the active one. End it. */
   @JvmStatic
   @JvmOverloads
   fun startSpan(name: String, attributes: Map<String, Any> = emptyMap(), parent: OuoSpan? = null): OuoSpan =
-    on("startSpan") { startSpan(name, attributes, parent) } ?: OuoSpan.NOOP
+    on("startSpan", name, attributes) { startSpan(name, attributes, parent) } ?: OuoSpan.NOOP
 
   /**
    * Runs [body] inside a span: spans, requests, logs and errors made in it on this thread belong to
@@ -238,7 +233,7 @@ object Ouo {
 
   /** Records a request made with an HTTP client the SDK does not know. With OkHttp use `OkHttpClient.Builder.ouo()`. */
   @JvmStatic
-  fun startRequest(method: String, url: String): OuoRequest = on("startRequest") { requests.start(method, url) } ?: OuoRequest.NOOP
+  fun startRequest(method: String, url: String): OuoRequest = on("startRequest", method, url) { requests.start(method, url) } ?: OuoRequest.NOOP
 
   /** Session replay, when `replaySampleRate` or `replayOnErrorSampleRate` is set. */
   @JvmField val replay: OuoReplayControl = OuoReplayControl()
