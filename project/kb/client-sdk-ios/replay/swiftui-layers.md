@@ -12,7 +12,7 @@ Up to iOS 18 SwiftUI put a text in a view (`SwiftUI.CGDrawingView`) and an image
 
 - `ViewTreeBuilder.drawing` walks the layers no view owns. `CGDrawingLayer` is text; any other SwiftUI layer with contents, or of a class of its own, is an image. An unknown drawing is masked, a plain colour is not.
 - `@ouo11y/react-native` compiles the same file: SwiftUI inside a React Native app (Expo UI, a native module) had the same leak in 0.4.0.
-- **Check it with OCR, not with class names.** `project/agents/sdk-ios/measure/masking/run.sh` opens fourteen screens of controls whose every word is "secret …", still and in motion, takes the frames the recorder would, and reads them with Vision. It prints how many lines it could read after masking: it must be 0.
+- **Check it with OCR, not with class names.** `project/agents/sdk-ios/measure/masking/run.sh` opens screens of controls whose every word is "secret …", still and in motion, takes the frames the recorder would, and reads them with Vision. It prints how many lines it could read after masking: it must be 0.
 - To see what is on a screen, insert a small dylib that prints the layer tree (`SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`).
 
 ## The same hole in UIKit
@@ -53,3 +53,19 @@ The recorder looks in a `beforeWaiting` observer after Core Animation's commit, 
 ## A mask layer draws text too
 
 iOS 26 draws `Text(...).foregroundStyle(LinearGradient)` as a gradient layer with the text as its `mask`, and UIKit apps do the same with a label as `view.mask`. Neither is a sublayer, so a walk of sublayers misses it (CI read "secret gradient" on iOS 26.4). A layer whose `mask` holds text or an image is now masked as that kind. A plain shape as a mask is a clip and says nothing.
+
+## A cross-dissolve shows what is gone
+
+`UIView.transition(with:options:.transitionCrossDissolve)` and a bare `CATransition` draw the **old** content of the layer for as long as they run, 0.35 s as a rule. The tree has the new content from the first moment and does not change again, so two looks agree and the text that was hidden is readable (the review: 47 of 84 frames). A visible layer with a `CATransition` gives no frame, whatever is inside it.
+
+## SwiftUI's image view is not always an image
+
+Up to iOS 18, and in an app built with an older SDK, `SwiftUI._UIGraphicsView` also shows a plain `Color`, a gradient or a filled shape. In an app of the iOS 27 SDK its subclass `_UIInheritedView` holds a whole `NavigationStack` with a bottom toolbar. Masked by class name, such a screen is black: 93 to 100 % of it. The layer decides: no contents and a class that only shows a colour, a gradient or glass (`CALayer`, `…GradientLayer`, `…SDFLayer`) is not a picture. An unknown class still is, so masking fails closed. Ordinary screens with all text and images masked are at 7 to 21 % black; the gallery fails above 25 %.
+
+## Which SDK an app is of
+
+iOS picks SwiftUI's drawing by the SDK version **in the binary**, not by the iOS version. SwiftPM writes the deployment target there for an executable (`vtool -show-build App/Bench`: `sdk 16.0`), so a harness built with it runs as an old app and never shows the layers without a view. `measure/stamp.sh` writes the real one. The gallery runs in both forms, on the same iOS. An app target of Xcode and the UIKit tests have the right number by themselves.
+
+## Edges
+
+A fill that ends inside a pixel lets it shine through, so both recorders fill out to whole pixels, and each axis has its own scale (each side of a frame is rounded). Found on Android first.

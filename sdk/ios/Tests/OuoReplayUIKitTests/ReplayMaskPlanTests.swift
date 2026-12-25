@@ -443,5 +443,70 @@ import OuoReplayCore
         #expect(rgb(5, 5) == [0, 0, 0])
         #expect(rgb(30, 15) == [255, 255, 255])
     }
+
+    /// Core Animation draws the old content for as long as the transition runs.
+    @Test(arguments: ["hidden", "removed", "root replaced"]) func ACrossDissolveDropsTheFrame(_ how: String) async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let box = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 100)), text = label("Card ending 4242", CGRect(x: 10, y: 10, width: 200, height: 20))
+        box.addSubview(text)
+        w.rootViewController!.view.addSubview(box)
+        #expect(rects(atRest(w)).count == 1)
+        UIView.transition(with: how == "root replaced" ? w : box, duration: 0.4, options: .transitionCrossDissolve) {
+            switch how {
+            case "hidden": text.isHidden = true
+            case "removed": text.removeFromSuperview()
+            default: w.rootViewController = UIViewController()
+            }
+        }
+        #expect(atRest(w) == .drop, "the text is on the screen and not in the tree")
+        try await Task.sleep(nanoseconds: 700_000_000)
+        #expect(atRest(w) == .mask([]))
+    }
+
+    /// SwiftUI's view for images also shows colours and holds whole screens. An image is masked, those are not.
+    @Test func AColourBehindASwiftUIScreenIsNotAnImage() {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        let stencil = LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)
+        w.rootViewController = UIHostingController(rootView: ZStack {
+            Color.yellow.ignoresSafeArea()
+            VStack(spacing: 40) {
+                stencil.frame(width: 300, height: 100)
+                RoundedRectangle(cornerRadius: 12).fill(.green).frame(width: 300, height: 100)
+                Image(uiImage: picture)
+                Image(uiImage: picture).renderingMode(.template).foregroundStyle(stencil)
+            }
+        })
+        w.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let r = rects(atRest(w))
+        #expect(r.count == 2, "\(r)")
+        #expect(r.allSatisfy { $0.width <= 41 && $0.height <= 41 }, "\(r)")
+    }
+
+    /// Whoever stops the video lets go of the recorder at once; its last segment and its flush still come.
+    @Test func AStoppedVideoRecorderFinishesItsSegment() async throws {
+        let w = window()
+        w.makeKeyAndVisible()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var core: SentryCoreRecorder? = SentryCoreRecorder(options: .init(directory: dir, plan: { _ in .mask([]) }))
+        weak let gone = core
+        let lock = NSLock()
+        var flushed = false, segments = 0
+        core?.onSegment = { _ in lock.withLock { segments += 1 } }
+        core?.start()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        core?.pause()
+        core?.flush { lock.withLock { flushed = true } }
+        core = nil
+        for _ in 0..<100 where !lock.withLock({ flushed }) { try await Task.sleep(nanoseconds: 100_000_000) }
+        #expect(lock.withLock { flushed })
+        #expect(segments > 0 || ScreenCapturer.keyWindow() == nil, "a test host has no scene, so no window to record")
+        for _ in 0..<50 where gone != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(gone == nil)
+    }
 }
 #endif

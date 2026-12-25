@@ -307,7 +307,8 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
         SentryGraphicsImageRenderer(size: size, scale: 1).image { context in
             image.draw(in: CGRect(origin: .zero, size: size))
             context.cgContext.setFillColor(UIColor.black.cgColor)
-            context.cgContext.fill(rects)
+            // Out to whole pixels: a fill that ends inside one lets it shine through.
+            context.cgContext.fill(rects.map(\.integral))
         }
     }
 
@@ -401,14 +402,15 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
     }
 
     /// Encodes [start, end) on the processing queue, hands every video to `onSegment` there, then
-    /// (main thread) advances the segment start and runs flushes that waited.
+    /// (main thread) advances the segment start and runs flushes that waited. Keeps the recorder alive until then:
+    /// its owner lets go of it right after `stop`, and the last segment and those flushes are still to come.
     private func makeSegment(from start: Date, until end: Date, completion: (() -> Void)?) {
         segmentPending = true
-        replayMaker.createVideoInBackgroundWith(beginning: start, end: end) { [weak self, replayMaker] videos in
+        replayMaker.createVideoInBackgroundWith(beginning: start, end: end) { [self, replayMaker] videos in
             var last = end
             for video in videos {
                 if let mp4 = try? Data(contentsOf: video.path) {
-                    self?.onSegment?(OuoReplaySegment(
+                    self.onSegment?(OuoReplaySegment(
                         mp4: mp4, start: video.start, end: video.end,
                         width: video.width, height: video.height,
                         frameCount: video.frameCount, frameRate: video.frameRate))
@@ -421,7 +423,6 @@ public final class SentryCoreRecorder: OuoSegmentRecorder {
             }
             if videos.isEmpty { replayMaker.releaseFramesUntil(end) }
             DispatchQueue.main.async {
-                guard let self else { completion?(); return }
                 self.segmentPending = false
                 // Never move the start backwards (upstream advanceSegmentStart). Without a video
                 // (no frame yet) the window is skipped, so it is not re-encoded on every pass.

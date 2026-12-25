@@ -23,6 +23,9 @@ public struct ViewNode: Sendable {
     /// bounds, transform, or one we do not know) runs on its layer, or it is a scroll view being
     /// dragged or decelerating (the screen trails the model by a frame).
     public var moving: Bool
+    /// A `CATransition` runs on the layer: the screen shows what was in it before, and the tree has only what is
+    /// in it now (`UIView.transition` cross-dissolves). No frame, whatever is inside.
+    public var transitioning = false
     /// The walk stopped at its depth limit with subviews left unvisited.
     public var truncated: Bool
     public var children: [ViewNode]
@@ -193,7 +196,7 @@ public struct RedactionPlanner: Sendable {
     /// Where the walk is: outside bars, inside a system bar, or inside a SwiftUI item in a bar.
     private enum Bar { case none, bar, item }
 
-    /// False when a masked rectangle is moving.
+    /// False when a masked rectangle is moving, or the screen may still show one that is gone.
     private func visit(_ node: ViewNode, window: CGRect, masked: Set<String>, moving: Bool, unmasked: Bool, bar: Bar, into out: inout [Area]) -> Bool {
         // Hidden or transparent views hide their whole subtree, unless still fading out.
         if node.hidden || (node.alpha <= 0.01 && !node.animating) { return true }
@@ -210,6 +213,7 @@ public struct RedactionPlanner: Sendable {
         // navigation bars report an empty frame while their text child draws). Only a node with a
         // visible rectangle of its own can cover its subtree; otherwise keep walking.
         let visible = !(clipped.isNull || clipped.isEmpty)
+        if node.transitioning, !unmasked, !masked.isEmpty, visible || node.frameInWindow.isEmpty { return false }
         // A subtree the walk did not finish may hold anything: masked like a matched view.
         var bar = bar
         if bar == .none, Self.isKind(node, RedactionRules.barClasses) { bar = .bar }

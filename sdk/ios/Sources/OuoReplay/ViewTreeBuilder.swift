@@ -110,7 +110,7 @@ enum ViewTreeBuilder {
         guard let mask = layer.mask else { return [] }
         func kinds(_ l: CALayer) -> [String] {
             let owner = (l.delegate as? UIView).map { names(of: type(of: $0)) }
-            let own = NSStringFromClass(type(of: l)).contains("CGDrawingLayer") ? ["SwiftUI.CGDrawingView"] : drawn(by: l)
+            let own = isSwiftUI(l) && !(l is CAShapeLayer) ? [drawingClass(l)] : drawn(by: l)
             return own + (owner.map { [$0.name] + $0.superclasses } ?? []) + (l.sublayers ?? []).flatMap(kinds)
         }
         return kinds(mask)
@@ -150,6 +150,7 @@ enum ViewTreeBuilder {
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
         made.id = id(layer)
+        made.transitioning = transitions(layer, keys)
         return made
     }
 
@@ -164,8 +165,21 @@ enum ViewTreeBuilder {
         let name = names(of: type(of: layer)).name
         guard isSwiftUI(layer) else { return name }
         if name.contains("CGDrawingLayer") { return "SwiftUI.CGDrawingView" }
+        // What a colour, a gradient or a piece of glass is made of, and what only holds other layers.
         let plain = type(of: layer) == CALayer.self || layer is CAGradientLayer || layer is CATransformLayer || name == "CABackdropLayer"
+            || name.contains("GradientLayer") || name.contains("SDF")
         return plain && layer.contents == nil ? name : "SwiftUI._UIGraphicsView"
+    }
+
+    /// SwiftUI's views for images and shapes, up to iOS 18 or built with an SDK before iOS 26, and their subclasses.
+    /// They also show plain colours and gradients, and hold whole screens: what the layer is decides.
+    private static func isGraphicsView(_ names: (name: String, superclasses: [String])) -> Bool {
+        guard names.name.contains("SwiftUI"), !names.name.contains("CGDrawingView") else { return false }
+        return ([names.name] + names.superclasses).contains { $0 == "SwiftUI._UIGraphicsView" || $0.hasSuffix("_UIShapeHitTestingView") }
+    }
+
+    private static func transitions(_ layer: CALayer, _ keys: [String]) -> Bool {
+        keys.contains { layer.animation(forKey: $0) is CATransition }
     }
 
     private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
@@ -226,10 +240,12 @@ enum ViewTreeBuilder {
            imageView.animationImages == nil, imageView.highlightedAnimationImages == nil {
             className = "UIView"
         }
+        var superclasses = names.superclasses
+        if isGraphicsView(names) { (className, superclasses) = (drawingClass(layer), []) }
         var made = ViewNode(
             className: className,
             // Text a view draws in a layer of its own.
-            superclassNames: names.superclasses + drawn(by: layer) + stencil(layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
+            superclassNames: superclasses + drawn(by: layer) + stencil(layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
             frameInWindow: frame,
             hidden: view.isHidden,
             alpha: alpha,
@@ -242,6 +258,7 @@ enum ViewTreeBuilder {
             maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
         made.id = id(layer)
+        made.transitioning = transitions(layer, keys)
         return made
     }
 }

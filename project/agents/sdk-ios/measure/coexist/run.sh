@@ -26,7 +26,7 @@ PKG
   P="$B/dd/Build/Products/Release-iphonesimulator"
   rm -rf "$APP"; mkdir -p "$APP"; cp "$P/Bench" "$APP/"; cp -R "$P"/*.bundle "$APP/" 2>/dev/null || true
   sed "s/__BUNDLE_ID__/$ID/; s/<string>15.0/<string>15.0/" "$PLIST" > "$APP/Info.plist"
-  codesign --force --sign - "$APP"
+  sh "$W/../stamp.sh" "$APP"
   exit 0
 fi
 U=$2

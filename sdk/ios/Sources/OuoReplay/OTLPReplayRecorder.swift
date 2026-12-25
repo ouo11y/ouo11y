@@ -40,6 +40,7 @@ final class OTLPReplayRecorder {
     var kind: ReplayRecorderKind { video == nil ? .frames : .sentryVideo }
     /// `pixel/video`: the core that captures, masks (with our plan) and encodes. Nil for frames.
     private let video: SentryCoreRecorder?
+    private let videoPlanner: ReplayMaskPlanner?
     /// Touches waiting for the video segment they were made in (any thread).
     private let touchLock = NSLock()
     private var pendingTouches: [Touch] = []
@@ -112,11 +113,13 @@ final class OTLPReplayRecorder {
                 OuoSentryCoreLog.sink = { level, message in logger.log("video core \(level): \(message)") }
             }
             video = core
+            videoPlanner = planner
             core.onCapture = { timing in OuoReplay.captureStats.record(millis: timing.mainThread * 1000) }
             core.onDrop = { [weak self] in self?.maskDrops += 1 }
             core.onSegment = { [weak self] segment in self?.ship(segment) }
         } else {
             video = nil
+            videoPlanner = nil
         }
     }
 
@@ -399,6 +402,7 @@ final class OTLPReplayRecorder {
         if isRecording { video?.pause() }
         isRecording = false
         agreement.reset()
+        videoPlanner?.reset()
     }
 
     /// The stream ended on its own (the store refused a chunk, or too many errors): stop looking.

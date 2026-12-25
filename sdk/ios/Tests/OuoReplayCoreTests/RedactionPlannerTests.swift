@@ -273,4 +273,20 @@ import Testing
         #expect(a.look(nil, now: 1) == .again && a.look(nil, now: 1.06) == .again)
         #expect(a.look([area(1, 0)], now: 1.1) == .again && a.look([area(1, 0)], now: 1.16) == .mask([area(1, 0).rect]))
     }
+
+    /// A cross-dissolve shows what was in the container before, and the tree does not have it.
+    @Test func ATransitionOnALayerDropsTheFrameWhateverIsInside() {
+        let window = CGRect(x: 0, y: 0, width: 100, height: 200)
+        var box = ViewNode(className: "UIView", frameInWindow: window)
+        box.transitioning = true
+        let planner = RedactionPlanner()
+        #expect(planner.areas(for: ViewNode(className: "UIWindow", frameInWindow: window, children: [box]), window: window) == nil)
+        box.frameInWindow.origin.x = 100
+        #expect(planner.areas(for: box, window: window) == [], "not on the screen")
+        box.frameInWindow.origin.x = 0
+        box.maskOverride = .unmask
+        #expect(planner.areas(for: box, window: window) == [], "the app says it is no secret")
+        box.maskOverride = nil
+        #expect(RedactionPlanner(rules: RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)).areas(for: box, window: window) == [])
+    }
 }

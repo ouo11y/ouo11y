@@ -77,6 +77,14 @@ struct Gallery: View {
                 .onAppear { sheet = true }
         case 6: LayerContent()
         case 7, 8, 9, 10: Jumps(kind: page)
+        case 16:
+            VStack(spacing: 30) {
+                Image(uiImage: Self.picture.withRenderingMode(.alwaysTemplate)).foregroundStyle(Self.gradient)
+                Text("secret painted").font(.title).foregroundStyle(ImagePaint(image: Image(systemName: "circle.fill"), scale: 0.2))
+                Self.gradient.frame(width: 300, height: 50).mask(Text("secret mask").font(.title))
+                Text("secret clipped").font(.title).padding().background(.yellow).clipShape(Capsule())
+            }
+        case 20...: Ordinary(page: page)
         case 11, 12: Blinks(remove: page == 11)
         default:
             Text("secret under").alert("secret alert", isPresented: $sheet) { Button("secret ok") {} } message: { Text("secret message") }
@@ -84,8 +92,37 @@ struct Gallery: View {
         }
     }
 
+    static let gradient = LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: .trailing)
     static let picture = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40)).image { _ in
         ("secret picture" as NSString).draw(at: CGPoint(x: 8, y: 6), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+    }
+}
+
+/// Screens as apps have them. What is masked in them is text and icons, not the screen.
+struct Ordinary: View {
+    let page: Int
+    var rows: some View { ForEach(0..<8) { i in Label("secret row \(i)", systemImage: "star") } }
+    var cards: some View {
+        VStack(spacing: 20) {
+            Text("secret balance").font(.title)
+            ForEach(0..<3) { i in
+                HStack { Text("secret card \(i)"); Spacer() }.padding().frame(height: 110)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(.mint)).clipShape(RoundedRectangle(cornerRadius: 16)).shadow(radius: 4)
+            }
+        }.padding()
+    }
+    var body: some View {
+        switch page {
+        case 20: NavigationStack { List { rows }.navigationTitle("secret list").toolbar { ToolbarItemGroup(placement: .bottomBar) { Button("secret left") {}; Spacer(); Button("secret right") {} } } }
+        case 21: cards.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.yellow.ignoresSafeArea())
+        case 22: TabView { NavigationStack { ZStack { Color.orange; cards }.navigationTitle("secret tab") }.tabItem { Label("secret home", systemImage: "house") } }
+        case 23:
+            VStack(spacing: 20) {
+                VStack { Text("secret total").font(.title); Text("secret sum") }.frame(maxWidth: .infinity).frame(height: 220).background(Gallery.gradient).cornerRadius(20)
+                Form { TextField("secret hint", text: .constant("")); Button("secret pay") {} }
+            }.padding().background(Gallery.gradient.opacity(0.3))
+        default: List { rows }.sheet(isPresented: .constant(true)) { cards.presentationDetents([.medium]).background(Color.pink) }
+        }
     }
 }
 
@@ -187,18 +224,22 @@ final class Runner {
     @MainActor func run() async {
         let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, _ in self?.pass() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        for page in 0..<14 {
+        for page in Array(0...13) + Array(16...17) + Array(20...24) {
             window.rootViewController?.dismiss(animated: false)
-            window.rootViewController = page == 13 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
+            window.rootViewController = page == 13 || page == 17 ? words("secret first root") : UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 40 : 4) {
+            for shot in 0..<([2, 3].contains(page) || (7...13).contains(page) || page == 17 ? 40 : page < 20 ? 4 : 1) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)
                 // Where content leaves in one pass, every other frame is due in that pass; the others at any time, and
                 // the pass that decides is that of a change now and then.
                 let name = "\(page)-\(shot)"
+                if page == 17 {
+                    dissolve(shot)
+                    try? await Task.sleep(nanoseconds: UInt64(20 + shot * 37 % 280) * 1_000_000)
+                }
                 if page > 10, page < 13, shot % 2 == 0 {
                     due = "wait"
                     Self.onLeave = { [weak self] in self?.due = name; Self.onLeave = nil }
@@ -260,6 +301,23 @@ final class Runner {
     static var onLeave: (() -> Void)?
     var shown: Set<Substring> = []
 
+    /// Text that is gone from the tree while Core Animation still draws it.
+    func dissolve(_ shot: Int) {
+        window.rootViewController = words("secret dissolves \(shot)")
+        let root = window.rootViewController!.view!, label = root.subviews[0]
+        CATransaction.flush()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let t = CATransition()
+        t.duration = 0.35
+        switch shot % 5 {
+        case 0: UIView.transition(with: root, duration: 0.35, options: .transitionCrossDissolve) { label.isHidden = true }
+        case 1: UIView.transition(with: root, duration: 0.35, options: .transitionFlipFromLeft) { label.removeFromSuperview() }
+        case 2: UIView.transition(with: window, duration: 0.35, options: .transitionCrossDissolve) { self.window.rootViewController = UIViewController() }
+        case 3: root.layer.add(t, forKey: nil); label.isHidden = true
+        default: t.type = .push; root.layer.add(t, forKey: nil); label.isHidden = true
+        }
+    }
+
     func words(_ text: String) -> UIViewController {
         let v = UIViewController(), l = UILabel(frame: CGRect(x: 20, y: 200 + CGFloat(Int.random(in: 0..<8)) * 50, width: 340, height: 40))
         (l.text, l.font, v.view.backgroundColor) = (text, .boldSystemFont(ofSize: 24), .white)
@@ -295,7 +353,7 @@ final class Runner {
         let masked = UIGraphicsImageRenderer(size: s.bounds.size).image { c in
             UIImage(cgImage: s.image).draw(in: s.bounds)
             UIColor.black.setFill()
-            rects.forEach { c.fill($0) }
+            rects.forEach { c.fill($0.integral) }
         }
         try? masked.pngData()?.write(to: Self.docs.appendingPathComponent("\(name)-masked.png"))
         // One a screen, to show that the reader reads.

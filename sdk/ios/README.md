@@ -160,15 +160,19 @@ Per view: `Ouo.replay.mask(view)` and `unmask(view)`, SwiftUI's `.ouoMask()` and
 `accessibilityIdentifier` `ouo-mask` / `ouo-unmask`. A forced mask wins over an unmask around it.
 Subclasses match through their superclasses. A copy made with `snapshotView` is masked while any group is on.
 Not recognised, so mask the view yourself: what a view, a layer or its delegate draws (`draw(_:)`), text drawn as
-a `CAShapeLayer` path, and the copies of a `CAReplicatorLayer`.
+a `CAShapeLayer` path, the copies of a `CAReplicatorLayer`, and a text shadow that falls outside its text.
 
 Masking fails closed: rectangles are painted before the frame leaves the capture. A frame is dropped, not
-guessed, while a masked view moves or a screen slides in: one is drawn once the screen has been at rest for 50 ms. So masked text that never stops moving (a ticker)
+guessed, while a masked view moves or a screen slides in: one is drawn once the screen has been at rest for 50 ms. So masked text that never stops moving (a ticker, a
+title that breathes)
 leaves the replay without frames as long as it is on screen: unmask it if it is no secret. A view fading out
 stays masked until it is gone; a subtree deeper than the walk's limit is masked whole.
 
 A screen nobody touches and where nothing changes is drawn every 4 s instead of every second. A new text or image
 to mask ends that at once; a change of colour alone may show up to 4 s late.
+
+Replay is off unless the app turns it on, and it is the expensive part of ouo: each picture holds the main thread
+for about 26 ms on a simulator, nearly all of it UIKit drawing the window, at most once a second.
 
 `replay.mode = "pixel/video"` records 5 s H.264 segments with the recorder core of sentry-cocoa 9.33.0 (MIT,
 `NOTICE`, `THIRD_PARTY_NOTICES`, `scripts/sentry-core-sync.sh`), under the same mask plan.

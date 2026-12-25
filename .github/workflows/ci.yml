@@ -328,7 +328,11 @@ jobs:
         run: swift build
       - name: OuoReplayCore tests
         # In parallel; the rules that keep it green on 3 cores: project/kb/client-sdk-ios/testing/parallel-test-races.md
-        run: sh sdk/ios/test.sh
+        timeout-minutes: 8
+        # The second time with one thread in Swift's pool: a test that blocks it hangs there every time, not now and then.
+        run: |
+          sh sdk/ios/test.sh
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 perl -e 'alarm 180; exec @ARGV' sh sdk/ios/test.sh --skip-build
       - name: The calls of an app in Swift 6 language mode
         run: sh sdk/ios/test.sh --swift6
       # The macOS build above compiles the UIKit code to stubs; this compiles it for iOS.
@@ -350,8 +354,8 @@ jobs:
           sh $run "$PWD/sdk/ios/.build/masking" build
           xcrun simctl boot "$udid" || true
           xcrun simctl bootstatus "$udid" > /dev/null
-          sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP/masking/log.txt"; exit 1; }
-          awk '{ split($1, p, "-"); n[p[1] " " $2]++ } END { for (k in n) print "page", k, n[k] }' "$RUNNER_TEMP/masking/log.txt" | sort -k2n
+          sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP"/masking/*/log.txt; exit 1; }
+          awk '{ split($1, p, "-"); n[p[1] " " $2]++ } END { for (k in n) print "page", k, n[k] }' "$RUNNER_TEMP"/masking/*/log.txt | sort -k2n
       # The gallery's text is made up; the pictures and layer trees say what drew it.
       - name: Keep the pictures of a leak
         if: ${{ failure() && env.udid != '' }}

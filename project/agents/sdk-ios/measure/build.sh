@@ -27,6 +27,7 @@ for v in base ouo; do
   cd "$B/$v/pkg"
   xcodebuild -quiet -scheme Bench -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath "$B/$v/dd" ARCHS=arm64 build
   wrap "$B/$v/dd/Build/Products/Release-iphonesimulator" "$B/$v/sim/Bench.app" "dev.step5.$v"
+  sh "$W/stamp.sh" "$B/$v/sim/Bench.app"
   xcodebuild -quiet -scheme Bench -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$B/$v/dd" CODE_SIGNING_ALLOWED=NO build
   wrap "$B/$v/dd/Build/Products/Release-iphoneos" "$B/$v/dev/Bench.app" "dev.step5.$v"
 done

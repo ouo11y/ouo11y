@@ -13,7 +13,7 @@ import OuoReplaySentryCore
 /// - The walk reads the host's overrides from `ReplayMaskRegistry` and marks secure fields; the
 ///   planner applies the strict rules (PRV-6, PRV-7: a mask inside an unmasked subtree masks, a
 ///   secure field is always masked).
-/// - No plan, no frame (PRV-8): a walk that raised, a masked view on a moving layer, or a screen that is not at
+/// - No plan, no frame (PRV-8): a walk that raised, a masked view on a moving layer, a transition, or a screen that is not at
 ///   rest (`MaskAgreement`). Until it answers, `plan` is asked on every pass.
 final class ReplayMaskPlanner {
     private let planner: RedactionPlanner
@@ -24,6 +24,9 @@ final class ReplayMaskPlanner {
         strict.strict = true
         planner = RedactionPlanner(rules: strict)
     }
+
+    /// Nobody looks any more: what was seen says nothing about the next look.
+    func reset() { agreement.reset() }
 
     /// Main thread.
     func plan(_ view: UIView, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> OuoMaskPlan {

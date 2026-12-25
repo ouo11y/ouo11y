@@ -67,11 +67,14 @@ public struct FrameComposer: Sendable {
         guard let ctx = Self.makeContext(pixelWidth: image.width, pixelHeight: image.height, colorSpace: image.colorSpace ?? Self.sRGB) else { return nil }
         let h = CGFloat(image.height)
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: h))
-        // Window points (top-left origin) -> bitmap pixels (bottom-left origin).
+        // Bitmap pixels, from the top left.
         ctx.translateBy(x: 0, y: h)
-        ctx.scaleBy(x: scale, y: -scale)
+        ctx.scaleBy(x: 1, y: -1)
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
-        ctx.fill(rects)
+        // Out to whole pixels: a fill that ends inside one lets it shine through.
+        ctx.fill(rects.map {
+            CGRect(x: $0.minX * scale, y: $0.minY * scale, width: $0.width * scale, height: $0.height * scale).integral
+        })
         return ctx.makeImage()
     }
 
