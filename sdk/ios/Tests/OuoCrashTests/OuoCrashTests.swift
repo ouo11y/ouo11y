@@ -31,7 +31,7 @@ private final class BundleToken {}
         throw CocoaError(.fileNoSuchFile)
     }
 
-    func crash(_ kind: String, chain: Bool = false, session: String = "3f0c1d2e-0000-4000-8000-000000000001", context: String? = nil) throws -> Run {
+    func crash(_ kind: String, chain: Bool = false, session: String = "3f0c1d2e-0000-4000-8000-000000000001", context: String? = nil, after: String? = nil) throws -> Run {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ouo-crash-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -40,6 +40,7 @@ private final class BundleToken {}
         p.executableURL = try Self.probeURL()
         p.arguments = [dir.path, session, kind] + (chain ? [marker.path] : [])
         if let context { p.environment = ["OUO_PROBE_CONTEXT": context] }
+        if let after { p.environment = ["OUO_PROBE_AFTER": after] }
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
@@ -139,6 +140,32 @@ private final class BundleToken {}
         #expect(exc.report?["mechanism"] as? String == "nsexception")
         #expect(exc.marker.contains("previous exception handler OuoProbeException"), "marker: \(exc.marker)")
         #expect(exc.marker.contains("previous signal handler \(SIGABRT)"), "the abort still reaches the previous signal handler: \(exc.marker)")
+    }
+
+    /// Turned off and on again behind a reporter that started later (consent, a shutdown and a start): each
+    /// handler runs once and the process ends. ouo used to take its place again, in front of the reporter
+    /// that calls it.
+    @Test(arguments: ["segv", "abort", "nsexception"]) func OffAndOnAgainBehindALaterReporterEnds(_ kind: String) throws {
+        let run = try crash(kind, chain: true, after: "again")
+        #expect(run.signaled && run.status != SIGALRM, "status \(run.status)")
+        #expect(run.report?["mechanism"] as? String == (kind == "nsexception" ? "nsexception" : "signal"))
+        let lines = run.marker.split(separator: "\n").map(String.init)
+        #expect(lines.filter { $0 == "later signal handler" }.count == 1, "\(lines)")
+        #expect(lines.filter { $0.hasPrefix("previous signal handler") }.count == 1, "\(lines)")
+        #expect(lines.filter { $0.contains("exception handler") }.count == (kind == "nsexception" ? 2 : 0), "\(lines)")
+    }
+
+    @Test(arguments: ["segv", "nsexception"]) func OffPassesTheCrashOnUnrecorded(_ kind: String) throws {
+        let run = try crash(kind, chain: true, after: "off")
+        #expect(run.signaled && run.status != SIGALRM)
+        #expect(run.report == nil)
+        #expect(run.marker.contains("later signal handler") && run.marker.contains("previous signal handler"), "\(run.marker)")
+    }
+
+    /// `start` calls these on the main thread.
+    @Test func NothingWaitsForTheDisk() throws {
+        let run = try crash("slow-disk")
+        #expect(run.status == 0 && !run.signaled)
     }
 
     @Test func NoCrashNoReport() throws {

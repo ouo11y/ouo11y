@@ -224,9 +224,12 @@ final class RecordingSink: ReplaySink {
     private var stored: [Record] = []
     /// Records accepted before every later one is refused.
     var capacity = Int.max
+    /// Called with the number of records, before one is taken.
+    var onPut: (Int) -> Void = { _ in }
 
     func put(_ request: Data, streamId: String, sequence: Int?) -> Bool {
-        lock.withLock {
+        onPut(records.count)
+        return lock.withLock {
             guard stored.count < capacity else { return false }
             stored.append(Record(request: request, streamId: streamId, sequence: sequence))
             return true

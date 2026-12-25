@@ -32,7 +32,12 @@ static const int kSignals[] = {SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, SIGSYS,
 #define OUO_SIGNAL_COUNT ((int)(sizeof(kSignals) / sizeof(kSignals[0])))
 
 static struct sigaction g_previous[OUO_SIGNAL_COUNT];
-static atomic_bool g_installed = false;
+// The handlers went in: once per process. A reporter that started after ouo calls ouo's handler as
+// its previous one; ouo taking the place again would make that reporter its own previous one, and a
+// crash would go round between the two for ever.
+static bool g_handlers_in = false;
+// Whether a crash is written down. Off, the handlers only pass it on.
+static atomic_bool g_active = false;
 static char g_path[OUO_PATH_MAX];
 static char g_tmp_path[OUO_PATH_MAX + 8];
 
@@ -437,7 +442,7 @@ static void restore_previous(void) {
 }
 
 static void handle_signal(int sig, siginfo_t *info, void *uap) {
-    if (!atomic_flag_test_and_set(&g_handling) && !atomic_load(&g_exception_recorded)) {
+    if (atomic_load(&g_active) && !atomic_flag_test_and_set(&g_handling) && !atomic_load(&g_exception_recorded)) {
         write_signal_report(sig, info, (ucontext_t *)uap);
     }
     // Hand the signal on exactly as if ouo had never been installed: the previous handlers come
@@ -446,7 +451,7 @@ static void handle_signal(int sig, siginfo_t *info, void *uap) {
     // the process.
     int idx = signal_index(sig);
     restore_previous();
-    atomic_store(&g_installed, false);
+    atomic_store(&g_active, false);
     if (idx < 0) {
         raise(sig);
         return;
@@ -569,8 +574,12 @@ bool ouo_crash_install(const char *report_path) {
         memcpy(g_tmp_path + n, ".tmp", 5);
     }
     track_images();
-    if (atomic_load(&g_installed)) return true;
-    bool ok = true;
+    static bool ok = true;
+    if (g_handlers_in) {
+        atomic_store(&g_active, true);
+        return ok;
+    }
+    g_handlers_in = true;
     for (int i = 0; i < OUO_SIGNAL_COUNT; i++) {
         struct sigaction sa;
         memset(&sa, 0, sizeof(sa));
@@ -583,25 +592,13 @@ bool ouo_crash_install(const char *report_path) {
             g_previous[i].sa_handler = SIG_DFL;
         }
     }
-    atomic_flag_clear(&g_handling);
-    atomic_store(&g_exception_recorded, false);
-    atomic_store(&g_installed, true);
+    atomic_store(&g_active, true);
     return ok;
 }
 
-void ouo_crash_uninstall(void) {
-    if (!atomic_load(&g_installed)) return;
-    for (int i = 0; i < OUO_SIGNAL_COUNT; i++) {
-        struct sigaction cur;
-        // Only put the previous handler back if nobody replaced ours since.
-        if (sigaction(kSignals[i], NULL, &cur) == 0 && (cur.sa_flags & SA_SIGINFO) != 0 && cur.sa_sigaction == handle_signal) {
-            sigaction(kSignals[i], &g_previous[i], NULL);
-        }
-    }
-    atomic_store(&g_installed, false);
-}
+void ouo_crash_uninstall(void) { atomic_store(&g_active, false); }
 
-bool ouo_crash_is_installed(void) { return atomic_load(&g_installed); }
+bool ouo_crash_is_installed(void) { return atomic_load(&g_active); }
 
 void ouo_crash_install_alt_stack(void) {
     stack_t current;

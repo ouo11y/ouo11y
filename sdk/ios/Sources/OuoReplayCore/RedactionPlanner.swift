@@ -104,6 +104,9 @@ public struct RedactionRules: Sendable {
     /// which draw large SF Symbols (`_TtC7SwiftUIP33_…_UIShapeHitTestingView`).
     public static let imageClassSuffixes: [String] = ["_UIShapeHitTestingView"]
     public static let webViewClasses: Set<String> = ["WKWebView"]
+    /// Pictures of other views (`snapshotView(afterScreenUpdates:)`): whatever is masked may be in one,
+    /// so any rule masks them.
+    public static let copyClasses: Set<String> = ["_UIReplicantView"]
     /// System bars: SwiftUI drawing views inside them are bar chrome, not app content.
     public static let barClasses: Set<String> = ["UINavigationBar", "UITabBar", "UIToolbar"]
     static let drawingClasses: Set<String> = ["SwiftUI.CGDrawingView"]
@@ -139,6 +142,7 @@ public struct RedactionRules: Sendable {
         if maskInputs { set.formUnion(RedactionRules.inputClasses) }
         if maskImages { set.formUnion(RedactionRules.imageClasses) }
         if maskWebViews { set.formUnion(RedactionRules.webViewClasses) }
+        if !set.isEmpty { set.formUnion(RedactionRules.copyClasses) }
         return set
     }
 

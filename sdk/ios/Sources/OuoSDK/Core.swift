@@ -46,8 +46,8 @@ final class Core: @unchecked Sendable {
         var unhandled: (String) -> Void = { _ in }
         /// What replay dropped since the last call, by reason.
         var replayDrops: () -> [(reason: String, count: Int)] = { [] }
-        /// Consent as it now is: telemetry, replay.
-        var consentChanged: (Bool, Bool) -> Void = { _, _ in }
+        /// Consent as it now is: telemetry, replay (nil: not asked yet).
+        var consentChanged: (Bool, Bool?) -> Void = { _, _ in }
         /// The SDK turned itself off: remove every hook.
         var disabled: () -> Void = {}
     }
@@ -65,6 +65,8 @@ final class Core: @unchecked Sendable {
         var sampled: Bool
         /// Made before the stored user was known.
         var wantsUser: Bool
+        /// `withdrawals` when it was made.
+        var era = 0
     }
 
     static let platform = "mobile"
@@ -98,6 +100,8 @@ final class Core: @unchecked Sendable {
     private var replayConsent: Bool?
     /// Counts consent changes: a read that started before one is thrown away.
     private var epoch = 0
+    /// Counts consent withdrawn: a record made before one is never sent.
+    private var withdrawals = 0
     private var reading = false
     private var readReport: () -> NativeReport? = { nil }
     private var held: [Staged] = []
@@ -270,7 +274,7 @@ final class Core: @unchecked Sendable {
     /// Nil leaves one as it is. Telemetry denied: recording stops at once, and what was not sent, the
     /// session and the user are deleted. Granted: what waited is sent, or a new session starts.
     func setConsent(telemetry t: Bool?, replay r: Bool?) {
-        let changed: (telemetry: Bool, replay: Bool, withdrawn: Bool, again: Bool)? = locked(nil) {
+        let changed: (telemetry: Bool, replay: Bool?, withdrawn: Bool, again: Bool)? = locked(nil) {
             guard gate != .closed else { return nil }
             let before = telemetry
             if let r { replayConsent = r }
@@ -279,6 +283,7 @@ final class Core: @unchecked Sendable {
                 epoch += 1
                 if !t {
                     gate = .denied
+                    withdrawals += 1
                     (held, staged) = ([], [])
                     session.forget()
                     recent = RecentEvents()
@@ -291,7 +296,7 @@ final class Core: @unchecked Sendable {
                     if !inBackground { session.touch() }
                 }
             }
-            return (telemetry == true, telemetry == true && replayConsent == true, t == false && before != false, t == true && before == false)
+            return (telemetry == true, replayAllowedLocked, t == false && before != false, t == true && before == false)
         }
         guard let changed else { return }
         if changed.withdrawn {
@@ -308,7 +313,13 @@ final class Core: @unchecked Sendable {
     }
 
     var consentDenied: Bool { locked(false) { gate == .denied } }
-    var allowsReplay: Bool { locked(false) { telemetry == true && replayConsent == true } }
+    /// Nil: not asked yet.
+    var replayAllowed: Bool? { locked(nil) { replayAllowedLocked } }
+    var allowsReplay: Bool { replayAllowed == true }
+    private var replayAllowedLocked: Bool? {
+        if telemetry == false || replayConsent == false { return false }
+        return telemetry == true && replayConsent == true ? true : nil
+    }
 
     // MARK: - records
 
@@ -673,6 +684,8 @@ final class Core: @unchecked Sendable {
     }
 
     private func stageLocked(_ s: Staged) {
+        var s = s
+        s.era = withdrawals
         guard gate == .waiting else { return staged.append(s) }
         if held.count >= Self.maxHeld {
             // Not a session's start or end: the readers need them.
@@ -737,22 +750,25 @@ final class Core: @unchecked Sendable {
                 drops.count(s.signal, DropReason.beforeSend)
                 continue
             }
-            var ok = true
-            switch s.body {
-            case .span(let span):
-                if s.sampled { exporter.add(span) } else { ok = false }
-            case .log(var r):
-                let bypass: Bool = locked(false) {
+            // Under the lock with the consent it was made under: withdrawn while `beforeSend` ran, it
+            // is dropped here, or added before `setConsent` empties the exporter.
+            let unsampled: Bool = locked(false) {
+                guard s.era == withdrawals else { return false }
+                switch s.body {
+                case .span(let span):
+                    guard s.sampled else { return true }
+                    exporter.add(span)
+                case .log(var r):
                     recent.add(r)
                     contextChangedLocked(r.eventName ?? "log")
-                    return s.sampled ? false : bypassLocked(r)
+                    let bypass = s.sampled ? false : bypassLocked(r)
+                    if bypass { r.attributes["ouo.sampling.bypass"] = true }
+                    guard s.sampled || bypass else { return r.eventName != "ouo.sdk.dropped" }
+                    exporter.add(r)
                 }
-                if bypass { r.attributes["ouo.sampling.bypass"] = true }
-                ok = s.sampled || bypass
-                if ok { exporter.add(r) }
-                if !ok, r.eventName == "ouo.sdk.dropped" { continue }
+                return false
             }
-            if !ok { drops.count(s.signal, DropReason.sampling) }
+            if unsampled { drops.count(s.signal, DropReason.sampling) }
         }
     }
 
@@ -887,6 +903,7 @@ final class Core: @unchecked Sendable {
         let records = staged
         let rotation = pendingRotation
         let context = pendingContext
+        let era = withdrawals
         staged = []
         pendingRotation = nil
         pendingContext = nil
@@ -894,18 +911,18 @@ final class Core: @unchecked Sendable {
         lock.unlock()
         if let raised { guardian.failed("locked", raised) }
         if let (gen, rec) = rotation { rotations.deliver(gen, rec, hooks.sessionChanged) }
-        if let (seq, c) = context { persist(seq, c) }
+        if let (seq, c) = context { persist(seq, c, era: era) }
         if !records.isEmpty { deliver(records) }
         if let wake { arm(wake) }
         return result
     }
 
-    private func persist(_ seq: Int, _ c: ScreenContext) {
+    private func persist(_ seq: Int, _ c: ScreenContext, era: Int) {
         guard let data = try? JSONEncoder().encode(c) else { return }
         // In order across threads, like the file below: an older context never lands last.
         crashOrder.deliver(seq, data, hooks.crashContext)
         Self.io.async { [self] in
-            guard seq > writtenSeq, locked(false, { gate == .open || gate == .closed }) else { return }
+            guard seq > writtenSeq, locked(false, { withdrawals == era && (gate == .open || gate == .closed) }) else { return }
             writtenSeq = seq
             if let save = hooks.saveContext { save(c, contextURL) } else { write(data, contextURL) }
         }

@@ -329,6 +329,8 @@ jobs:
       - name: OuoReplayCore tests
         # In parallel; the rules that keep it green on 3 cores: project/kb/client-sdk-ios/testing/parallel-test-races.md
         run: sh sdk/ios/test.sh
+      - name: The calls of an app in Swift 6 language mode
+        run: sh sdk/ios/test.sh --swift6
       # The macOS build above compiles the UIKit code to stubs; this compiles it for iOS.
       - name: iOS simulator build (with the UIKit code)
         working-directory: sdk/ios

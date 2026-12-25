@@ -5,6 +5,8 @@
 // With a marker file, a "previous" signal handler and NSException handler are installed first
 // (standing in for Sentry): each appends a line to the file, so the test can check ouo chained to
 // them instead of swallowing the crash.
+// OUO_PROBE_AFTER=off|again: a reporter that chains starts after ouo, then ouo is turned off (and on again).
+// The kind `slow-disk` does not crash: exit 0 when `install` and `setSession` return while the disk hangs.
 import Foundation
 import OuoCrash
 
@@ -34,12 +36,52 @@ if args.count >= 5 {
     }
 }
 
+if kind == "slow-disk" {
+    // Opening a pipe nobody writes to blocks: the read of the previous run's state never ends.
+    mkfifo(dir.appendingPathComponent("run.json").path, 0o644)
+    let disk = DispatchQueue(label: "disk")
+    OuoCrash.install(directory: dir, diskQueue: disk)
+    Thread.sleep(forTimeInterval: 0.3)
+    alarm(5) // Waited for the disk: killed.
+    OuoCrash.install(directory: dir, diskQueue: disk)
+    OuoCrash.setSession(args[2], startedAtMs: 1)
+    OuoCrash.setContext(Data("{}".utf8))
+    OuoCrash.uninstall(diskQueue: disk)
+    _exit(0)
+}
+
 OuoCrash.install(directory: dir)
 OuoCrash.setSession(args[2], startedAtMs: 1_760_000_000_123)
 // The host's screen context, as the crash handler must write it into the report.
 if let context = ProcessInfo.processInfo.environment["OUO_PROBE_CONTEXT"] {
     OuoCrash.setContext(Data("{\"first\":true}".utf8))
     OuoCrash.setContext(Data(context.utf8))
+}
+
+nonisolated(unsafe) var before: [Int32: sigaction] = [:]
+nonisolated(unsafe) var exceptionBefore: (@convention(c) (NSException) -> Void)?
+if let after = ProcessInfo.processInfo.environment["OUO_PROBE_AFTER"] {
+    // As a crash reporter does: puts back what it found, then passes the crash on.
+    var sa = sigaction()
+    sa.__sigaction_u.__sa_sigaction = { sig, _, _ in
+        _ = "later signal handler\n".withCString { write(markerFD, $0, strlen($0)) }
+        for (s, old) in before { var old = old; sigaction(s, &old, nil) }
+        raise(sig)
+    }
+    sa.sa_flags = SA_SIGINFO
+    for s in [SIGSEGV, SIGBUS, SIGABRT, SIGTRAP, SIGILL] {
+        var old = sigaction()
+        sigaction(s, &sa, &old)
+        before[s] = old
+    }
+    exceptionBefore = NSGetUncaughtExceptionHandler()
+    NSSetUncaughtExceptionHandler { e in
+        _ = "later exception handler\n".withCString { write(markerFD, $0, strlen($0)) }
+        exceptionBefore?(e)
+    }
+    OuoCrash.uninstall()
+    if after == "again" { OuoCrash.install(directory: dir) }
+    alarm(5)
 }
 
 @inline(never) func crashSegv() {

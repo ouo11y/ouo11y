@@ -91,27 +91,50 @@ enum ViewTreeBuilder {
     }
 
     private static func hasTextLayer(_ view: UIView) -> Bool {
-        if view.layer is CATextLayer { return true }
         guard let layers = view.layer.sublayers, layers.count > view.subviews.count else { return false }
         return layers.contains { $0 is CATextLayer }
+    }
+
+    /// What a layer shows by itself, as the classes the rules know: text, or an image set as its `contents`.
+    /// An image that is stretched (`contentsCenter`) is decoration: React Native draws borders that way.
+    private static func drawn(by layer: CALayer) -> [String] {
+        if layer is CATextLayer { return ["CATextLayer"] }
+        guard let contents = layer.contents, layer.contentsCenter == CGRect(x: 0, y: 0, width: 1, height: 1),
+              CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return [] }
+        return ["UIImageView"]
+    }
+
+    private static func maskOverride(of view: UIView, names: (name: String, superclasses: [String]), detail: Detail) -> ViewNode.MaskOverride? {
+        let named = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
+        guard named != .mask, overrides.count > 0, let mask = overrides.object(forKey: view)?.boolValue else { return named }
+        return mask ? .mask : .unmask
     }
 
     /// A layer that no view owns. Built with the SDK of iOS 26 or later, SwiftUI draws text, images
     /// and shapes in such layers, beside the views of the same hosting view. They get the names its views had, so
     /// the rules are the same. What it draws in a way we do not know is taken for an image: masking fails closed.
-    private static func drawing(_ layer: CALayer, in view: UIView, animations: inout Int) -> ViewNode? {
-        if layer.delegate is UIView { return nil }
+    /// An image an app put in a layer is masked as in an image view. So is the layer of a view that is not in
+    /// the tree (its layer was added, not itself), by that view's class. `inside` is the view whose subviews are
+    /// walked: those have their nodes already.
+    private static func drawing(_ layer: CALayer, in view: UIView, animations: inout Int, detail: Detail) -> ViewNode? {
+        let owner = (layer.delegate as? UIView).flatMap { $0.layer === layer ? $0 : nil }
+        if let owner, owner.superview === view { return nil }
         let keys = layer.isHidden ? [] : (layer.animationKeys() ?? [])
         animations += keys.count
-        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations) }
+        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
+        let ownerNames = owner.map { names(of: type(of: $0)) }
         return ViewNode(
-            className: drawingClass(layer),
+            className: ownerNames?.name ?? drawingClass(layer),
+            superclassNames: (ownerNames?.superclasses ?? []) + drawn(by: layer),
             frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
             hidden: layer.isHidden,
             alpha: CGFloat(layer.opacity),
+            accessibilityIdentifier: owner?.accessibilityIdentifier,
             animating: !keys.isEmpty,
             moving: moves(layer, keys),
-            children: children
+            children: children,
+            secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
+            maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
     }
 
@@ -133,8 +156,6 @@ enum ViewTreeBuilder {
     private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
         let names = names(of: type(of: view))
         let secure = input(of: view, names: names)?.secure ?? false
-        var maskOverride = detail.masks.override(reactTag: reactTag(of: view, names: names), accessibilityIdentifier: view.accessibilityIdentifier)
-        if maskOverride != .mask, overrides.count > 0, let mask = overrides.object(forKey: view)?.boolValue { maskOverride = mask ? .mask : .unmask }
         let frame = view.convert(view.bounds, to: nil)
         let layer = view.layer
         let keys = view.isHidden ? [] : (layer.animationKeys() ?? [])
@@ -158,7 +179,7 @@ enum ViewTreeBuilder {
             }
             // Layers without a view, when there are more than the subviews' own.
             if let layers = layer.sublayers, layers.count > view.subviews.count {
-                children += layers.compactMap { drawing($0, in: view, animations: &animations) }
+                children += layers.compactMap { drawing($0, in: view, animations: &animations, detail: detail) }
             }
         }
         // An image view without an image (UIKit bar backgrounds, placeholders) carries no user
@@ -170,7 +191,7 @@ enum ViewTreeBuilder {
         return ViewNode(
             className: className,
             // Text a view draws in a layer of its own.
-            superclassNames: hasTextLayer(view) ? names.superclasses + ["CATextLayer"] : names.superclasses,
+            superclassNames: names.superclasses + drawn(by: layer) + (hasTextLayer(view) ? ["CATextLayer"] : []),
             frameInWindow: frame,
             hidden: view.isHidden,
             alpha: view.alpha,
@@ -180,7 +201,7 @@ enum ViewTreeBuilder {
             truncated: truncated,
             children: children,
             secure: secure,
-            maskOverride: maskOverride
+            maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
     }
 }

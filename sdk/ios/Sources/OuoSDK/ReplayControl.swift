@@ -128,11 +128,14 @@ final class ReplayControl: @unchecked Sendable {
         }
     }
 
-    func setAllowed(_ next: Bool) {
+    /// Nil: not asked yet, so what the previous run left waits. False also when it was never true:
+    /// that run's replay is deleted.
+    func setAllowed(_ next: Bool?) {
         onMain {
-            guard next != self.allowed else { return }
-            self.allowed = next
-            guard !next else { return self.ready() }
+            let was = self.allowed
+            self.allowed = next == true
+            guard !self.allowed else { return self.ready() }
+            guard was || next == false else { return }
             // Deleted, without an end record: nothing more may be sent (PRV-4).
             if self.active != nil { self.pendingStart = self.current }
             self.active = nil

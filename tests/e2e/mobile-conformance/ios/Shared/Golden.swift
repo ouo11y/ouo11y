@@ -97,7 +97,9 @@ enum Golden {
 /// 48 x 48 points, another colour every 500 ms in one step.
 final class PulseView: UIView {
     private var timer: Timer?
-    private var on = false
+    /// Five colours: with two, frames a second apart can all show the same one, and a still screen sends none.
+    private static let colors: [UIColor] = [.systemRed, .systemBlue, .systemGreen, .systemOrange, .systemPurple]
+    private var step = 0
 
     override var intrinsicContentSize: CGSize { CGSize(width: 48, height: 48) }
 
@@ -105,11 +107,11 @@ final class PulseView: UIView {
         super.didMoveToWindow()
         timer?.invalidate()
         guard window != nil else { return }
-        backgroundColor = .systemRed
+        backgroundColor = Self.colors[step]
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.on.toggle()
-            self.backgroundColor = self.on ? .systemBlue : .systemRed
+            self.step = (self.step + 1) % Self.colors.count
+            self.backgroundColor = Self.colors[self.step]
         }
     }
 }

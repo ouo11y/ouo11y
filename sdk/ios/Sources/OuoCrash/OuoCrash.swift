@@ -12,6 +12,7 @@ import OuoVitals
 /// exception handlers and calls them after writing its report. Install ouo first. Sentry catches a
 /// crash through a Mach port, before any signal, and then puts back the signal handlers it found at
 /// its start: with ouo installed after it, those are not ouo's, and ouo sees only that the run died.
+/// The handlers go in once per process and stay: `uninstall` makes them pass a crash on, unrecorded.
 ///
 /// The two failures no handler can see come in the same report format (mobile SDK spec C3):
 /// `install()` also keeps `run.json` current, and the next launch's `takePendingReport()` returns a
@@ -25,7 +26,10 @@ public enum OuoCrash {
         return base.appendingPathComponent("ouo/crash", isDirectory: true)
     }
 
+    /// Never held while a file is read or written: `start` takes it on the main thread.
     private static let lock = NSLock()
+    /// Guards `previousRuns` and the reading of `run.json`. Taken before `lock`, never inside it.
+    private static let diskLock = NSLock()
     private static var directory = defaultDirectory
     /// The handler that was installed before ours (Sentry's, the host's), called after ours.
     private static var previousExceptionHandler: (@convention(c) (NSException) -> Void)?
@@ -56,20 +60,25 @@ public enum OuoCrash {
     /// returns, and a crash before that queue ran is lost only when the folder never existed.
     @discardableResult
     public static func install(directory dir: URL? = nil, diskQueue: DispatchQueue? = nil) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if let dir { directory = dir }
-        let folder = directory
-        wanted = true
+        let folder = lock.withLock { () -> URL in
+            if let dir { directory = dir }
+            wanted = true
+            return directory
+        }
         if let diskQueue {
-            diskQueue.async {
-                lock.withLock { if wanted, makeFolder(folder) { startTracker(folder) } }
-            }
+            diskQueue.async { if makeFolder(folder) { startTracker(folder) } }
         } else if !makeFolder(folder) {
             return false
         }
-        let ok = reportURL.path.withCString { ouo_crash_install($0) }
-        installExceptionHandler()
+        let ok = lock.withLock { () -> Bool in
+            let ok = reportURL.path.withCString { ouo_crash_install($0) }
+            if !exceptionHandlerInstalled {
+                exceptionHandlerInstalled = true
+                previousExceptionHandler = NSGetUncaughtExceptionHandler()
+                NSSetUncaughtExceptionHandler(ouoExceptionHandler)
+            }
+            return ok
+        }
         if diskQueue == nil { startTracker(folder) }
         // Stack overflows on the main thread need an alternate signal stack there.
         if Thread.isMainThread {
@@ -84,28 +93,24 @@ public enum OuoCrash {
         (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
     }
 
-    /// Under `lock`.
     private static func startTracker(_ folder: URL) {
-        guard tracker == nil else { return }
+        guard lock.withLock({ wanted && tracker == nil }) else { return }
         _ = previousRun(in: folder)
-        let t = RunTracker(url: folder.appendingPathComponent("run.json"))
-        tracker = t
-        t.start()
-        if let session { t.update { ($0.sessionId, $0.sessionStartedMs) = (session.id, session.startedMs) } }
+        lock.withLock {
+            guard wanted, tracker == nil else { return }
+            let t = RunTracker(url: folder.appendingPathComponent("run.json"))
+            tracker = t
+            t.start()
+            if let session { t.update { ($0.sessionId, $0.sessionStartedMs) = (session.id, session.startedMs) } }
+        }
     }
 
-    /// Restores the previous handlers (tests, hosts that turn crash capture off) and stops tracking
-    /// the run. With `diskQueue` its file is deleted there.
+    /// Stops recording crashes (they go on to the previous handlers) and tracking the run. With
+    /// `diskQueue` its file is deleted there.
     public static func uninstall(diskQueue: DispatchQueue? = nil) {
         ouo_crash_uninstall()
         let stop = lock.withLock { () -> (() -> Void) in
             wanted = false
-            let current = NSGetUncaughtExceptionHandler()
-            if exceptionHandlerInstalled, let current, unsafeBitCast(current, to: UnsafeRawPointer.self) == unsafeBitCast(ouoExceptionHandler, to: UnsafeRawPointer.self) {
-                NSSetUncaughtExceptionHandler(previousExceptionHandler)
-                exceptionHandlerInstalled = false
-                previousExceptionHandler = nil
-            }
             defer { tracker = nil }
             return { [tracker] in tracker?.stop() }
         }
@@ -155,14 +160,15 @@ public enum OuoCrash {
             return String(data: data, encoding: .utf8)
         }
         guard first else { return nil }
-        let previous = lock.withLock { previousRun(in: d) }
+        let previous = previousRun(in: d)
         return Termination.decide(previous: previous, now: .current())?.report
     }
 
     /// The previous run's state in `dir`, read before this run's tracker writes its own, and
     /// removed: if this run dies before it writes, the next launch must not judge that run again.
-    /// Under `lock`.
     private static func previousRun(in dir: URL) -> RunState? {
+        diskLock.lock()
+        defer { diskLock.unlock() }
         if let known = previousRuns[dir] { return known }
         let url = dir.appendingPathComponent("run.json")
         let state = RunState.load(url)
@@ -264,19 +270,8 @@ public enum OuoCrash {
         #endif
     }
 
-    private static func installExceptionHandler() {
-        let current = NSGetUncaughtExceptionHandler()
-        if exceptionHandlerInstalled, let current, unsafeBitCast(current, to: UnsafeRawPointer.self) == unsafeBitCast(ouoExceptionHandler, to: UnsafeRawPointer.self) {
-            return
-        }
-        // Someone replaced ours since (or first install): chain to whatever is there now.
-        previousExceptionHandler = current
-        NSSetUncaughtExceptionHandler(ouoExceptionHandler)
-        exceptionHandlerInstalled = true
-    }
-
     fileprivate static func handle(_ exception: NSException) {
-        // Uninstalled, but a handler set after ours still calls it.
+        // Off: only passed on.
         guard ouo_crash_is_installed() else { previousExceptionHandler?(exception); return }
         let addresses = exception.callStackReturnAddresses.map { UInt($0.uintValue) }
         let name = exception.name.rawValue

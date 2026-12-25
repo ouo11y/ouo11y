@@ -105,7 +105,7 @@ final class Runtime: @unchecked Sendable {
         let late = Host.isActive
         let appStart = settings.vitals && !late ? OuoVitals.beginRuntime(at: core.now()) : nil
         let crashes = settings.nativeCrashes
-        consentChanged(telemetry: !settings.consentRequired, replay: core.allowsReplay)
+        consentChanged(telemetry: !settings.consentRequired, replay: core.replayAllowed)
         core.start(background: background, appStart: appStart) {
             crashes ? OuoCrash.takePendingReport().flatMap(NativeReport.parse) : nil
         }
@@ -129,8 +129,13 @@ final class Runtime: @unchecked Sendable {
     }
 
     /// Crash and hang capture only while telemetry is allowed: both keep files.
-    private func consentChanged(telemetry: Bool, replay allowed: Bool) {
-        replay?.setAllowed(allowed)
+    private func consentChanged(telemetry: Bool, replay allowed: Bool?) {
+        if let replay {
+            replay.setAllowed(allowed)
+        } else if allowed == false {
+            // Replay is off in this version of the app: what an earlier one recorded goes all the same.
+            OuoReplay.discardPending()
+        }
         if telemetry {
             if settings.nativeCrashes {
                 OuoCrash.install(diskQueue: Core.io)
@@ -282,7 +287,8 @@ final class Lifecycle: @unchecked Sendable {
 private final class BackgroundTask {
     private var id = UIBackgroundTaskIdentifier.invalid
 
-    init() { id = Host.app?.beginBackgroundTask(withName: "ouo.flush") { [weak self] in self?.end() } ?? .invalid }
+    /// UIKit holds the handler, and so this, until the task ends: iOS kills an app whose task nobody ends.
+    init() { id = Host.app?.beginBackgroundTask(withName: "ouo.flush") { self.end() } ?? .invalid }
 
     func end() {
         guard id != .invalid else { return }

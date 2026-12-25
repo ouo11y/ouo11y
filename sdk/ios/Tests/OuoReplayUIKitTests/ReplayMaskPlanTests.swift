@@ -87,6 +87,50 @@ import UIKit
         #expect(!covers(r, plain.frame))
     }
 
+    /// Content that is in no text or image view: an image set on a layer, a picture of another view, and a
+    /// view whose layer was added without it.
+    @Test func ImagesInLayersCopiesOfViewsAndLoneLayersAreMasked() throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let root = w.rootViewController!.view!
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        let bare = CALayer()
+        bare.frame = CGRect(x: 10, y: 100, width: 40, height: 40)
+        bare.contents = picture.cgImage
+        root.layer.addSublayer(bare)
+        let own = UIView(frame: CGRect(x: 10, y: 200, width: 40, height: 40))
+        own.layer.contents = picture.cgImage
+        root.addSubview(own)
+        // How React Native draws a border: decoration, not masked.
+        let border = CALayer()
+        border.frame = CGRect(x: 10, y: 300, width: 200, height: 40)
+        border.contents = picture.cgImage
+        border.contentsCenter = CGRect(x: 0.4, y: 0.4, width: 0.02, height: 0.02)
+        root.layer.addSublayer(border)
+        let lone = label("Card ending 4242", CGRect(x: 10, y: 400, width: 200, height: 20))
+        root.layer.addSublayer(lone.layer)
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        host.addSubview(label("IBAN DE89", CGRect(x: 0, y: 0, width: 200, height: 20)))
+        host.layer.frame = CGRect(x: 10, y: 500, width: 200, height: 40)
+        root.layer.addSublayer(host.layer)
+        let text = label("Total 4.50", CGRect(x: 200, y: 600, width: 100, height: 20))
+        root.addSubview(text)
+        w.layoutIfNeeded()
+        let copy = try #require(text.snapshotView(afterScreenUpdates: true))
+        copy.frame = CGRect(x: 10, y: 600, width: 100, height: 20)
+        root.addSubview(copy)
+        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        #expect(covers(r, bare.frame), "image layer: \(r)")
+        #expect(covers(r, own.frame), "view with an image: \(r)")
+        #expect(!covers(r, border.frame), "border: \(r)")
+        #expect(covers(r, lone.frame), "label's layer: \(r)")
+        #expect(covers(r, CGRect(x: 10, y: 500, width: 200, height: 20)), "label inside a lone view: \(r)")
+        #expect(covers(r, copy.frame), "copy of a view: \(r)")
+        // Images shown, text masked: the copy holds text.
+        let open = rects(ReplayMaskPlanner(rules: RedactionRules(maskImages: false)).plan(w))
+        #expect(!covers(open, bare.frame) && covers(open, copy.frame), "\(open)")
+    }
+
     @Test func RegistryAndIdentifierOverridesAreHonoured() {
         ReplayMaskRegistry.shared.reset()
         defer { ReplayMaskRegistry.shared.reset() }

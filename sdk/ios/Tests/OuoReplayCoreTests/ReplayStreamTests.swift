@@ -465,6 +465,31 @@ import Testing
         #expect(r.ended.first?.int("ouo.replay.last_sequence") == r.after.count - 1)
     }
 
+    /// Killed while a triggered buffer was being sent: the next launch goes on where it stopped, with the
+    /// same trigger, and numbers no segment twice.
+    @Test(arguments: [0, 1, 3, 9]) func AKillInTheMiddleOfATriggerGoesOn(_ sent: Int) throws {
+        let (store, left) = (MemoryStateStore(), MemoryStateStore())
+        let sink = RecordingSink()
+        let (s, _, _) = make(bufferConfig(), sink: sink, store: store)
+        for i in 0..<60 {
+            s.look(StubLook(content: "frame \(i)"), at: t0 + Int64(i) * 1000)
+            s.tick(now: t0 + Int64(i) * 1000)
+        }
+        sink.onPut = { if $0 == sent { (left.state, left.kept) = (store.state, store.kept) } }
+        s.capture(trigger: .error)
+        let whole = try sink.chunks()
+        #expect(whole.count > 9)
+        // What the disk held at the kill, read by the next process.
+        let next = RecordingSink()
+        #expect(ReplayStream.endOpenStream(store: left, sink: next, reason: .backgroundKill, now: 99))
+        let rest = try next.chunks()
+        let all = whole.prefix(sent) + rest
+        #expect(all.count == whole.count)
+        for key in ["ouo.replay.sequence", "ouo.replay.segment.index", "ouo.replay.start_time"] { #expect(all.map { $0.int(key) } == whole.map { $0.int(key) }, "\(key)") }
+        #expect(rest.allSatisfy { $0.string("ouo.replay.trigger") == "error" })
+        #expect(try next.ended().first?.int("ouo.replay.last_sequence") == whole.count - 1)
+    }
+
     @Test func ABufferNobodyTriggeredIsDeletedAtTheNextLaunchOrTheEnd() throws {
         let store = MemoryStateStore()
         let (s, _, sink) = make(bufferConfig(), store: store)

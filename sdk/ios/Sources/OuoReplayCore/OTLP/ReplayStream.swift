@@ -20,7 +20,7 @@ public enum ReplayEndReason: String, Sendable {
 }
 
 /// `ouo.replay.trigger` (spec 11.3).
-public enum ReplayTrigger: String, Sendable, CaseIterable {
+public enum ReplayTrigger: String, Codable, Sendable, CaseIterable {
     case error, crash, anr, hang, manual
 }
 
@@ -78,6 +78,10 @@ public struct ReplayStreamState: Codable, Equatable, Sendable {
     public var lastSequence: Int?
     public var partial: Bool
     public var scope: ReplayScope
+    /// A triggered buffer: its trigger and the last segment sent, for the chunks of the ring that a
+    /// kill in the middle of `capture` left in the store without a number.
+    public var trigger: ReplayTrigger?
+    public var segmentIndex: Int?
 }
 
 /// A chunk that was not handed to the sink yet: the open one, and those the ring holds. A crash runs
@@ -429,6 +433,8 @@ public final class ReplayStream {
             closeChunk()
             triggered = true
             self.trigger = trigger
+            // Before the first chunk: a kill from here on still finds the trigger.
+            persist()
             var flushed = 0
             let segments = ring
             ring = []
@@ -475,21 +481,22 @@ public final class ReplayStream {
     @discardableResult
     public static func endOpenStream(store: ReplayStateStore, sink: ReplaySink, reason: ReplayEndReason = .backgroundKill, now: EpochMillis = Clock.nowMillis()) -> Bool {
         var state = store.load()
-        var segment = -1
+        var segment = state?.segmentIndex ?? -1
+        let trigger = state?.trigger ?? .crash
         for var chunk in store.unsent() where state == nil || state?.streamId == chunk.meta.streamId {
             let next = (state?.lastSequence ?? -1) + 1
             if chunk.meta.mode == ReplayCaptureMode.buffer.rawValue, chunk.meta.trigger == nil {
                 // Nobody asked for this buffer, unless the crash did.
                 guard state != nil || reason == .crash else { break }
                 if chunk.meta.keyframe { segment += 1 }
-                chunk.meta.trigger = ReplayTrigger.crash.rawValue
+                chunk.meta.trigger = trigger.rawValue
                 chunk.meta.sequence = next
                 chunk.meta.segmentIndex = max(0, segment)
             }
             // Below: sent, and killed before the store heard of it.
             guard chunk.meta.sequence >= next else { continue }
             guard sink.put(ReplayEnvelope.chunkRequest(scope: chunk.scope, meta: chunk.meta, body: chunk.body, observedTime: now), streamId: chunk.meta.streamId, sequence: chunk.meta.sequence) else { break }
-            let sent = ReplayStreamState(sessionId: chunk.meta.sessionId, replayId: chunk.meta.replayId, streamId: chunk.meta.streamId, lastSequence: chunk.meta.sequence, partial: true, scope: chunk.scope)
+            let sent = ReplayStreamState(sessionId: chunk.meta.sessionId, replayId: chunk.meta.replayId, streamId: chunk.meta.streamId, lastSequence: chunk.meta.sequence, partial: true, scope: chunk.scope, trigger: state?.trigger, segmentIndex: chunk.meta.segmentIndex)
             state = sent
             _ = store.save(sent)
         }
@@ -768,7 +775,7 @@ public final class ReplayStream {
 
     private func persist() {
         guard let store, !ended, !buffering else { return }
-        let state = ReplayStreamState(sessionId: sessionId, replayId: replayId, streamId: streamId, lastSequence: nextSequence > 0 ? nextSequence - 1 : nil, partial: partial, scope: scope)
+        let state = ReplayStreamState(sessionId: sessionId, replayId: replayId, streamId: streamId, lastSequence: nextSequence > 0 ? nextSequence - 1 : nil, partial: partial, scope: scope, trigger: trigger, segmentIndex: trigger == nil ? nil : segmentIndex)
         if !store.save(state) { counters.stateFailures += 1 }
     }
 

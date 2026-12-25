@@ -227,6 +227,19 @@ public final class Ouo: NSObject {
         }
     }
 
+    #if compiler(>=6.0)
+    /// The same for `async` code. `body` runs where the caller does (a `@MainActor` class's stays there).
+    public static func withSpan<T>(_ name: String, attributes: [String: Any]? = nil, isolation: isolated (any Actor)? = #isolation, _ body: (OuoSpan) async throws -> T) async rethrows -> T {
+        let span = startSpan(name, attributes: attributes)
+        defer { span.end() }
+        do {
+            return try await OuoSpan.$active.withValue(span, operation: { try await body(span) }, isolation: isolation)
+        } catch {
+            span.setError(String(describing: error))
+            throw error
+        }
+    }
+    #else
     /// The same for `async` code.
     public static func withSpan<T>(_ name: String, attributes: [String: Any]? = nil, _ body: (OuoSpan) async throws -> T) async rethrows -> T {
         let span = startSpan(name, attributes: attributes)
@@ -238,6 +251,7 @@ public final class Ouo: NSObject {
             throw error
         }
     }
+    #endif
 
     @objc(withSpan:attributes:block:)
     public static func withSpanObjC(_ name: String, attributes: [String: Any]?, block: (OuoSpan) -> Void) {

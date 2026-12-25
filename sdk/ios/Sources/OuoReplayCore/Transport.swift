@@ -30,10 +30,18 @@ public protocol ChunkTransport: AnyObject {
 }
 
 public final class URLSessionTransport: ChunkTransport {
-    private let session: URLSession
+    let session: URLSession
+    private let owned: Bool
 
-    public init(session: URLSession = URLSessionTransport.makeSession()) {
-        self.session = session
+    /// Nil: a session of its own, which ends with this transport (a `URLSession` nobody invalidates
+    /// stays in memory for the life of the process).
+    public init(session: URLSession? = nil) {
+        self.session = session ?? Self.makeSession()
+        owned = session == nil
+    }
+
+    deinit {
+        if owned { session.finishTasksAndInvalidate() }
     }
 
     public static func makeSession() -> URLSession {

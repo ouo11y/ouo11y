@@ -73,6 +73,49 @@ import Testing
         #expect(h.sink.count == 0 && files(h).isEmpty)
     }
 
+    /// Withdrawn while the app's `beforeSend` has a record on another thread: it is not sent, not even
+    /// after consent is given again.
+    @Test func WithdrawnDuringBeforeSend() async {
+        let h = Harness()
+        let (entered, leave) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let c = h.core { $0.beforeSend = { r in
+            if r.name == "slow" { entered.signal(); leave.wait() }
+            return r
+        } }
+        c.start(background: false)
+        settle(c)
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { c.event("slow", [:]); done.signal() }
+        await wait(entered)
+        c.setConsent(telemetry: false, replay: false)
+        settle(c)
+        c.setConsent(telemetry: true, replay: true)
+        leave.signal()
+        await wait(done)
+        c.event("fine", [:])
+        await flush(c)
+        #expect(h.sink.events("slow").isEmpty && h.sink.events("fine").count == 1)
+    }
+
+    private func wait(_ s: DispatchSemaphore) async {
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in Thread.detachNewThread { s.wait(); k.resume() } }
+    }
+
+    /// Nil until the app has its answer: the previous run's replay waits for it. No is no, whatever comes first.
+    @Test func ReplayConsentHasThreeStates() {
+        let c = Harness().core { $0.consent.required = true }
+        #expect(c.replayAllowed == nil)
+        c.setConsent(telemetry: true, replay: nil)
+        #expect(c.replayAllowed == nil)
+        c.setConsent(telemetry: nil, replay: true)
+        #expect(c.replayAllowed == true)
+        c.setConsent(telemetry: false, replay: nil)
+        #expect(c.replayAllowed == false)
+        let d = Harness().core { $0.consent.required = true }
+        d.setConsent(telemetry: nil, replay: false)
+        #expect(d.replayAllowed == false)
+    }
+
     @Test func BeforeSendChangesAndDrops() async throws {
         let h = Harness()
         let c = h.core {

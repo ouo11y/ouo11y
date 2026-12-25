@@ -36,7 +36,7 @@ import Testing
     private let clock = TestClock()
     private let fake = Fake()
 
-    private func make(allowed: Bool = true, open: Bool = true, hidden: @escaping (String) -> Void = { _ in }, _ configure: (OuoReplayOptions) -> Void = { _ in }) -> (ReplayControl, Manual) {
+    private func make(allowed: Bool? = true, open: Bool = true, hidden: @escaping (String) -> Void = { _ in }, _ configure: (OuoReplayOptions) -> Void = { _ in }) -> (ReplayControl, Manual) {
         let manual = Manual(clock)
         let s = Settings(Harness.config { $0.replay.enabled = true; configure($0.replay) })!
         let r = ReplayControl(s, resource: Core.resource(s), logsURL: URL(string: "http://h/v1/logs")!, guardian: Guard(), driver: fake, after: { manual.after($0, $1) }, onHidden: hidden)!
@@ -83,7 +83,7 @@ import Testing
     }
 
     @Test func WaitsForTheLaunchReadAndConsent() {
-        let (r, _) = make(allowed: false, open: false)
+        let (r, _) = make(allowed: nil, open: false)
         r.sessionChanged(session("a"))
         r.setAllowed(true)
         #expect(fake.take().isEmpty)
@@ -93,6 +93,18 @@ import Testing
         #expect(fake.recovered == [.crash])
         r.setAllowed(false)
         #expect(fake.take() == ["discard"])
+        r.setAllowed(true)
+        #expect(fake.take() == ["start a session"])
+    }
+
+    /// Asked and declined: the previous run's replay is deleted. A later yes does not bring it back.
+    @Test func DecliningDeletesWhatThePreviousRunLeft() {
+        let (r, _) = make(allowed: nil)
+        r.sessionChanged(session("a"))
+        #expect(fake.take().isEmpty, "not asked yet: it waits")
+        r.setAllowed(false)
+        #expect(fake.take() == ["discard"])
+        #expect(fake.recovered.isEmpty)
         r.setAllowed(true)
         #expect(fake.take() == ["start a session"])
     }

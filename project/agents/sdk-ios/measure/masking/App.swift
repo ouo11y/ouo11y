@@ -73,6 +73,7 @@ struct Gallery: View {
         case 4:
             Text("secret under").sheet(isPresented: $sheet) { VStack { Text("secret sheet").font(.title); TextEditor(text: $text).frame(height: 80); if #available(iOS 26, *) { Button("secret glass") {}.buttonStyle(.glass) } } }
                 .onAppear { sheet = true }
+        case 6: LayerContent()
         default:
             Text("secret under").alert("secret alert", isPresented: $sheet) { Button("secret ok") {} } message: { Text("secret message") }
                 .onAppear { sheet = true }
@@ -89,6 +90,36 @@ struct UIKitLabel: UIViewRepresentable {
     func updateUIView(_ v: UILabel, context: Context) {}
 }
 
+/// Content outside text and image views: an image on a layer, a drawn copy of a view, a label's layer without the label.
+struct LayerContent: UIViewRepresentable {
+    final class V: UIView {
+        let kept = UILabel(frame: CGRect(x: 20, y: 300, width: 240, height: 40))
+        let source = UILabel(frame: CGRect(x: 20, y: 400, width: 240, height: 40))
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, layer.sublayers?.isEmpty ?? true else { return }
+            let image = CALayer()
+            image.frame = CGRect(x: 20, y: 100, width: 200, height: 40)
+            image.contents = Gallery.picture.cgImage
+            layer.addSublayer(image)
+            let own = UIView(frame: CGRect(x: 20, y: 200, width: 200, height: 40))
+            own.layer.contents = Gallery.picture.cgImage
+            addSubview(own)
+            (kept.text, kept.font) = ("secret lone layer", .boldSystemFont(ofSize: 24))
+            layer.addSublayer(kept.layer)
+            (source.text, source.font) = ("secret copied", .boldSystemFont(ofSize: 24))
+            addSubview(source)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+                guard let copy = source.snapshotView(afterScreenUpdates: true) else { return }
+                copy.frame.origin.y = 500
+                addSubview(copy)
+            }
+        }
+    }
+    func makeUIView(context: Context) -> V { V() }
+    func updateUIView(_ v: V, context: Context) {}
+}
+
 final class Runner {
     static let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     let planner = ReplayMaskPlanner(rules: RedactionRules())
@@ -98,7 +129,7 @@ final class Runner {
     init(_ w: UIWindow) { window = w }
 
     @MainActor func run() async {
-        for page in 0..<6 {
+        for page in 0..<7 {
             window.rootViewController?.dismiss(animated: false)
             window.rootViewController = UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
