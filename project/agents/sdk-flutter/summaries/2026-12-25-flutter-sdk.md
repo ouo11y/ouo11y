@@ -11,7 +11,7 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 
 ## Verified
 
-- `flutter analyze` clean; 195 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
+- `flutter analyze` clean; 202 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
 - Conformance: 21 of 21 on an Android emulator, 20 of 21 on an iOS simulator. The one failure, C8.3 (the replay of a crashed session), needs the replay core of the Swift pull request.
 - Masking: 0 readable pixels in 61 pictures on Android and 79 on iOS, and in 74 on Android with Skia before the review; the control finds all four colours in a plain screenshot.
 - No leak: 14 minutes of scrolling with replay settle at 85 to 91 MB (60 without); 22 minutes of an earlier build with a forced collection every minute stayed at 82 to 84 MB.
@@ -34,6 +34,8 @@ Second round of the review:
 
 - An excluded page is now looked for in each picture's own walk over the tree (`pages.dart`), not only by the name of the screen: transitions of any length, a swipe back, nested navigators and see-through pages are one rule. The gesture callbacks of the first round are gone.
 - With Sentry installed after ouo, taking the iOS crash handlers out and putting them back made both SDKs call each other for ever: the app froze where it should crash. The handlers go in once per process now. ouo11y/ouo11y#256 changes `OuoCrash.uninstall` to do the same; once it is merged, `stopCrash` can be one call to it.
+
+Fifth round: masks were found after the frame, where a `dispose` or an older frame callback of the app could already have moved them; a masked text was readable for one picture. They are found while the painted layers go into the frame now (`RenderReplayBoundary`, `late_changes_test.dart`).
 
 The last conformance runs failed twice through the golden app, not the SDK, and passed before by luck:
 

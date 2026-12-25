@@ -10,6 +10,7 @@ import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 import 'package:ouo11y_flutter/src/replay/capture.dart';
 import 'package:ouo11y_flutter/src/replay/masks.dart';
 import 'package:ouo11y_flutter/src/replay/probe.dart';
+import 'package:ouo11y_flutter/src/widgets/widgets.dart' show OuoRootState;
 
 /// The colour of everything secret in these tests. No pixel of a masked picture may lean to it.
 const secret = Color(0xffff0000);
@@ -30,9 +31,12 @@ int _reddish(ByteData d) {
   return n;
 }
 
+/// What replay takes its pictures of.
+Finder boundary() => find.byKey(OuoRootState.current!.boundary);
+
 Future<Shot> shoot(WidgetTester tester, {OuoReplayOptions options = const OuoReplayOptions(), double scale = 0.7}) async {
-  final root = tester.renderObject<RenderRepaintBoundary>(find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first);
-  final element = tester.element(find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first);
+  final root = tester.renderObject<RenderRepaintBoundary>(boundary());
+  final element = tester.element(boundary());
   final masks = MaskFinder(options).find(element, root);
   return (await tester.runAsync(() async {
     final image = await root.toImage(pixelRatio: scale);
@@ -426,10 +430,8 @@ void main() {
     await tester.pumpAndSettle();
     final s = await shoot(tester, scale: 1);
     expect(s.after, 0);
-    final root = tester.renderObject<RenderRepaintBoundary>(find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first);
-    final masks = MaskFinder(
-      const OuoReplayOptions(),
-    ).find(tester.element(find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first), root);
+    final root = tester.renderObject<RenderRepaintBoundary>(boundary());
+    final masks = MaskFinder(const OuoReplayOptions()).find(tester.element(boundary()), root);
     final centre = tester.getCenter(find.byType(SizedBox).last);
     expect(masks.rects.any((r) => r.contains(centre + const Offset(60, 60))), isFalse, reason: 'the text below the dialog leaves no box on it');
   });
@@ -534,8 +536,7 @@ void main() {
         ),
       ),
     );
-    final boundary = find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first;
-    final m = MaskFinder(const OuoReplayOptions()).find(tester.element(boundary), tester.renderObject(boundary));
+    final m = MaskFinder(const OuoReplayOptions()).find(tester.element(boundary()), tester.renderObject(boundary()));
     bool at(Finder f) => m.sensitive.any((r) => r.contains(tester.getCenter(f)));
     expect((at(find.byType(EditableText)), at(find.byType(OuoMask)), at(find.text('a'))), (true, true, false));
   });
@@ -562,10 +563,9 @@ void main() {
         ),
       ),
     );
-    final boundary = find.descendant(of: find.byType(OuoRoot), matching: find.byType(RepaintBoundary)).first;
     final finder = MaskFinder(const OuoReplayOptions());
-    final element = tester.element(boundary);
-    final ro = tester.renderObject<RenderRepaintBoundary>(boundary);
+    final element = tester.element(boundary());
+    final ro = tester.renderObject<RenderRepaintBoundary>(boundary());
     finder.find(element, ro);
     final t = Stopwatch()..start();
     for (var i = 0; i < 20; i++) {

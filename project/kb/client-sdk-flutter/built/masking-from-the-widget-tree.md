@@ -2,7 +2,13 @@
 
 Code: `sdk/flutter/lib/src/replay/`. Tests: `test/replay_masks_test.dart` paints everything secret pure red and counts reddish pixels after masking.
 
-**Picture and masks are one step.** `SchedulerBinding.addPersistentFrameCallback`, added after the binding's own, runs after paint and before every post-frame callback. Walking the elements and calling `RenderRepaintBoundary.toImage` there, with no `await` between, reads one layer tree. A persistent callback cannot be removed, so there is one for the process.
+**Masks are found while the painted layers go into the frame; the picture follows from the same layers.** Doing both in one step after the frame (a persistent frame callback) is not enough: a `dispose` and older persistent callbacks run after the paint and before it. A `FadeTransition` set to 0 or a `jumpTo` there changes what the element tree says, while the layers still show the old screen; the masked text was readable for one picture. What works:
+
+- A `RenderRepaintBoundary` whose layer (`updateCompositedLayer`) has `alwaysNeedsAddToScene`: its `addToScene` runs right after the paint, in every frame, and the layers below stay retained. Override `markNeedsAddToScene` with nothing: moving such a layer calls it, and it asserts (debug only).
+- `addToScene` also runs for a screenshot of any layer above (`toImage`, other SDKs). Outside of `SchedulerPhase.persistentCallbacks` ignore it; inside, add its masks to the first ones.
+- Do not flush layout and paint before the walk instead: it closes the leak but changes what the app draws. `debugNeedsPaint` is always false in release builds, so it cannot be used to skip such a frame.
+
+The picture is taken in `SchedulerBinding.addPersistentFrameCallback`. Such a callback cannot be removed, so there is one for the process.
 
 **Walk elements, judge render objects.** `RenderParagraph`, `RenderEditable`, `RenderImage` and `TextureBox` cover every widget library. Widgets matter only for `OuoMask`, `SnapshotWidget`, `ImageFiltered` and `Ink`.
 

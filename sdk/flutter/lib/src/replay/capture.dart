@@ -24,9 +24,9 @@ const maxSide = 1000;
 /// Takes a masked picture of [OuoRoot] right after a frame was drawn, at most one per
 /// [OuoReplayOptions.frameInterval]; a still screen takes none.
 ///
-/// Masks and picture are read in one synchronous step, before any other code can run: what is
-/// under a mask in one is under it in the other. The pixels are painted over before they leave
-/// this class.
+/// The masks are found while the painted layers go into the frame, before any other code can run,
+/// and the picture is taken of the same layers: they stay as they are until the next paint, whatever
+/// the app changes in between. The pixels are painted over before they leave this class.
 class Capturer {
   Capturer({
     required this.options,
@@ -66,6 +66,10 @@ class Capturer {
   int _epoch = 0;
   int _faults = 0;
 
+  /// Whether this frame has [OuoRoot] in it, and what was found there when a picture was due.
+  bool _composited = false;
+  _Found? _found;
+
   /// Null: not known for what is on the screen now.
   List<Rect>? _sensitive;
 
@@ -93,6 +97,7 @@ class Capturer {
       // Runs after the binding's own, which draws the frame, and before every post-frame
       // callback. Cannot be taken out again, so there is one for the process.
       SchedulerBinding.instance.addPersistentFrameCallback((_) => _current?._drawn());
+      RenderReplayBoundary.onComposited = (b) => _current?._onComposited(b);
     }
     request('timer', keyframe: true);
   }
@@ -104,6 +109,7 @@ class Capturer {
     _timer?.cancel();
     _timer = null;
     _sensitive = null;
+    _found = null;
     if (identical(_current, this)) _current = null;
   }
 
@@ -148,11 +154,34 @@ class Capturer {
     );
   }
 
+  void _onComposited(RenderReplayBoundary boundary) {
+    // Outside of a frame it is someone's screenshot of a layer above.
+    if (_busy || SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return;
+    if (!boundary.hasSize || boundary.size.isEmpty) return;
+    final context = OuoRootState.current?.boundary.currentContext;
+    if (context is! Element || !identical(context.renderObject, boundary)) return;
+    _composited = true;
+    if (_nextAtUs > clock.elapsedUs()) return;
+    final found = _Found(boundary);
+    try {
+      found.masks = _finder.find(context, boundary);
+    } catch (e) {
+      found.error = e;
+    }
+    // A second time in one frame: painted again, or a screenshot. Either may be right, so both count.
+    if (_found case final first? when identical(first.boundary, boundary)) found.join(first);
+    _found = found;
+  }
+
   void _drawn() {
+    final found = _found;
+    final composited = _composited;
+    _found = null;
+    _composited = false;
     if (!_running || _busy) return;
-    final left = _nextAtUs - clock.elapsedUs();
-    if (left > 0) {
-      if (_timer == null) _wait(left);
+    if (found == null) {
+      // Not due yet. Without the root in the frame there is nothing to wait for.
+      if (composited && _timer == null) _wait(math.max(0, _nextAtUs - clock.elapsedUs()));
       return;
     }
     _timer?.cancel();
@@ -161,7 +190,7 @@ class Capturer {
     final epoch = _epoch;
     // The part up to the engine's `toImage` runs now; only what follows waits.
     unawaited(
-      _take(epoch)
+      _take(found, epoch)
           .catchError((Object e) {
             if (e is ExcludedPage) return;
             if (e is Unmaskable) return onDropped(e.reason);
@@ -179,15 +208,13 @@ class Capturer {
     );
   }
 
-  Future<void> _take(int epoch) async {
-    final state = OuoRootState.current;
-    final context = state?.boundary.currentContext;
-    final ro = context?.findRenderObject();
-    if (context is! Element || ro is! RenderRepaintBoundary || !ro.attached || !ro.hasSize || ro.size.isEmpty) return;
-    final scale = math.min(1.0, maxSide / ro.size.longestSide);
+  Future<void> _take(_Found found, int epoch) async {
+    if (found.error case final e?) throw e;
+    if (!found.boundary.attached) return;
+    final masks = found.masks;
+    final scale = math.min(1.0, maxSide / found.size.longestSide);
     final at = clock.now();
-    final masks = _finder.find(context, ro);
-    final image = await _image(ro, scale);
+    final image = await found.boundary.picture(found.size, scale);
     final reason = _reason;
     final keyframe = _keyframe;
     final Uint8List pixels;
@@ -216,7 +243,6 @@ class Capturer {
     _faults = 0;
   }
 
-  static Future<ui.Image> _image(RenderRepaintBoundary ro, double scale) => ro.toImage(pixelRatio: scale);
   static Future<ByteData?> _bytes(ui.Image image) => image.toByteData();
 
   static bool _same(ByteData a, ByteData b) {
@@ -227,6 +253,21 @@ class Capturer {
       if (x[i] != y[i]) return false;
     }
     return true;
+  }
+}
+
+/// What the tree said about the layers of one frame.
+class _Found {
+  _Found(this.boundary) : size = boundary.size;
+  final RenderReplayBoundary boundary;
+  final Size size;
+  Masks masks = Masks();
+  Object? error;
+
+  void join(_Found other) {
+    error ??= other.error;
+    masks.rects.addAll(other.masks.rects);
+    masks.sensitive.addAll(other.masks.sensitive);
   }
 }
 

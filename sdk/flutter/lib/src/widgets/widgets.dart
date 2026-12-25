@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ouo.dart';
@@ -41,8 +44,47 @@ class OuoRootState extends State<OuoRoot> {
     onPointerMove: _pointer,
     onPointerUp: _pointer,
     onPointerCancel: _pointer,
-    child: RepaintBoundary(key: boundary, child: widget.child),
+    child: _Boundary(key: boundary, child: widget.child),
   );
+}
+
+class _Boundary extends SingleChildRenderObjectWidget {
+  const _Boundary({super.key, super.child});
+
+  @override
+  RenderReplayBoundary createRenderObject(BuildContext context) => RenderReplayBoundary();
+}
+
+/// A repaint boundary that tells when its layers go into the frame: right after the paint, before
+/// a `dispose` or a frame callback of the app can change what the tree says about them.
+class RenderReplayBoundary extends RenderRepaintBoundary {
+  /// Must not throw: it runs while the app's frame is put together.
+  static void Function(RenderReplayBoundary boundary)? onComposited;
+
+  @override
+  OffsetLayer updateCompositedLayer({required covariant OffsetLayer? oldLayer}) => oldLayer ?? _BoundaryLayer(this);
+
+  /// What was painted last, also when a change waits for the next frame.
+  Future<ui.Image> picture(Size size, double scale) => (layer! as OffsetLayer).toImage(Offset.zero & size, pixelRatio: scale);
+}
+
+class _BoundaryLayer extends OffsetLayer {
+  _BoundaryLayer(this._boundary);
+  final RenderReplayBoundary _boundary;
+
+  /// In every frame, also when nothing in here was painted. The layers below stay retained.
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  /// Moving a layer calls this, and it asserts that the layer is not one that is always added.
+  @override
+  void markNeedsAddToScene() {}
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    super.addToScene(builder);
+    RenderReplayBoundary.onComposited?.call(_boundary);
+  }
 }
 
 /// Names what it wraps on the timeline: a tap inside reads `Tap add-to-cart`.
