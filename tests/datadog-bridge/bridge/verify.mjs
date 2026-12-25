@@ -1,7 +1,7 @@
 // node bridge/verify.mjs [captures folder] [platform or platform/scenario ...]
 // Checks a run through the bridge (README "Through a bridge") against what the fake Datadog got:
 //
-//   scenario the run has every kind of event its committed capture has, so that a run cut short proves nothing
+//   scenario the run has every kind of event its golden fixture has, so that a run cut short proves nothing
 //   bytes    what the SDK sent is what Datadog got, and the SDK got its answer (datadogtap compare)
 //   records  every event Datadog took has the ouo records it should have in Loki, by its id, with its
 //            session; none twice, none that no event explains
@@ -24,6 +24,7 @@ import { decodeAll } from "../scripts/decode.mjs";
 const root = new URL("..", import.meta.url).pathname;
 const { OUO_LOKI_URL: LOKI, OUO_MUNINN_URL: MUNINN, OUO_TEMPO_URL: TEMPO, OUO_MIMIR_URL: MIMIR } = process.env;
 if (!LOKI || !MUNINN || !TEMPO) throw new Error('run eval "$(deploy/envs/ouo-env env <env>)" first');
+const GOLDEN = join(root, "../../collector/receiver/ouodatadogreceiver/testdata/golden");
 const PROJECT = process.env.OUO_PROJECT_ID ?? "demo";
 const READ_TOKEN = process.env.OUO_MUNINN_READ_TOKEN ?? "mrt_dev_0000000000000000";
 const [dir = join(root, "captures"), ...only] = process.argv.slice(2);
@@ -197,8 +198,9 @@ async function verify(platform, scenario) {
   const check = (name, ok, detail) => results.push({ name, ok: Boolean(ok), detail });
   const upstream = join(dir, platform, scenario);
   const requests = decodeAll(upstream);
-  const have = kinds(requests), missing = [...kinds(decodeAll(join(root, "captures", platform, scenario)))].filter((k) => !have.has(k));
-  check("scenario", !missing.length, missing.length ? `the run has no ${missing.join(", ")}: run it again` : `has ${[...have].sort().join(", ")}`);
+  const golden = join(GOLDEN, platform, scenario), have = kinds(requests);
+  const missing = existsSync(golden) ? [...kinds(decodeAll(golden))].filter((k) => !have.has(k)) : []; // upstream-down has no fixture: it needs a bridge
+  if (existsSync(golden)) check("scenario", !missing.length, missing.length ? `the run has no ${missing.join(", ")}: run it again` : `has ${[...have].sort().join(", ")}`);
   const cmp = spawnSync(join(root, ".build/datadogtap"), ["compare", join(dir, "sdk-side", platform, scenario), upstream], { encoding: "utf8" });
   check("bytes", cmp.status === 0, cmp.stdout.trim().split("\n").slice(-8).join("\n      "));
 

@@ -4,7 +4,7 @@
 - [x] 2026-12-23 [ADR-0031](../../../docs/adr/0031-datadog-sdk-bridge.md) and the [spec](../../../docs/specs/datadog-bridge.md).
 - [x] 2026-12-23 Receiver `ouodatadog` with unit, golden, fuzz and failure tests; wiring in compose, `ouo-env`, Helm and CI.
 - [x] 2026-12-25 Golden fixtures from the browser SDK 7.22.0, dd-sdk-ios 3.24.0 and dd-sdk-android 3.18.0.
-- [ ] End to end on an env, with a report ([summary](summaries/2026-12-25-bridge.md)).
+- [x] 2026-12-25 End to end on an env ([report](reports/2026-12-25-validation.html), [summary](summaries/2026-12-25-bridge.md)).
 - [ ] Players for `datadog-browser/1` and `datadog-mobile/1` in `@ouo11y/kit`.
 - [ ] A place in Muninn for the images of mobile replays (dropped and counted as `replay_image`).
 - [ ] Capture React Native and Flutter: what the spec says about them is from their source.

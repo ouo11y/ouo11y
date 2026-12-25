@@ -1,6 +1,6 @@
 # Datadog bridge specification
 
-Status: **proposed** (2026-12-23), [ADR-0031](../adr/0031-datadog-sdk-bridge.md). Implemented by [`collector/receiver/ouodatadogreceiver`](../../collector/receiver/ouodatadogreceiver/doc.go). What was checked with real SDKs, and what was not, is in section 12.
+Status: **accepted** (2026-12-25), [ADR-0031](../adr/0031-datadog-sdk-bridge.md). Implemented by [`collector/receiver/ouodatadogreceiver`](../../collector/receiver/ouodatadogreceiver/doc.go). What was checked with real SDKs, and what was not, is in section 12.
 
 Where the two agree this spec names the section of the Sentry bridge ([sentry-bridge.md](sentry-bridge.md)) it follows instead of repeating it.
 
@@ -218,6 +218,6 @@ It is a source of `logs/datadog` (to `routing/replay`) and `traces/datadog`. Met
 1. **Capture.** browser-rum and browser-logs 7.22.0 (Chromium, Firefox, WebKit), dd-sdk-ios 3.24.0 (iOS 27.0 Simulator) and dd-sdk-android 3.18.0 (Android 15 emulator) drove a scripted journey against a recording fake intake ([`tests/datadog-bridge`](../../tests/datadog-bridge/README.md)). The captures are the golden fixtures under `collector/receiver/ouodatadogreceiver/testdata/golden/`.
 2. **Unit tests** (in CI): forwarding against a fake upstream, the targets a request may name, `upstream: none`, every table above, resends, limits on time, memory and state with hostile input, fuzzing of the translator and of the target parser, and golden tests on the captures.
 3. **Failure cases** (`npm run failures`): the collector binary with an upstream that is down, slow or answers 429 and 500, oversized, compressed and garbage bodies, unknown tokens, two projects, attempts to use it as an open proxy.
-4. **End to end** on an `ouo-env` stack, with a tap before the bridge and the fake intake behind it: **not done yet**.
+4. **End to end** on an `ouo-env` stack, with a tap before the bridge and the fake intake behind it: every scenario of item 1, and one with the intake away for a while (web). A script works out from what the intake got which records, spans and replay segments ouo must hold, and looks each one up in Loki, Tempo and Muninn by Datadog's id; `libs/ouo-go` then reads the sessions. Numbers: [report](../../project/agents/datadog-bridge/reports/2026-12-25-validation.html).
 
 Not done: a real Datadog intake (no account), React Native and Flutter (sections 2 and 7 say what their source says), physical devices, a player for either replay format.
