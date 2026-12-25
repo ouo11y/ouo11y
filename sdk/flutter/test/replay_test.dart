@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
-// ignore: deprecated_member_use
-import 'package:flutter/cupertino.dart' show CupertinoApp, CupertinoPageRoute;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -243,53 +241,6 @@ void main() {
     await t.tapAt(const Offset(300, 300));
     await t.pump();
     expect(r.native.of('replayTouch'), isEmpty);
-    await over(t, r);
-  });
-
-  testWidgets('a swipe back does not record the excluded page below', (t) async {
-    final r = await rig(
-      t,
-      replay: const OuoReplayOptions(enabled: true, excludeScreens: ['/pay*'], frameInterval: Duration(milliseconds: 100)),
-    );
-    final nav = GlobalKey<NavigatorState>();
-    await t.pumpWidget(
-      OuoRoot(
-        child: CupertinoApp(
-          navigatorKey: nav,
-          debugShowCheckedModeBanner: false,
-          navigatorObservers: [OuoNavigatorObserver()],
-          initialRoute: '/pay',
-          onGenerateRoute: (s) => CupertinoPageRoute(
-            settings: s,
-            builder: (_) => ColoredBox(color: s.name == '/help' ? const Color(0xff00ff00) : const Color(0xffff0000)),
-          ),
-          onGenerateInitialRoutes: (_) => [
-            CupertinoPageRoute(
-              settings: const RouteSettings(name: '/pay'),
-              builder: (_) => const ColoredBox(color: Color(0xffff0000)),
-            ),
-          ],
-        ),
-      ),
-    );
-    unawaited(nav.currentState!.pushNamed('/help'));
-    await until(t, () => r.native.of('replayFrame').isNotEmpty);
-    final g = await t.startGesture(const Offset(5, 300));
-    for (var i = 0; i < 10; i++) {
-      await g.moveBy(const Offset(20, 0));
-      await t.pump(const Duration(milliseconds: 120));
-      await real(t, 20);
-    }
-    await g.up();
-    await until(t, () => false);
-    for (final f in r.native.of('replayFrame')) {
-      final p = args(f)['pixels']! as Uint8List;
-      var red = 0;
-      for (var i = 0; i < p.length; i += 4) {
-        if (p[i] > 128 && p[i + 1] < 128) red++;
-      }
-      expect(red, 0);
-    }
     await over(t, r);
   });
 

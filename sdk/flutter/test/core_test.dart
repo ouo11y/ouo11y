@@ -185,6 +185,13 @@ void main() {
       'images': <Object>[],
       'exception': {'name': 'NSRangeException', 'reason': 'boom'},
     });
+    test('what it left after a withdrawn consent is dropped', () async {
+      rig.native.pendingReport = report('nsexception', 'consent-withdrawn', DateTime.now().millisecondsSinceEpoch);
+      await rig.start(config(rig.collector.url));
+      await Ouo.flush();
+      expect(rig.collector.named('session.start'), hasLength(1));
+      expect(rig.collector.named('exception'), isEmpty);
+    });
     test('its crash comes with its session, screen, steps and user', () async {
       await rig.start(config(rig.collector.url));
       Ouo.setUser('u1', attributes: {'plan': 'pro'});

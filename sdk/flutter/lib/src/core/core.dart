@@ -275,6 +275,7 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
           guard: _guard,
           drops: _drops,
           sampledFor: _session.sampledFor,
+          pathOf: _pathOf,
           onHidden: (reason) => _emit('ouo.replay.hidden', {'ouo.replay.hidden_reason': reason}),
           allowed: _replayAllowed,
           logsUrl: '$_endpoint/v1/logs',
@@ -338,7 +339,8 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
     _locale = answer['locale'] is String ? answer['locale']! as String : Platform.localeName;
     final resource = _resource(answer);
     _encoder = OtlpEncoder(resource: resource, scope: sdkName, version: sdkVersion);
-    final report = NativeReport.parse(answer['pendingReport']);
+    var report = NativeReport.parse(answer['pendingReport']);
+    if (report?.sessionId == NativeReport.unwanted) report = null;
     _replay
       ?..resource = resource
       ..previousExit = report == null
@@ -591,11 +593,6 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
   Offset _touchedLast = Offset.zero;
   final _down = <int>{};
   late final _frustration = Frustration(_clock, (a, at) => _guard.run('frustration', () => _emit('ouo.user_action.frustration', a, at: at)));
-
-  @override
-  void screenBelow(String? path) => _guard.run('screenBelow', () {
-    if (!_off) _replay?.below(path == null ? null : _pathOf(path));
-  });
 
   String _pathOf(String path) => _sanitize(path.startsWith('/') ? path : '/$path');
 

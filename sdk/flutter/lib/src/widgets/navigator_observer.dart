@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 
 import '../ouo.dart';
+import 'pages.dart';
 
 /// Reports the screen each time the route on top changes. Give one to every `Navigator` (and to
 /// go_router's `observers`, on the router and on each `ShellRoute`):
@@ -18,20 +20,29 @@ class OuoNavigatorObserver extends NavigatorObserver {
   /// `/product/:id`. A route without a name is not reported.
   final String? Function(Route<dynamic> route)? nameOf;
 
+  /// The page on top of this navigator, a dialog over it or not.
+  @internal
+  PageRoute<dynamic>? page;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => Pages.add(route, this);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) => Pages.add(newRoute, this);
+
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
-    if (_name(topRoute) case final name?) Ouo.trackNavigation(name);
+    // Given to a navigator that had pages already, it was not told of them.
+    Pages.add(previousTopRoute, this);
+    Pages.add(topRoute, this);
+    if (topRoute is! PageRoute) return;
+    page = topRoute;
+    // Back on a page with a navigator of its own: that one reports nothing, its page is the same.
+    if (Pages.nameInside(topRoute) ?? pageName(topRoute) case final name?) Ouo.trackNavigation(name);
   }
 
-  /// A swipe back shows the page below before the route changes.
-  @override
-  void didStartUserGesture(Route<dynamic> route, Route<dynamic>? previousRoute) => Ouo.engine?.screenBelow(_name(previousRoute));
-
-  @override
-  void didStopUserGesture() => Ouo.engine?.screenBelow(null);
-
-  String? _name(Route<dynamic>? route) {
-    if (route is! PageRoute) return null;
+  @internal
+  String? pageName(PageRoute<dynamic> route) {
     try {
       final name = nameOf == null ? route.settings.name : nameOf!(route);
       return name == null || name.isEmpty ? null : name;

@@ -49,6 +49,13 @@ Future<Shot> shoot(WidgetTester tester, {OuoReplayOptions options = const OuoRep
   }))!;
 }
 
+class _Half extends CustomClipper<Rect> {
+  @override
+  Rect getClip(Size size) => Offset.zero & Size(size.width, size.height / 2);
+  @override
+  bool shouldReclip(_) => false;
+}
+
 class _Corner extends CustomClipper<Path> {
   @override
   Path getClip(Size size) => Path()
@@ -91,6 +98,8 @@ void main() {
     ('ClipPath', (c) => ClipPath(clipper: _Corner(), child: c)),
     ('ClipOval', (c) => ClipOval(child: c)),
     ('ClipRRect', (c) => ClipRRect(borderRadius: BorderRadius.circular(280), child: c)),
+    ('ClipRSuperellipse', (c) => ClipRSuperellipse(borderRadius: BorderRadius.circular(280), child: c)),
+    ('ClipRect with a clipper', (c) => ClipRect(clipper: _Half(), child: c)),
     ('rounded Material', (c) => Material(clipBehavior: Clip.antiAlias, borderRadius: BorderRadius.circular(280), type: MaterialType.transparency, child: c)),
     ('ColorFiltered', (c) => ColorFiltered(colorFilter: const ColorFilter.mode(Color(0x80ffffff), BlendMode.modulate), child: c)),
   ])

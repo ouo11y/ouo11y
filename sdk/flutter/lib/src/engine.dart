@@ -37,7 +37,6 @@ abstract interface class OuoEngine {
   void pointer(PointerEvent event, Element? root);
 
   /// From [OuoNavigatorObserver]: the page a swipe back uncovers, null when the swipe is over.
-  void screenBelow(String? path);
 }
 
 abstract interface class OuoReplayEngine {

@@ -54,7 +54,7 @@ Call `init` first thing in `main`. It returns at once; do not wait for it. For a
 
 - **go_router**: `GoRouter(observers: [OuoNavigatorObserver()])`, one more in the `observers` of each `ShellRoute` or branch. The name is the route's `name`, else its own `path`. Give nested routes a `name`.
 - **auto_route** and others: `OuoNavigatorObserver(nameOf: (route) => ...)`.
-- **Tabs** are not routes: call `Ouo.trackNavigation('/Orders')` when the tab changes.
+- **Tabs** are not routes, with a navigator each or not: call `Ouo.trackNavigation('/Orders')` when the tab changes.
 
 A route without a name is not reported.
 
@@ -75,7 +75,7 @@ Black by default: text, inputs, images, video, camera, web views, maps, and ever
 | `OuoMask(child: ...)` | always black, and its touches are not sent |
 | `OuoUnmask(child: ...)` | shown, except passwords and `OuoMask` |
 | `OuoReplayOptions(maskText: false, ...)` | shows one kind everywhere; passwords stay black |
-| `excludeScreens: ['/pay*']`, `Ouo.replay.hideScreen()` | nothing recorded there |
+| `excludeScreens: ['/pay*']`, `Ouo.replay.hideScreen()` | nothing recorded there. A page of an `OuoNavigatorObserver` counts as long as any of it is on the screen: during a transition, a swipe back, below a see-through page |
 | `sampleRate`, `onErrorSampleRate` | record a share of sessions, or keep the last minute in memory and send it on an unhandled error |
 
 Put `OuoMask` around these yourself:
@@ -104,6 +104,8 @@ await Ouo.flush();
 **Clients outside of `dart:io`** (`cronet_http`, `cupertino_http`, gRPC): `Ouo.startRequest(method, url)`, send its `headers`, then `finished(status)` or `failed(error)`.
 
 **Error handlers of others**: the SDK passes every error on to the handler that was there before it. `FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError` does not: it replaces what was there. Put such lines before `Ouo.init`, also when that means `init` is not the first line.
+
+**With `sentry_flutter`**, an error thrown right in a callback of the event loop (a `Timer`) goes to Sentry's listener on the isolate and never to `PlatformDispatcher.onError`. To record those here too, after both `init`s: `Isolate.current.addErrorListener(Ouo.isolateErrorPort!)`.
 
 **Your own `HttpOverrides`**: set them before `Ouo.init`. Set later, they replace the SDK's and requests are no longer recorded.
 

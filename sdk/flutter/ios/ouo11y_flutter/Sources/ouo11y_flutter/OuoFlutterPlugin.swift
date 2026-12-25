@@ -1,5 +1,8 @@
 import Flutter
 import UIKit
+#if SWIFT_PACKAGE
+import ouo11y_flutter_native
+#endif
 
 /// The native half of `ouo11y_flutter`: crashes, hangs and the app start from sdk/ios, and the replay
 /// queue. The contract is `doc/native-contract.md`. One instance per Flutter engine; the engine that
@@ -104,7 +107,7 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         switch call.method {
         case "stopCrash":
             Self.io.async {
-                OuoCrash.uninstall()
+                Self.stopCrash()
                 self.answer(result, true)
             }
         case "installCrash":
@@ -215,10 +218,25 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
     }
 
     private static func installCrash(_ session: String, _ startedAt: EpochMillis) -> Bool {
-        let ok = OuoCrash.install()
-        armed = true
+        let ok: Bool
+        if armed {
+            // Once per process: with another SDK's handlers in between, a second `install` would have
+            // theirs and ours call each other for ever.
+            ok = OuoCrash.reportURL.path.withCString { ouo_crash_install($0) }
+        } else {
+            ok = OuoCrash.install()
+            armed = true
+        }
         if !session.isEmpty { OuoCrash.setSession(session, startedAtMs: startedAt) }
         return ok
+    }
+
+    /// The handlers stay, for the same reason; without a path for the report they only pass a crash on.
+    private static func stopCrash() {
+        guard OuoCrash.isInstalled else { return }
+        _ = "".withCString { ouo_crash_install($0) }
+        // `run.json` goes on: the next launch drops what it says of this session.
+        OuoCrash.setSession("consent-withdrawn", startedAtMs: 0)
     }
 
     // MARK: device

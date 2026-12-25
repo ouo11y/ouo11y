@@ -121,6 +121,8 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
       }
       "stopCrash" -> io(answer) {
         unwantedCrash = File(app.noBackupFilesDir, "ouo/signals/crash.json")
+        // `run.json` cannot be stopped: the next launch drops what it says of this session.
+        Signals.setSession("consent-withdrawn", 0)
         true
       }
       "setSession" -> {

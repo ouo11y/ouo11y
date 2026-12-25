@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../config.dart';
+import '../widgets/pages.dart';
 import '../widgets/widgets.dart';
 import 'probe.dart';
 
@@ -23,6 +24,11 @@ class Unmaskable implements Exception {
   final String reason;
   @override
   String toString() => reason;
+}
+
+/// A page nothing may be recorded of is on the screen, in part or below something see-through.
+class ExcludedPage implements Exception {
+  const ExcludedPage();
 }
 
 /// What an element inherits from those above it.
@@ -72,15 +78,20 @@ class _Mask {
 /// Finds what to mask by walking the element tree of a frame that was just drawn. Reads only.
 ///
 /// The rule in doubt is to mask: a leaf of a class it does not know, a painter it cannot account
-/// for. Where no mask can be right it throws [Unmaskable].
+/// for. Where no mask can be right it throws [Unmaskable], and [ExcludedPage] when there may be no
+/// picture at all.
 class MaskFinder {
-  MaskFinder(this.options);
+  MaskFinder(this.options, {this.excluded});
   final OuoReplayOptions options;
+
+  /// Whether nothing may be recorded of the page with this name.
+  final bool Function(String name)? excluded;
   final _probe = PaintProbe();
   final _imageDecorated = <Type, bool>{};
 
   late RenderObject _root;
   late Rect _screen;
+  Set<Element> _excluded = const {};
   final _masks = <_Mask>[];
   final _covers = <({Rect rect, int layer})>[];
   int _layer = 0;
@@ -91,6 +102,7 @@ class MaskFinder {
     _masks.clear();
     _covers.clear();
     _layer = 0;
+    if (excluded case final test?) _excluded = Pages.where(test);
     boundary.visitChildren((e) => _visit(e, root, Matrix4.identity(), _Scope(clip: _screen)));
     final out = Masks();
     for (final m in _masks) {
@@ -152,7 +164,6 @@ class MaskFinder {
       matrix = toRoot.clone();
       parent.applyPaintTransform(ro, matrix);
       s = _clipped(s, parent, ro, toRoot);
-      if (s.clip.isEmpty) return;
     } else {
       // An OverlayPortal child: hangs under the overlay, not under this element.
       matrix = _transformOf(ro);
@@ -161,6 +172,9 @@ class MaskFinder {
     // What a sliver list keeps alive but does not show is placed with a zero matrix.
     if (matrix.storage.every((v) => v == 0)) return;
     if (ro is RenderOffstage && ro.offstage) return;
+    // Also while it is see-through or moved out: a part of it may fly over the next page (`Hero`).
+    if (_excluded.contains(e)) throw const ExcludedPage();
+    if (s.clip.isEmpty) return;
     if ((ro is RenderOpacity && ro.opacity == 0) ||
         (ro is RenderAnimatedOpacityMixin && ro.opacity.value == 0) ||
         (ro is RenderSliverOpacity && ro.opacity == 0))
@@ -227,9 +241,9 @@ class MaskFinder {
     }
     if (clip == null || !clip.isFinite) return s;
     final r = _map(parentToRoot, clip);
-    // The rectangle around a clip of another shape: what is in it does not fill it.
-    final shaped =
-        parent is RenderClipPath || parent is RenderClipOval || parent is RenderClipRRect || parent is RenderPhysicalModel || parent is RenderPhysicalShape;
+    // The rectangle around a clip of another shape: what is in it does not fill it. True for every
+    // class but those known to clip to a rectangle.
+    final shaped = parent is RenderProxyBox && parent is! RenderFittedBox && !(parent is RenderClipRect && parent.clipper == null);
     return s.copy(faded: shaped || s.faded, clip: r.inflate(1 + s.blur).intersect(s.clip));
   }
 

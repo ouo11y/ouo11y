@@ -14,8 +14,8 @@ import 'capture.dart';
 
 const _schemaUrl = 'https://opentelemetry.io/schemas/client-side-dev/0.1.0-dev';
 
-/// After the last hidden screen was left, the transition out of it can still show it. The one of
-/// iOS takes 500 ms.
+/// After the last hidden screen was left, the transition out of it can still show it. For screens
+/// the app reports itself; those of an `OuoNavigatorObserver` are looked for in each picture.
 const showDelay = Duration(seconds: 1);
 
 enum _Plan { session, buffer }
@@ -30,6 +30,7 @@ class ReplayController implements OuoReplayEngine {
     required this.guard,
     required this.drops,
     required this.sampledFor,
+    required this.pathOf,
     required this.onHidden,
     required bool allowed,
     required this.logsUrl,
@@ -44,6 +45,9 @@ class ReplayController implements OuoReplayEngine {
   final Guard guard;
   final Drops drops;
   final bool? Function(String sessionId) sampledFor;
+
+  /// A screen's name as it is sent.
+  final String Function(String name) pathOf;
   final void Function(String reason) onHidden;
   final String logsUrl;
   final String scopeVersion;
@@ -57,6 +61,7 @@ class ReplayController implements OuoReplayEngine {
     clock: clock,
     guard: guard,
     onPicture: _send,
+    excluded: options.excludeScreens.isEmpty ? null : (name) => screenExcluded(options.excludeScreens, pathOf(name)),
     onDropped: (_) => drops.count('replay', 'frame_dropped'),
   );
 
@@ -68,9 +73,6 @@ class ReplayController implements OuoReplayEngine {
   bool _allowed;
   bool _foreground = true;
   bool _screenHidden = false, _manualHidden = false;
-
-  /// The two reasons of [_screenHidden].
-  bool _pathHidden = false, _belowHidden = false;
   Timer? _showing;
   final _lastCounters = <String, int>{};
 
@@ -173,14 +175,7 @@ class ReplayController implements OuoReplayEngine {
   /// First thing on a navigation: a hidden screen stops the pictures before it is drawn.
   void setScreen(String path) {
     _capturer.forgetSensitive();
-    _pathHidden = screenExcluded(options.excludeScreens, path);
-    _setHidden(screen: _pathHidden || _belowHidden, manual: _manualHidden);
-  }
-
-  /// The page below shows while the one on top is dragged away; null when that is over.
-  void below(String? path) {
-    _belowHidden = path != null && screenExcluded(options.excludeScreens, path);
-    _setHidden(screen: _pathHidden || _belowHidden, manual: _manualHidden);
+    _setHidden(screen: screenExcluded(options.excludeScreens, path), manual: _manualHidden);
   }
 
   void screenChanged() {

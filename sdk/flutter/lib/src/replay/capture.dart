@@ -34,10 +34,11 @@ class Capturer {
     required this.guard,
     required this.onPicture,
     required this.onDropped,
+    bool Function(String name)? excluded,
     bool? android,
     this.readBack = _bytes,
   }) : _android = android ?? Platform.isAndroid,
-       _finder = MaskFinder(options);
+       _finder = MaskFinder(options, excluded: excluded);
 
   final OuoReplayOptions options;
   final Clock clock;
@@ -162,6 +163,7 @@ class Capturer {
     unawaited(
       _take(epoch)
           .catchError((Object e) {
+            if (e is ExcludedPage) return;
             if (e is Unmaskable) return onDropped(e.reason);
             onDropped('error');
             guard.log('replay: no picture', e);

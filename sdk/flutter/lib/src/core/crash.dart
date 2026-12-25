@@ -16,6 +16,9 @@ class NativeReport {
   final List<Map<String, Object?>> frames;
   final List<Map<String, Object?>> images;
 
+  /// In place of a session: that run ended after a withdrawn consent, nobody may hear of it.
+  static const unwanted = 'consent-withdrawn';
+
   static NativeReport? parse(Object? raw) {
     if (raw is! String || raw.isEmpty) return null;
     try {
