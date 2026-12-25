@@ -61,6 +61,7 @@ import UIKit
         CATransaction.flush()
         // The card is centred: text, image and a plain colour, 100 points each.
         let mid = w.rootViewController!.view.safeAreaLayoutGuide.layoutFrame.midY
+        #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) == .drop, "layers never seen may be moving")
         let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
         #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid - 100)) }, "text: \(r)")
         #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid)) }, "image: \(r)")
@@ -146,6 +147,8 @@ import UIKit
         ReplayMaskRegistry.shared.reset()
         let w = window()
         let planner = ReplayMaskPlanner(rules: RedactionRules())
+        LayerMotion.stop()
+        defer { LayerMotion.stop() }
         w.rootViewController = UIHostingController(rootView: Sliding())
         w.layoutIfNeeded()
         func text(_ l: CALayer) -> CALayer? {
@@ -164,6 +167,39 @@ import UIKit
         try await Task.sleep(nanoseconds: 1_200_000_000)
         CATransaction.flush()
         #expect(!rects(planner.plan(w)).isEmpty, "still again: masked, not dropped")
+    }
+
+    /// How SwiftUI moves text up to iOS 26: the model, frame by frame. A few points are a clock's digits.
+    @Test func ASwiftUILayerWhoseModelMovesDropsTheFrame() async throws {
+        ReplayMaskRegistry.shared.reset()
+        LayerMotion.stop()
+        defer { LayerMotion.stop() }
+        let w = window()
+        w.rootViewController = UIHostingController(rootView: Text("Card ending 4242"))
+        w.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        func text(_ l: CALayer) -> CALayer? {
+            NSStringFromClass(type(of: l)).contains("CGDrawingLayer") ? l : (l.sublayers ?? []).lazy.compactMap(text).first
+        }
+        let t = try #require(text(w.layer))
+        let planner = ReplayMaskPlanner(rules: RedactionRules())
+        #expect(planner.plan(w) == .drop, "never seen")
+        #expect(!rects(planner.plan(w)).isEmpty)
+        func move(_ points: CGFloat) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            t.position.y += points
+            CATransaction.commit()
+            CATransaction.flush()
+        }
+        move(3)
+        #expect(!rects(planner.plan(w)).isEmpty, "3 points")
+        move(20)
+        #expect(t.presentation()?.position == t.position && (t.animationKeys() ?? []).isEmpty, "nothing else tells")
+        #expect(planner.plan(w) == .drop)
+        #expect(planner.plan(w) == .drop)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(!rects(planner.plan(w)).isEmpty, "still again")
     }
 
     /// While a transition fades text in, the model stays at 0.003: only the render tree knows it is readable.
@@ -189,7 +225,8 @@ import UIKit
             try await Task.sleep(nanoseconds: 20_000_000)
             guard let t = text(w.layer) else { continue }
             if t.opacity < 0.01 { fading += 1 }
-            #expect(!rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w)).isEmpty, "model \(t.opacity), shown \(t.presentation()?.opacity ?? -1)")
+            // Masked, or no frame: the first look at a layer.
+            #expect(ReplayMaskPlanner(rules: RedactionRules()).plan(w) != .mask([]), "model \(t.opacity), shown \(t.presentation()?.opacity ?? -1)")
         }
         #expect(fading > 2, "SwiftUI no longer fades in the render tree only: this test shows nothing")
     }
@@ -332,7 +369,7 @@ import UIKit
         #expect(scroll.layer.animationKeys() == nil && !scroll.isDragging && !scroll.isDecelerating)
         #expect(planner.plan(w) == .drop)
         #expect(planner.plan(w) == .drop)
-        RunLoop.main.run(until: Date().addingTimeInterval(ScrollMotion.settle + 0.05))
+        RunLoop.main.run(until: Date().addingTimeInterval(LayerMotion.settle + 0.05))
         let r = rects(planner.plan(w))
         #expect(covers(r, scroll.convert(text.frame, to: nil)))
     }

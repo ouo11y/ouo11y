@@ -7,7 +7,8 @@ import OuoReplayCore
 enum ViewTreeBuilder {
     struct Walk {
         let tree: ViewNode
-        /// Layer animations running in the visible tree (Sentry defers a capture at 4 or more).
+        /// Layer animations running in the visible tree (Sentry defers a capture at 4 or more). A SwiftUI
+        /// layer met for the first time counts as so many: whether it moves is known at the next look.
         let animations: Int
     }
 
@@ -132,19 +133,32 @@ enum ViewTreeBuilder {
             alpha: opacity(layer) > 0 ? 1 : 0,
             accessibilityIdentifier: owner?.accessibilityIdentifier,
             animating: !keys.isEmpty,
-            moving: moves(layer, keys),
+            moving: !layer.isHidden && (isSwiftUI(layer) ? movesInSwiftUI(layer, keys, animations: &animations) : moves(layer, keys)),
             children: children,
             secure: owner.flatMap { input(of: $0, names: ownerNames!)?.secure } ?? false,
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
     }
 
+    private static func isSwiftUI(_ layer: CALayer) -> Bool {
+        names(of: type(of: layer)).name.contains("SwiftUI") || layer.delegate.map { names(of: type(of: $0)).name.contains("SwiftUI") } ?? false
+    }
+
     private static func drawingClass(_ layer: CALayer) -> String {
         let name = names(of: type(of: layer)).name
-        guard name.contains("SwiftUI") || layer.delegate.map({ names(of: type(of: $0)).name.contains("SwiftUI") }) ?? false else { return name }
+        guard isSwiftUI(layer) else { return name }
         if name.contains("CGDrawingLayer") { return "SwiftUI.CGDrawingView" }
         let plain = type(of: layer) == CALayer.self || layer is CAGradientLayer || layer is CATransformLayer || name == "CABackdropLayer"
         return plain && layer.contents == nil ? name : "SwiftUI._UIGraphicsView"
+    }
+
+    /// `moves`, for a layer SwiftUI places. Up to iOS 26 it moves the model on every frame, with no animation
+    /// and nothing in the presentation, and the render lags it: the layer is watched, like a scroll view. One
+    /// that was not watched yet counts as moving.
+    private static func movesInSwiftUI(_ layer: CALayer, _ keys: [String], animations: inout Int) -> Bool {
+        let motion = LayerMotion.look(layer, slack: LayerMotion.slack, now: ProcessInfo.processInfo.systemUptime)
+        if motion == .new { animations += 4 }
+        return motion != .still || moves(layer, keys)
     }
 
     private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
@@ -180,11 +194,12 @@ enum ViewTreeBuilder {
         let alpha = opacity(layer)
         let invisible = view.isHidden || (alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
-        var moving = moves(layer, keys)
+        // The view SwiftUI puts a UIKit view in moves the same way.
+        var moving = !view.isHidden && names.name.contains("SwiftUI") ? movesInSwiftUI(layer, keys, animations: &animations) : moves(layer, keys)
         // Scrolling moves content without an animation, and the screen shows the previous offset.
         if let scroll = view as? UIScrollView {
             if scroll.isDragging || scroll.isDecelerating { moving = true }
-            if !view.isHidden, ScrollMotion.isMoving(scroll, now: ProcessInfo.processInfo.systemUptime) { moving = true }
+            if !view.isHidden, LayerMotion.look(layer, slack: 0, now: ProcessInfo.processInfo.systemUptime) == .moving { moving = true }
         }
         var children: [ViewNode] = []
         var truncated = false
@@ -226,57 +241,72 @@ enum ViewTreeBuilder {
     }
 }
 
-/// Whether a scroll view's content is moving right now, when nothing on its layer says so. A
-/// programmatic scroll (`setContentOffset(_:animated: true)`) moves the offset from a display link:
-/// no layer animation, not dragging, not decelerating, the presentation layer equal to the model,
-/// yet the render lags the model by a frame, so text slid out from under its mask (found by the
-/// `pixel/video` leak measurement, in both pixel recorders). The scroll views a walk meets are
-/// sampled once per main run-loop pass (an observer before Core Animation's commit); one whose
-/// offset changed within `settle` is moving, so masked content in it drops the frame. Main thread.
-enum ScrollMotion {
+/// Whether a layer is moving right now, when nothing on it says so. A programmatic scroll
+/// (`setContentOffset(_:animated: true)`) moves the offset from a display link, and SwiftUI up to iOS 26 moves
+/// its layers so: no animation, not dragging, not decelerating, the presentation layer equal to the model, yet
+/// the render lags the model by a frame, so text slid out from under its mask (found by the `pixel/video` leak
+/// measurement, in both pixel recorders). The layers a walk meets are sampled once per main run-loop pass (an
+/// observer before Core Animation's commit); one that moved within `settle` is moving, so masked content in it
+/// drops the frame. Main thread.
+enum LayerMotion {
+    enum State { case new, still, moving }
+
     static let settle: TimeInterval = 0.1
-    private static let watched = NSHashTable<UIScrollView>.weakObjects()
-    private static let lastOffset = NSMapTable<UIScrollView, NSValue>.weakToStrongObjects()
-    private static let changedAt = NSMapTable<UIScrollView, NSNumber>.weakToStrongObjects()
+    /// Points a SwiftUI layer may shift within `settle`: a clock whose digits change width is not moving.
+    static let slack: CGFloat = 4
+
+    private final class Track {
+        let slack: CGFloat
+        var position: CGPoint, bounds: CGRect, transform: CATransform3D
+        var since: TimeInterval
+        var movedAt: TimeInterval?
+
+        init(_ layer: CALayer, slack: CGFloat, now: TimeInterval) {
+            self.slack = slack
+            (position, bounds, transform, since) = (layer.position, layer.bounds, layer.transform, now)
+        }
+
+        func sample(_ layer: CALayer, now: TimeInterval) {
+            let p = layer.position, b = layer.bounds, t = layer.transform
+            let shift = max(abs(p.x - position.x), abs(p.y - position.y), abs(b.minX - bounds.minX), abs(b.minY - bounds.minY), abs(b.width - bounds.width), abs(b.height - bounds.height))
+            let moved = shift > slack || !CATransform3DEqualToTransform(t, transform)
+            guard moved || now - since > settle else { return }
+            (position, bounds, transform, since) = (p, b, t, now)
+            if moved { movedAt = now }
+        }
+    }
+
+    private static let tracks = NSMapTable<CALayer, Track>.weakToStrongObjects()
     private static var observer: CFRunLoopObserver?
 
-    static func isMoving(_ scroll: UIScrollView, now: TimeInterval) -> Bool {
-        sample(scroll, now: now)
-        if !watched.contains(scroll) {
-            watched.add(scroll)
+    static func look(_ layer: CALayer, slack: CGFloat, now: TimeInterval) -> State {
+        guard let track = tracks.object(forKey: layer) else {
+            tracks.setObject(Track(layer, slack: slack, now: now), forKey: layer)
             installIfNeeded()
+            return .new
         }
-        guard let at = changedAt.object(forKey: scroll)?.doubleValue else { return false }
-        return now - at < settle
+        track.sample(layer, now: now)
+        guard let at = track.movedAt else { return .still }
+        return now - at < settle ? .moving : .still
     }
 
-    private static func sample(_ scroll: UIScrollView, now: TimeInterval) {
-        let offset = scroll.contentOffset
-        if let last = lastOffset.object(forKey: scroll)?.cgPointValue, last != offset {
-            changedAt.setObject(NSNumber(value: now), forKey: scroll)
-        }
-        lastOffset.setObject(NSValue(cgPoint: offset), forKey: scroll)
-    }
-
-    /// Removes the run-loop observer and forgets every scroll view: capture stopped, nothing samples
-    /// them until the next walk installs it again.
+    /// Removes the run-loop observer and forgets every layer: capture stopped, nothing samples them until the
+    /// next walk installs it again.
     static func stop() {
         if let observer {
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
             self.observer = nil
         }
-        watched.removeAllObjects()
-        lastOffset.removeAllObjects()
-        changedAt.removeAllObjects()
+        tracks.removeAllObjects()
     }
 
-    /// One observer while capture runs (`stop()` removes it); the tables are weak, so a gone scroll
-    /// view costs nothing.
+    /// One observer while capture runs (`stop()` removes it); the table's keys are weak, so a gone layer costs
+    /// nothing.
     private static func installIfNeeded() {
         guard observer == nil else { return }
         let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
             let now = ProcessInfo.processInfo.systemUptime
-            for scroll in watched.allObjects { sample(scroll, now: now) }
+            for case let layer as CALayer in tracks.keyEnumerator().allObjects { tracks.object(forKey: layer)?.sample(layer, now: now) }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
         observer = o

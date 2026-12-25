@@ -1,4 +1,4 @@
-// Reads the gallery's pictures with Vision: every word found in a masked one is a leak; the raw ones show the reader works.
+// Reads the gallery's pictures with Vision: every word found in a masked one is a leak; a raw one per screen shows the reader works.
 //   swift ocr.swift <documents folder>
 import AppKit
 import Vision
@@ -6,13 +6,15 @@ import Vision
 let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 var leaks = 0, read = 0, frames = 0
 for f in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) where f.pathExtension == "png" {
+    let raw = f.lastPathComponent.hasSuffix("-raw.png")
+    if raw, !f.lastPathComponent.hasSuffix("-3-raw.png") { continue }
     let r = VNRecognizeTextRequest()
     r.recognitionLevel = .accurate
     r.usesLanguageCorrection = false
     guard let i = NSImage(contentsOf: f)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
     try VNImageRequestHandler(cgImage: i).perform([r])
     let words = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.filter { $0.lowercased().contains("s") || $0.rangeOfCharacter(from: .decimalDigits) != nil }.filter { $0.count > 2 }
-    if f.lastPathComponent.hasSuffix("-raw.png") { read += words.count; continue }
+    if raw { read += words.count; continue }
     frames += 1
     leaks += words.count
     if !words.isEmpty { print("LEAK \(f.lastPathComponent): \(words)") }

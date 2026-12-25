@@ -317,7 +317,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -351,6 +351,7 @@ jobs:
           xcrun simctl boot "$udid" || true
           xcrun simctl bootstatus "$udid" > /dev/null
           sh $run "$PWD/sdk/ios/.build/masking" "$udid" "$RUNNER_TEMP/masking" || { cat "$RUNNER_TEMP/masking/log.txt"; exit 1; }
+          grep -E "^(7|8|9|10)-" "$RUNNER_TEMP/masking/log.txt"
 
   # Android (roadmap W9): the replay-core and signals-core unit tests on the JVM, the Android libraries and the
   # instrumented tests compiled. ubuntu-latest ships the Android SDK (ANDROID_HOME) and JDK 17 as the default java.

@@ -395,8 +395,8 @@ final class OTLPReplayRecorder {
         // Cuts the open segment; it still reaches the stream (`ship`).
         if isRecording { video?.pause() }
         isRecording = false
-        // The scroll views stop being sampled on every run-loop pass.
-        ScrollMotion.stop()
+        // The layers stop being sampled on every run-loop pass.
+        LayerMotion.stop()
     }
 
     /// The stream ended on its own (the store refused a chunk, or too many errors): stop looking.

@@ -155,7 +155,7 @@ final class Runner {
             window.rootViewController = UIHostingController(rootView: Gallery(page: page))
             window.makeKeyAndVisible()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 24 : 2) {
+            for shot in 0..<(page == 3 || page == 2 || page > 6 ? 24 : 4) {
                 if page == 2, shot > 3 { scroll(window)?.setContentOffset(CGPoint(x: 0, y: shot * 90), animated: true) }
                 // The recorder takes a frame from a run loop observer, at any time of an animation.
                 try? await Task.sleep(nanoseconds: 57_000_000)
