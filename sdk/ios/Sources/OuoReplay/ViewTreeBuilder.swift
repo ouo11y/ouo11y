@@ -96,6 +96,40 @@ enum ViewTreeBuilder {
         return layers.contains { $0 is CATextLayer }
     }
 
+    /// A layer that no view owns. Built with the SDK of iOS 26 or later, SwiftUI draws text, images
+    /// and shapes in such layers, beside the views of the same hosting view. They get the names its views had, so
+    /// the rules are the same. What it draws in a way we do not know is taken for an image: masking fails closed.
+    private static func drawing(_ layer: CALayer, in view: UIView, animations: inout Int) -> ViewNode? {
+        if layer.delegate is UIView { return nil }
+        let keys = layer.isHidden ? [] : (layer.animationKeys() ?? [])
+        animations += keys.count
+        let children = layer.isHidden ? [] : (layer.sublayers ?? []).compactMap { drawing($0, in: view, animations: &animations) }
+        return ViewNode(
+            className: drawingClass(layer),
+            frameInWindow: view.convert(layer.convert(layer.bounds, to: view.layer), to: nil),
+            hidden: layer.isHidden,
+            alpha: CGFloat(layer.opacity),
+            animating: !keys.isEmpty,
+            moving: moves(layer, keys),
+            children: children
+        )
+    }
+
+    private static func drawingClass(_ layer: CALayer) -> String {
+        let name = names(of: type(of: layer)).name
+        guard name.contains("SwiftUI") || layer.delegate.map({ names(of: type(of: $0)).name.contains("SwiftUI") }) ?? false else { return name }
+        if name.contains("CGDrawingLayer") { return "SwiftUI.CGDrawingView" }
+        let plain = type(of: layer) == CALayer.self || layer is CAGradientLayer || layer is CATransformLayer || name == "CABackdropLayer"
+        return plain && layer.contents == nil ? name : "SwiftUI._UIGraphicsView"
+    }
+
+    private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
+        keys.contains { key in
+            guard let path = (layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath else { return true }
+            return !inPlaceKeyPaths.contains(path)
+        }
+    }
+
     private static func node(for view: UIView, maxDepth: Int, animations: inout Int, detail: Detail) -> ViewNode {
         let names = names(of: type(of: view))
         let secure = input(of: view, names: names)?.secure ?? false
@@ -108,10 +142,7 @@ enum ViewTreeBuilder {
         // A transparent one that still animates may be fading out on screen: walked and masked.
         let invisible = view.isHidden || (view.alpha <= 0.01 && keys.isEmpty)
         animations += keys.count
-        var moving = keys.contains { key in
-            guard let path = (layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath else { return true }
-            return !inPlaceKeyPaths.contains(path)
-        }
+        var moving = moves(layer, keys)
         // Scrolling moves content without an animation, and the screen shows the previous offset.
         if let scroll = view as? UIScrollView {
             if scroll.isDragging || scroll.isDecelerating { moving = true }
@@ -124,6 +155,10 @@ enum ViewTreeBuilder {
                 children = view.subviews.map { node(for: $0, maxDepth: maxDepth - 1, animations: &animations, detail: detail) }
             } else {
                 truncated = !view.subviews.isEmpty
+            }
+            // Layers without a view, when there are more than the subviews' own.
+            if let layers = layer.sublayers, layers.count > view.subviews.count {
+                children += layers.compactMap { drawing($0, in: view, animations: &animations) }
             }
         }
         // An image view without an image (UIKit bar backgrounds, placeholders) carries no user

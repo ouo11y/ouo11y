@@ -107,8 +107,10 @@ Groups and names are those of `@ouo11y/react-native`; each option is documented 
   `.ouoTapTarget`.
 - **Screens** are the view controllers of your main bundle, named after their class or
   `OuoScreenNaming`. A controller of a dynamic framework needs `trackNavigation`.
-- **Crashes** are sent by the next launch, for the session that crashed, with the last taps and screens. With
-  another crash reporter in the app, both get the crash: handlers are chained.
+- **Crashes** are sent by the next launch, for the session that crashed, with the last taps and screens. **With
+  another crash reporter in the app, start ouo first**: both then get the crash. Started after Sentry, ouo
+  gets no report of a signal crash, because Sentry removes ouo's handlers, and records it as a
+  `WatchdogTermination` with cause `unknown`.
 - **Before the first unlock** after a reboot the files cannot be read; records wait in memory until they can.
 - **Clocks**: times come from a monotonic clock anchored at launch, so changing the device's clock moves nothing.
 
@@ -148,7 +150,7 @@ Masked by default, in four groups. Everything is black until you opt out:
 
 | Option | Classes |
 |---|---|
-| `maskText` | `UILabel`, `CATextLayer`, SwiftUI text, React Native text, bar item titles |
+| `maskText` | `UILabel`, `CATextLayer`, SwiftUI text (a view, or since iOS 26 a layer), React Native text, bar item titles |
 | `maskInputs` | `UITextField`, `UITextView`, React Native inputs |
 | `maskImages` | `UIImageView`, SwiftUI images and vector shapes, React Native images |
 | `maskWebViews` | `WKWebView` |

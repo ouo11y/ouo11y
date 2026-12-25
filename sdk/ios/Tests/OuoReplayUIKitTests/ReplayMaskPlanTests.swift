@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import SwiftUI
 import Testing
 import UIKit
 @testable import OuoReplay
@@ -38,6 +39,34 @@ import UIKit
 
     private func covers(_ rects: [CGRect], _ frame: CGRect) -> Bool {
         rects.contains { $0.insetBy(dx: -0.5, dy: -0.5).contains(frame) }
+    }
+
+    private struct Card: View {
+        var body: some View {
+            VStack(spacing: 0) {
+                Text("Card ending 4242").frame(width: 300, height: 100)
+                Image(uiImage: UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80)).image { $0.fill(CGRect(x: 0, y: 0, width: 80, height: 80)) }).frame(width: 300, height: 100)
+                Color.red.frame(width: 300, height: 100)
+            }
+        }
+    }
+
+    /// Built with the SDK of iOS 26 or later, SwiftUI draws in layers no view owns.
+    @Test func SwiftUITextAndImagesAreMaskedWhereverTheyAreDrawn() async throws {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        w.rootViewController = UIHostingController(rootView: Card())
+        w.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        CATransaction.flush()
+        // The card is centred: text, image and a plain colour, 100 points each.
+        let mid = w.rootViewController!.view.safeAreaLayoutGuide.layoutFrame.midY
+        let r = rects(ReplayMaskPlanner(rules: RedactionRules()).plan(w))
+        #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid - 100)) }, "text: \(r)")
+        #expect(r.contains { $0.contains(CGPoint(x: 200, y: mid)) }, "image: \(r)")
+        #expect(!r.contains { $0.contains(CGPoint(x: 200, y: mid + 100)) }, "colour: \(r)")
+        let open = rects(ReplayMaskPlanner(rules: RedactionRules(maskText: false, maskImages: false)).plan(w))
+        #expect(open.isEmpty)
     }
 
     @Test func DefaultsMaskTextInputsAndImagesNotPlainViews() {

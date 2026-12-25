@@ -132,7 +132,10 @@ final class Runtime: @unchecked Sendable {
     private func consentChanged(telemetry: Bool, replay allowed: Bool) {
         replay?.setAllowed(allowed)
         if telemetry {
-            if settings.nativeCrashes { OuoCrash.install(diskQueue: Core.io) }
+            if settings.nativeCrashes {
+                OuoCrash.install(diskQueue: Core.io)
+                if OuoCrash.installedAfterAnother { Log(enabled: settings.debug).warn("another crash reporter started before ouo: start ouo first, or it misses crashes") }
+            }
             if settings.hangs { OuoCrash.startHangTracking { report in Ouo.with("hang") { $0.core.hang(report) } } }
         } else {
             stopCrashes()

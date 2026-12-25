@@ -9,7 +9,9 @@ import OuoVitals
 /// project/kb-archive/ios-native-crashes.md.
 ///
 /// Next to another crash reporter (Sentry): ouo keeps the previously installed signal and
-/// exception handlers and calls them after writing its report, whichever SDK installs first.
+/// exception handlers and calls them after writing its report. Install ouo first. Sentry catches a
+/// crash through a Mach port, before any signal, and then puts back the signal handlers it found at
+/// its start: with ouo installed after it, those are not ouo's, and ouo sees only that the run died.
 ///
 /// The two failures no handler can see come in the same report format (mobile SDK spec C3):
 /// `install()` also keeps `run.json` current, and the next launch's `takePendingReport()` returns a
@@ -42,6 +44,9 @@ public enum OuoCrash {
     private static var hangs = HangPairing()
     /// Where hang reports go: the last `startHangTracking` caller (a reloaded host replaces it).
     private static var hangHandler: ((String) -> Void)?
+
+    /// Another crash reporter (or the host) had an exception handler when ouo installed its own.
+    public static var installedAfterAnother: Bool { lock.withLock { previousExceptionHandler != nil } }
 
     static var reportURL: URL { directory.appendingPathComponent("report.json") }
 
