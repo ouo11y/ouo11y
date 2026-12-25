@@ -22,9 +22,25 @@ String get _proxy => launch['proxy']! as String;
 String get _scenario => launch['scenario']! as String;
 bool get _relaunch => launch['relaunch'] == true;
 
+/// `Platform.environment` is empty on iOS.
+String? _environment(String name) {
+  final all = DynamicLibrary.process()
+      .lookupFunction<Pointer<Pointer<Pointer<Uint8>>> Function(), Pointer<Pointer<Pointer<Uint8>>> Function()>('_NSGetEnviron')()
+      .value;
+  for (var i = 0; all[i] != nullptr; i++) {
+    final bytes = <int>[];
+    for (var j = 0; all[i][j] != 0; j++) {
+      bytes.add(all[i][j]);
+    }
+    final entry = utf8.decode(bytes);
+    if (entry.startsWith('$name=')) return entry.substring(name.length + 1);
+  }
+  return null;
+}
+
 void main() {
   final sinceInit = Stopwatch()..start();
-  final raw = Platform.isAndroid ? File('$_androidFiles/launch.json').readAsStringSync() : Platform.environment['GOLDEN'] ?? '{}';
+  final raw = Platform.isAndroid ? File('$_androidFiles/launch.json').readAsStringSync() : _environment('GOLDEN') ?? '{}';
   launch = jsonDecode(raw) as Map<String, Object?>;
   Ouo.init(
     OuoConfig(

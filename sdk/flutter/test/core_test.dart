@@ -552,9 +552,11 @@ void main() {
     await rig.start(config(rig.collector.url));
     final id = Ouo.sessionId;
     expect((rig.native.of('attach').single.arguments as Map)['sessionId'], id);
+    expect((rig.native.early.single.arguments as Map)['sessionId'], id);
     await rig.stop();
     await rig.start(config(rig.collector.url, consentRequired: true));
     expect(rig.native.of('attach').last.arguments, isEmpty);
+    expect(rig.native.early, hasLength(1));
   });
 
   testWidgets('a control tapped again and again, then an error', (tester) async {

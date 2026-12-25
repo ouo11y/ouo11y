@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'guard.dart';
@@ -18,6 +19,13 @@ class NativeBridge {
       return null;
     }
   }
+
+  /// Goes out now, also before the app has a binding, and is handled off the main thread.
+  void early(String method, Object arguments) => sendEarly('${_channel.name}/early', _channel.codec.encodeMethodCall(MethodCall(method, arguments)));
+
+  @visibleForTesting
+  static void Function(String channel, ByteData message) sendEarly = _send;
+  static void _send(String channel, ByteData message) => PlatformDispatcher.instance.sendPlatformMessage(channel, message, null);
 
   void listen(Future<void> Function(MethodCall call)? handler) => _channel.setMethodCallHandler(handler);
 }

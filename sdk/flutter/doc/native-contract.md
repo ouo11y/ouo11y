@@ -1,12 +1,13 @@
 # Dart to native contract
 
-One `MethodChannel`, `dev.ouo/flutter`, standard codec. Dart owns the session, the telemetry queue and every decision ([ADR-0032](../../../docs/adr/0032-flutter-sdk.md)); native never makes a session id. A native method never throws into the app: a failure is a `null` answer.
+One `MethodChannel`, `dev.ouo/flutter`, standard codec (and `dev.ouo/flutter/early` for `arm`). Dart owns the session, the telemetry queue and every decision ([ADR-0032](../../../docs/adr/0032-flutter-sdk.md)); native never makes a session id. A native method never throws into the app: a failure is a `null` answer.
 
 ## Dart calls native
 
 | Method | Arguments | Answer |
 |---|---|---|
-| `attach` | `{sessionId, startedAtMs}` when crashes may be recorded, else none: the first attach of a process installs the crash handler with them | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
+| `attach` | `{sessionId, startedAtMs}` when crashes may be recorded, else none: the first attach of a process installs the crash handler with them, unless `arm` did | `{granted: false, reason: "other_engine" or "headless"}`, or `{granted: true, directory, firstAttach, pendingReport?, appStart: {processStartMs, type, prewarmed}, resource: {os.name, os.version, device.*}, simulator, locale?}` |
+| `arm` | `{sessionId, startedAtMs}` | none. Sent by `init` itself, when crashes may be recorded, on the channel `dev.ouo/flutter/early`, whose handler does not wait for the main thread. The first one of a process with a screen installs the crash handler; `attach` still hands over the previous report |
 | `installCrash` | `{sessionId, startedAtMs}` | bool. Also starts the hang watchdog |
 | `setSession` | `{sessionId, startedAtMs}` | none |
 | `errorContext` | none | `{memoryFootprintBytes?, memoryAvailableBytes?, networkType?}` |

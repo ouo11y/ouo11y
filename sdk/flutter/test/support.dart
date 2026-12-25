@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ouo11y_flutter/ouo11y_flutter.dart';
 import 'package:ouo11y_flutter/src/core/core.dart';
+import 'package:ouo11y_flutter/src/core/native.dart';
 import 'package:ouo11y_flutter/src/core/util.dart';
 
 /// Time that moves when told, with its timers.
@@ -126,6 +127,7 @@ class Collector {
 /// Stands in for the plugin.
 class FakeNative {
   FakeNative(this.directory) {
+    NativeBridge.sendEarly = (_, message) => early.add(const StandardMethodCodec().decodeMethodCall(message));
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       if (fail.contains(call.method) || fail.contains('*')) throw PlatformException(code: 'boom');
@@ -141,6 +143,9 @@ class FakeNative {
   static const channel = MethodChannel('dev.ouo/flutter');
   final Directory directory;
   final calls = <MethodCall>[];
+
+  /// Sent before any binding, on the channel of its own.
+  final early = <MethodCall>[];
   final fail = <String>{};
   Map<String, int> counters = {};
   bool granted = true;

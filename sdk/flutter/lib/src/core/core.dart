@@ -176,6 +176,9 @@ class OuoCore with WidgetsBindingObserver implements OuoEngine {
       }
       _build();
       if (config.tracing.enabled) _hooks.add(OuoHttpOverrides.install(_tracer));
+      // A crash before the session exists becomes the first session's (`SessionManager.start`).
+      if (config.errors.native && _telemetryConsent == true)
+        _guard.run('arm', () => _native.early('arm', {'sessionId': _session.firstId, 'startedAtMs': _initAt}));
       _whenBinding(0);
     });
   }

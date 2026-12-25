@@ -12,7 +12,12 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
     /// The previous run's report, until a Dart side has received it.
     private static var pendingReport: String?
 
+    /// On `io`: a crash of this process has a session to go to.
+    private static var armed = false
+
     private let channel: FlutterMethodChannel
+    /// On `io`: `screenAt` is set.
+    private var screen = false
     /// The engine is gone: its channel must not be called again.
     private var detached = false
     private var attached = false
@@ -24,6 +29,14 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         let channel = FlutterMethodChannel(name: "dev.ouo/flutter", binaryMessenger: registrar.messenger())
         let plugin = OuoFlutterPlugin(channel: channel)
         registrar.addMethodCallDelegate(plugin, channel: channel)
+        // Off the main thread: it is busy with the first frame, and a crash there counts too.
+        if let queue = registrar.messenger().makeBackgroundTaskQueue?() {
+            FlutterMethodChannel(name: "dev.ouo/flutter/early", binaryMessenger: registrar.messenger(), codec: FlutterStandardMethodCodec.sharedInstance(), taskQueue: queue)
+                .setMethodCallHandler { [weak plugin] call, result in
+                    plugin?.arm(call.arguments as? [String: Any] ?? [:])
+                    result(nil)
+                }
+        }
         // Flutter calls `detachFromEngine(for:)` only on published plugins.
         registrar.publish(plugin)
     }
@@ -64,7 +77,10 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
 
     private func screenChanged() {
         guard hasScreen else { return }
-        if screenAt == nil { screenAt = Self.now() }
+        if screenAt == nil {
+            screenAt = Self.now()
+            Self.io.async { self.screen = true }
+        }
         Self.ownership.screenArrived(self)
     }
 
@@ -164,10 +180,10 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         let session = Args.string(args["sessionId"]), sessionStart = Args.time(args["startedAtMs"])
         Self.io.async { [known] in
             var answer = known
-            ErrorContext.start()
-            answer["directory"] = Self.directory()
             let report = OuoCrash.takePendingReport()
             if first, let session, let sessionStart { _ = Self.installCrash(session, sessionStart) }
+            ErrorContext.start()
+            answer["directory"] = Self.directory()
             if let start = Self.appStart(startedAt) {
                 answer["appStart"] = ["processStartMs": start.startMs, "type": start.type.rawValue, "prewarmed": start.prewarmed]
             }
@@ -181,8 +197,21 @@ public final class OuoFlutterPlugin: NSObject, FlutterPlugin, EngineClient {
         }
     }
 
+    /// The first Dart start of the process, before its `attach`. Any thread.
+    private func arm(_ args: [String: Any]) {
+        guard let session = Args.string(args["sessionId"]), let startedAt = Args.time(args["startedAtMs"]) else { return }
+        Self.io.async {
+            guard self.screen, !Self.armed else { return }
+            let report = OuoCrash.takePendingReport()
+            _ = Self.installCrash(session, startedAt)
+            // `attach` hands it over: its own turn on the main thread comes after this one.
+            if let report { DispatchQueue.main.async { Self.pendingReport = report } }
+        }
+    }
+
     private static func installCrash(_ session: String, _ startedAt: EpochMillis) -> Bool {
         let ok = OuoCrash.install()
+        armed = true
         if !session.isEmpty { OuoCrash.setSession(session, startedAtMs: startedAt) }
         return ok
     }

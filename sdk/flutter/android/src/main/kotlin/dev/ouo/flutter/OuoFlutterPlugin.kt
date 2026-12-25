@@ -13,6 +13,7 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -25,13 +26,14 @@ import java.util.concurrent.Executors
  */
 class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, EngineClient {
   private var channel: MethodChannel? = null
-  private var context: Context? = null
+  private var early: MethodChannel? = null
+  @Volatile private var context: Context? = null
   private var attached = false
 
   /** When this engine could first show something (epoch ms): the start of a warm launch. */
   private var screenAt: Long? = null
 
-  override var hasScreen = false
+  @Volatile override var hasScreen = false
     private set
 
   // ---- engine and activity ----
@@ -39,12 +41,21 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     context = binding.applicationContext
     channel = MethodChannel(binding.binaryMessenger, CHANNEL).also { it.setMethodCallHandler(this) }
+    // Off the main thread: it is busy with the first frame, and a crash there counts too.
+    early = MethodChannel(binding.binaryMessenger, "$CHANNEL/early", StandardMethodCodec.INSTANCE, binding.binaryMessenger.makeBackgroundTaskQueue()).also {
+      it.setMethodCallHandler { call, result ->
+        guarded { arm(Args(call.arguments)) }
+        result.success(null)
+      }
+    }
   }
 
   /** The channel goes first: it must not be called once the engine is gone. */
   override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     channel?.setMethodCallHandler(null)
     channel = null
+    early?.setMethodCallHandler(null)
+    early = null
     hasScreen = false
     guarded { giveBack() }
   }
@@ -149,6 +160,18 @@ class OuoFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
         answer.now(null)
       }
       else -> answer.notImplemented()
+    }
+  }
+
+  /** The first Dart start of the process, before its `attach`. Any thread. */
+  private fun arm(args: Args) {
+    val session = args.string("sessionId") ?: return
+    val startedAt = args.time("startedAtMs") ?: return
+    val app = context ?: return
+    if (!hasScreen) return
+    io {
+      Signals.init(app)
+      if (!crashInstalled) installCrash(session, startedAt)
     }
   }
 

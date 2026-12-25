@@ -164,7 +164,7 @@ const SCENARIOS = {
     device.launch("rotate");
     await sleep(5);
     device.home();
-    await sleep(65);
+    await sleep(80); // a busy machine takes seconds to put the app in the background
     device.launch("rotate");
     await sleep(5);
     await end();
