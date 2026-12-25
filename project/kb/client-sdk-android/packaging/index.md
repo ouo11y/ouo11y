@@ -1,4 +1,4 @@
-# Android SDK: build
+# Android SDK: packaging
 
 | Entry | What |
 |---|---|
