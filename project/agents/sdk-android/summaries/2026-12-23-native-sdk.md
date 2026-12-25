@@ -47,6 +47,8 @@ The reviewer broke the first version with probes; each is now a test (`MovedView
 - Text that had just left a screen with a spinner was readable in replay, about 1 capture in 20 (`LeavingTextTest`, [kb](../../../kb/client-sdk-android/replay/surface-behind-the-tree.md)). A capture now waits until the frame its masks belong to is on the surface. `@ouo11y/react-native` 0.4.0 has the same rule, so probably the same leak: it needs a release with these sources.
 - After an internal error during a capture the next one could write into the same bitmap (found while fixing the one above).
 
+The reviewer approved `a8fc7013` (its product code) on 2026-12-25, after its own probe found nothing readable on Android 7 and 15.
+
 And one that a conformance run found: when the main thread was held up during the start, the worker looked for a session before there was one, and `session.start` was never sent (`SessionTest`).
 
 ## Not verified
