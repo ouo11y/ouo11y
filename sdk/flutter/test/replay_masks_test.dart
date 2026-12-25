@@ -89,12 +89,7 @@ void main() {
   // A page with the secret, and one over it that hides only a part of it.
   for (final (name, over) in <(String, Widget Function(Widget))>[
     ('ClipPath', (c) => ClipPath(clipper: _Corner(), child: c)),
-    (
-      'ClipOval',
-      (c) => Center(
-        child: ClipOval(child: SizedBox(width: 500, height: 500, child: c)),
-      ),
-    ),
+    ('ClipOval', (c) => ClipOval(child: c)),
     ('ClipRRect', (c) => ClipRRect(borderRadius: BorderRadius.circular(280), child: c)),
     ('rounded Material', (c) => Material(clipBehavior: Clip.antiAlias, borderRadius: BorderRadius.circular(280), type: MaterialType.transparency, child: c)),
     ('ColorFiltered', (c) => ColorFiltered(colorFilter: const ColorFilter.mode(Color(0x80ffffff), BlendMode.modulate), child: c)),

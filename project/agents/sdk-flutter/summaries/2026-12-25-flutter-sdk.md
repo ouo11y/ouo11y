@@ -11,7 +11,7 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 
 ## Verified
 
-- `flutter analyze` clean; 160 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
+- `flutter analyze` clean; 176 Dart tests; 15 Swift and 15 Kotlin unit tests of the plugin.
 - Conformance: 21 of 21 on an Android emulator, 20 of 21 on an iOS simulator. The one failure, C8.3 (the replay of a crashed session), needs the replay core of the Swift pull request.
 - Masking: 0 readable pixels in 55 pictures on Android, 74 on Android with Skia, 69 on iOS; the control finds all four colours in a plain screenshot.
 - No leak: 22 minutes of replay with a forced collection every minute stay at 82 to 84 MB.
@@ -26,6 +26,8 @@ Checklist N111. Result per feature, checks and numbers: [report](../reports/flut
 - The feedback did not list an error recorded just before it.
 
 The review of the Android SDK named faults of a kind this package had too, fixed here: `propagateTo` matched a longer host name, the first "no" to consent left an earlier run's replay on disk, error texts of spans were not cleaned.
+
+The reviewer found 15 more faults with tests of their own, all answered: masks below a page inside a clip of another shape, names and places of taps inside `OuoMask`, the excluded page during a swipe back, `const` exceptions, `withSpan` with a client's own kind of future. Tests that waited a fixed time failed on slow CI machines; they wait for the condition now (`eventually`).
 
 Two conformance runs on one Mac must not share the proxy's port: another suite's mode changes looked like a delivery bug here. The driver takes a random port.
 
