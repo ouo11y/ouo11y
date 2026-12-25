@@ -172,7 +172,7 @@ A screen nobody touches and where nothing changes is drawn every 4 s instead of 
 to mask ends that at once; a change of colour alone may show up to 4 s late.
 
 Replay is off unless the app turns it on, and it is the expensive part of ouo: each picture holds the main thread
-for about 26 ms on a simulator, nearly all of it UIKit drawing the window, at most once a second.
+for about 30 ms on a simulator, nearly all of it UIKit drawing the window, at most once a second.
 
 `replay.mode = "pixel/video"` records 5 s H.264 segments with the recorder core of sentry-cocoa 9.33.0 (MIT,
 `NOTICE`, `THIRD_PARTY_NOTICES`, `scripts/sentry-core-sync.sh`), under the same mask plan.
