@@ -112,7 +112,7 @@ A state is taken in when its `_dd.document_version` is higher than the known one
 | Datadog | ouo |
 |---|---|
 | `click` (web) | `browser.user_action.click`: selector, viewport; `ouo.datadog.action.name` only when the app named it (`data-dd-action-name`), never the element's text |
-| `tap`, `click`, `swipe`, `scroll` (mobile) | `ui.tap`: `ouo.ui.target`, `ouo.ui.gesture`. Flutter's names lose the text in parentheses. React Native names an element by its accessibility label when the app gives no name |
+| `tap`, `click`, `swipe`, `scroll` (mobile) | `ui.tap`: `ouo.ui.target`, `ouo.ui.gesture`. Android leaves the name empty: the view's resource id is used, else its class (`action.target.resource_id`, `action.target.classname` beside the action). Flutter's names lose the text in parentheses. React Native names an element by its accessibility label when the app gives no name |
 | `custom` | the app's own event under its name (a name of ouo's own gets the prefix `datadog.`), `ouo.event.custom` |
 | `application_start` | `ouo.app.start`, once per session |
 | `back`, others | `datadog.action.<type>` |

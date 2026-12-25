@@ -131,6 +131,9 @@ func TestMobileActions(t *testing.T) {
 		"tap":                                  {"ios", `{"id":"a","type":"tap","target":{"name":"UIButton(pay)"}}`, "ui.tap", map[string]any{"ouo.ui.target": "UIButton(pay)", "ouo.ui.gesture": "tap", "app.screen.name": "Cart", "session.id": sidHex}},
 		"flutter":                              {"flutter", `{"id":"a","type":"tap","target":{"name":"ElevatedButton(Pay 25 EUR)"}}`, "ui.tap", map[string]any{"ouo.ui.target": "ElevatedButton"}},
 		"scroll":                               {"android", `{"id":"a","type":"scroll","target":{"name":"list"}}`, "ui.tap", map[string]any{"ouo.ui.gesture": "scroll"}},
+		"android id":                           {"android", `{"id":"a","type":"tap","target":{"name":""}},"action.target.classname":"android.widget.Button","action.target.resource_id":"pay"`, "ui.tap", map[string]any{"ouo.ui.target": "pay"}},
+		"android without an id":                {"android", `{"id":"a","type":"tap","target":{"name":""}},"action.target.classname":"android.widget.Button","action.target.resource_id":"0x-1"`, "ui.tap", map[string]any{"ouo.ui.target": "android.widget.Button"}},
+		"android named by the app":             {"android", `{"id":"a","type":"tap","target":{"name":"Pay"}},"action.target.resource_id":"pay"`, "ui.tap", map[string]any{"ouo.ui.target": "Pay"}},
 		"back":                                 {"android", `{"id":"a","type":"back"}`, "datadog.action.back", map[string]any{"ouo.event.custom": true}},
 		"custom":                               {"ios", `{"id":"a","type":"custom","target":{"name":"order_placed"}}`, "order_placed", map[string]any{"ouo.datadog.context.total": 25, "ouo.datadog.context.nested": nil, "ouo.datadog.event_id": "a"}},
 		"an app event named like one of ouo's": {"ios", `{"id":"a","type":"custom","target":{"name":"exception"}}`, "datadog.exception", nil},
@@ -313,10 +316,15 @@ func TestSessionEnd(t *testing.T) {
 }
 
 func TestPreviousSession(t *testing.T) {
-	tr := newTestTranslator()
 	user := `,"usr":{"anonymous_id":"dev-1"}`
-	tr.send("rum", viewEvent("browser", 1, "", user))
 	next := strings.NewReplacer(sid, "00000000-0000-4000-8000-000000000001", fmt.Sprint(at), fmt.Sprint(at+1000)).Replace(viewEvent("browser", 1, "", user))
+	// iOS: the first view of a session does not name the device.
+	late := newTestTranslator()
+	late.send("rum", viewEvent("browser", 1, "", ""))
+	late.send("rum", viewEvent("browser", 2, "", user))
+	wantAttrs(t, late.send("rum", next).one(t, "session.start").Attributes(), map[string]any{"session.previous_id": sidHex})
+	tr := newTestTranslator()
+	tr.send("rum", viewEvent("browser", 1, "", user))
 	wantAttrs(t, tr.send("rum", next).one(t, "session.start").Attributes(), map[string]any{"session.previous_id": sidHex})
 }
 
@@ -371,7 +379,7 @@ func TestLogs(t *testing.T) {
 
 func TestSpans(t *testing.T) {
 	ios := `{"spans":[{"trace_id":"abcd","span_id":"ff","parent_id":"0","name":"checkout","service":"app","resource":"checkout","start":1798052700000000000,"duration":5000000,"error":1,"type":"custom","metrics._sampling_priority_v1":1,"meta._dd.p.tid":"66a1b2c300000000","meta._dd.session.id":"` + sid + `","meta._dd.source":"ios","meta.version":"1.2","meta.view.name":"Cart","meta.usr.id":"u","meta.usr.email":"ada@example.com","meta.sku":"T1"}],"env":"test"}`
-	android := `{"spans":[{"trace_id":"000000000000abcd","span_id":"00000000000000fe","parent_id":"00000000000000ff","name":"okhttp.request","service":"app","resource":"https://api.example/a?t=1","start":1798052700000000000,"duration":5000000,"error":0,"meta":{"_dd.p.tid":"66a1b2c300000000","_dd":{"source":"android"},"span.kind":"client","http.url":"https://api.example/a?t=1","http.method":"GET","http.status_code":"200","version":"1.2"},"metrics":{}}],"env":"test"}`
+	android := `{"spans":[{"trace_id":"000000000000abcd","span_id":"00000000000000fe","parent_id":"00000000000000ff","name":"okhttp.request","service":"app","resource":"https://api.example/a?t=1","start":1798052700000000000,"duration":5000000,"error":0,"meta":{"_dd.p.tid":"66a1b2c300000000","_dd":{"source":"android"},"span.kind":"client","http.url":"https://api.example/a?t=1","http.method":"GET","http.status_code":"200","version":"1.2","session_id":"s","thread.name":"main","_sample_rate":"1","sku":"T2"},"metrics":{}}],"env":"test"}`
 	got := newTestTranslator().send("spans", ios+"\n"+android)
 	if len(got.spans) != 2 {
 		t.Fatal(len(got.spans))
@@ -384,7 +392,8 @@ func TestSpans(t *testing.T) {
 		t.Error(a.Status().Code(), b.Kind())
 	}
 	wantAttrs(t, a.Attributes(), map[string]any{"session.id": sidHex, "user.id": "u", "app.screen.name": "Cart", "ouo.datadog.context.sku": "T1", "ouo.datadog.context.usr.email": nil})
-	wantAttrs(t, b.Attributes(), map[string]any{"url.full": "https://api.example/a?t=REDACTED", "http.response.status_code": 200})
+	wantAttrs(t, b.Attributes(), map[string]any{"url.full": "https://api.example/a?t=REDACTED", "http.response.status_code": 200, "ouo.datadog.context.sku": "T2",
+		"ouo.datadog.context.session_id": nil, "ouo.datadog.context.thread.name": nil, "ouo.datadog.context._sample_rate": nil})
 	wantAttrs(t, got.res[0], map[string]any{"ouo.platform": "mobile", "service.version": "1.2", "deployment.environment.name": "test", "telemetry.sdk.name": "datadog-ios"})
 	if s := describe(got); strings.Contains(s, "ada@") {
 		t.Error("personal data in a span")

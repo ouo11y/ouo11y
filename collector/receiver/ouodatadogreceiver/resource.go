@@ -322,8 +322,9 @@ func (s *ddSpan) readMeta(raw []byte) {
 // Those about the user are left out on purpose: names and e-mail addresses.
 func knownMeta(k string) bool {
 	switch first, _, _ := strings.Cut(k, "."); first {
-	case "_dd", "view", "usr", "account", "network", "device", "os", "http", "tracer", "span", "version", "build_version", "env", "variant", "service":
+	case "view", "usr", "account", "network", "device", "os", "http", "tracer", "span", "version", "build_version", "env", "variant", "service",
+		"application_id", "session_id", "session_sample_rate", "user_action", "language", "process_id", "runtime-id", "thread": // Android
 		return true
 	}
-	return false
+	return strings.HasPrefix(k, "_")
 }

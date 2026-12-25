@@ -1,0 +1,18 @@
+{
+  "status": 202,
+  "header": {
+    "Access-Control-Allow-Origin": [
+      "*"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "Cross-Origin-Resource-Policy": [
+      "cross-origin"
+    ]
+  },
+  "body": "{\"request_id\":\"00000000000000000000000000000030\"}",
+  "body_len": 49,
+  "body_sha256": "0220ddf78c19f098f7b1d58eded871b89c434350e73b41a3a1f52bf2e6d79f3a",
+  "duration_ms": 1.542
+}

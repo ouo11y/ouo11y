@@ -48,6 +48,7 @@ export function decode(dir) {
   const body = readFileSync(join(dir, "body.bin"));
   const { path, query } = target(req);
   const r = { n: basename(dir), req, resp, path, query, track: path.split("/").pop(), events: [], segments: [] };
+  if (!["rum", "logs", "spans", "replay"].includes(r.track)) return r; // trace statistics are msgpack
   const type = req.header["Content-Type"]?.[0] ?? "";
   if (type.startsWith("multipart/")) {
     for (const p of parts(inflate(body), type)) {

@@ -14,5 +14,5 @@
   "body": "{\"request_id\":\"00000000000000000000000000000002\"}",
   "body_len": 49,
   "body_sha256": "2c6ee418efab772caec3a417f6e82cd1880440f5a22c5adc79226e1ba263ed16",
-  "duration_ms": 21.17
+  "duration_ms": 0.839
 }

@@ -328,6 +328,9 @@ func (t *translator) record(j job, line []byte, skew *time.Duration, out *output
 	if r.sess != nil && skew != nil {
 		r.sess.skew = *skew
 	}
+	if id := string(ev.Usr.AnonymousID); id != "" && r.sess != nil && r.sess.device == "" && !r.sess.started.IsZero() {
+		t.sessions.start(r.sess, id, r.sess.started) // iOS does not know the device yet when a session starts
+	}
 	r.at = r.clock(ev.Date)
 	r.viewID, r.user = hexID(string(ev.View.ID)), truncate(string(ev.Usr.ID), maxNameBytes)
 	r.res = j.resource(ev)
@@ -462,12 +465,23 @@ func (r *record) action() {
 }
 
 // targetName is the touched element. Flutter appends the element's text, as
-// in "ElevatedButton(Pay 25 EUR)"; the others name a class and an id.
+// in "ElevatedButton(Pay 25 EUR)"; iOS names a class and an id. Android leaves
+// the name empty unless the app gives one, and has the id beside the action.
 func (r *record) targetName(name string) string {
 	if r.ev.Source == "flutter" {
 		name, _, _ = strings.Cut(name, "(")
 	}
-	return firstString(truncate(name, maxNameBytes), "unknown")
+	var target struct {
+		ResourceID str `json:"action.target.resource_id"`
+		Class      str `json:"action.target.classname"`
+	}
+	if name == "" {
+		_ = decode(r.line, &target)
+		if strings.HasPrefix(string(target.ResourceID), "0x") { // a view without an id, or one with no name
+			target.ResourceID = ""
+		}
+	}
+	return firstString(truncate(firstString(name, string(target.ResourceID), string(target.Class)), maxNameBytes), "unknown")
 }
 
 // appStart emits ouo.app.start, at most once per session (mobile-vitals.md).
