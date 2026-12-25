@@ -50,13 +50,13 @@ Numbers are in the [report](../reports/ios-sdk.html).
 
 ## Over the proposed budgets
 
-App size (+664 KiB zipped, 500 proposed), CPU on an idle screen (458 ms a minute, 300 proposed; 2443 with replay, 1000 proposed) and requests (39 a minute, 24 proposed). Idle CPU and requests are as in 0.3; the size grew with the features.
+App size (+666 KiB zipped, 500 proposed), CPU on an idle screen (359 ms a minute, 300 proposed; 1272 with replay, 1000 proposed) and requests (39 a minute, 24 proposed). Idle CPU and requests are as in 0.3; the size grew with the features.
 
 ## Not verified
 
 - No physical iPhone (N51, battery). This Mac has iOS 27.0; CI runs the UIKit masking tests and the OCR gallery on iOS 26.4; no older iOS was run.
 - Conformance, coexistence, soak and overhead run by hand.
-- C8.3 alone, 22 repeats on a loaded Mac: two had no replay. In the second one (load 160) `session.start` was missing too: 2.5 s after the first screen the SDK's background queues had not run. What is in memory at a crash is lost; the crash was reported.
+- C8.3 alone: 7 of 7 repeats on the final code, plus one void run (the shared test proxy crashed, reported to its owner). Before that, two of 22 on a loaded Mac had no replay. In the second one (load 160) `session.start` was missing too: 2.5 s after the first screen the SDK's background queues had not run. What is in memory at a crash is lost; the crash was reported.
 - The end of the background time (`BackgroundTask`) has no automated test.
 
 ## Next
