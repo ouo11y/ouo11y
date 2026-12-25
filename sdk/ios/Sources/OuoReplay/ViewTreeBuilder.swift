@@ -150,7 +150,7 @@ enum ViewTreeBuilder {
             maskOverride: owner.flatMap { maskOverride(of: $0, names: ownerNames!, detail: detail) }
         )
         made.id = id(layer)
-        made.transitioning = transitions(layer, keys)
+        made.transitioning = transitions(layer)
         return made
     }
 
@@ -178,8 +178,9 @@ enum ViewTreeBuilder {
         return ([names.name] + names.superclasses).contains { $0 == "SwiftUI._UIGraphicsView" || $0.hasSuffix("_UIShapeHitTestingView") }
     }
 
-    private static func transitions(_ layer: CALayer, _ keys: [String]) -> Bool {
-        keys.contains { layer.animation(forKey: $0) is CATransition }
+    /// Of a hidden layer too: `UIView.transition(with: label) { label.isHidden = true }` fades it out.
+    private static func transitions(_ layer: CALayer) -> Bool {
+        (layer.animationKeys() ?? []).contains { layer.animation(forKey: $0) is CATransition }
     }
 
     private static func moves(_ layer: CALayer, _ keys: [String]) -> Bool {
@@ -258,7 +259,7 @@ enum ViewTreeBuilder {
             maskOverride: maskOverride(of: view, names: names, detail: detail)
         )
         made.id = id(layer)
-        made.transitioning = transitions(layer, keys)
+        made.transitioning = transitions(layer)
         return made
     }
 }

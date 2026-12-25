@@ -56,7 +56,7 @@ iOS 26 draws `Text(...).foregroundStyle(LinearGradient)` as a gradient layer wit
 
 ## A cross-dissolve shows what is gone
 
-`UIView.transition(with:options:.transitionCrossDissolve)` and a bare `CATransition` draw the **old** content of the layer for as long as they run, 0.35 s as a rule. The tree has the new content from the first moment and does not change again, so two looks agree and the text that was hidden is readable (the review: 47 of 84 frames). A visible layer with a `CATransition` gives no frame, whatever is inside it.
+`UIView.transition(with:options:.transitionCrossDissolve)` and a bare `CATransition` draw the **old** content of the layer for as long as they run, 0.35 s as a rule. The tree has the new content from the first moment and does not change again, so two looks agree and the text that was hidden is readable (the review: 47 of 84 frames). A visible layer with a `CATransition` gives no frame, whatever is inside it, whatever the rules and overrides are (what was there may have been a password), and also when the layer itself is what gets hidden.
 
 ## SwiftUI's image view is not always an image
 

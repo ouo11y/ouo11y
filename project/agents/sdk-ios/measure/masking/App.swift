@@ -309,11 +309,12 @@ final class Runner {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         let t = CATransition()
         t.duration = 0.35
-        switch shot % 5 {
+        switch shot % 6 {
         case 0: UIView.transition(with: root, duration: 0.35, options: .transitionCrossDissolve) { label.isHidden = true }
         case 1: UIView.transition(with: root, duration: 0.35, options: .transitionFlipFromLeft) { label.removeFromSuperview() }
         case 2: UIView.transition(with: window, duration: 0.35, options: .transitionCrossDissolve) { self.window.rootViewController = UIViewController() }
         case 3: root.layer.add(t, forKey: nil); label.isHidden = true
+        case 4: UIView.transition(with: label, duration: 0.35, options: .transitionCrossDissolve) { label.isHidden = true }
         default: t.type = .push; root.layer.add(t, forKey: nil); label.isHidden = true
         }
     }

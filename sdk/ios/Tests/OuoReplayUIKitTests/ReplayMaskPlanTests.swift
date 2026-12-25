@@ -445,16 +445,16 @@ import OuoReplayCore
     }
 
     /// Core Animation draws the old content for as long as the transition runs.
-    @Test(arguments: ["hidden", "removed", "root replaced"]) func ACrossDissolveDropsTheFrame(_ how: String) async throws {
+    @Test(arguments: ["hidden", "itself hidden", "removed", "root replaced"]) func ACrossDissolveDropsTheFrame(_ how: String) async throws {
         ReplayMaskRegistry.shared.reset()
         let w = window()
         let box = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 100)), text = label("Card ending 4242", CGRect(x: 10, y: 10, width: 200, height: 20))
         box.addSubview(text)
         w.rootViewController!.view.addSubview(box)
         #expect(rects(atRest(w)).count == 1)
-        UIView.transition(with: how == "root replaced" ? w : box, duration: 0.4, options: .transitionCrossDissolve) {
+        UIView.transition(with: how == "root replaced" ? w : how == "itself hidden" ? text : box, duration: 0.4, options: .transitionCrossDissolve) {
             switch how {
-            case "hidden": text.isHidden = true
+            case "hidden", "itself hidden": text.isHidden = true
             case "removed": text.removeFromSuperview()
             default: w.rootViewController = UIViewController()
             }
@@ -462,6 +462,23 @@ import OuoReplayCore
         #expect(atRest(w) == .drop, "the text is on the screen and not in the tree")
         try await Task.sleep(nanoseconds: 700_000_000)
         #expect(atRest(w) == .mask([]))
+    }
+
+    /// With every group off, a view the app marked and a password are masked still, and so while they fade out.
+    @Test(arguments: [true, false]) func ACrossDissolveOfAMarkedViewDropsTheFrameWithEveryGroupOff(_ marked: Bool) {
+        ReplayMaskRegistry.shared.reset()
+        let w = window()
+        let box = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 100))
+        let field = UITextField(frame: CGRect(x: 10, y: 10, width: 200, height: 30))
+        field.text = "4242"
+        if marked { field.accessibilityIdentifier = RedactionRules.maskIdentifier } else { field.isSecureTextEntry = true }
+        box.addSubview(field)
+        w.rootViewController!.view.addSubview(box)
+        var off = RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)
+        off.strict = true
+        #expect(rects(atRest(w, off)).count == 1)
+        UIView.transition(with: box, duration: 0.4, options: .transitionCrossDissolve) { field.removeFromSuperview() }
+        #expect(atRest(w, off) == .drop)
     }
 
     /// SwiftUI's view for images also shows colours and holds whole screens. An image is masked, those are not.

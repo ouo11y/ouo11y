@@ -274,19 +274,24 @@ import Testing
         #expect(a.look([area(1, 0)], now: 1.1) == .again && a.look([area(1, 0)], now: 1.16) == .mask([area(1, 0).rect]))
     }
 
-    /// A cross-dissolve shows what was in the container before, and the tree does not have it.
-    @Test func ATransitionOnALayerDropsTheFrameWhateverIsInside() {
+    /// A cross-dissolve shows what was there before, and the tree does not have it: it may have been a password or
+    /// a view the app marked, which no rule and no override lets through.
+    @Test func ATransitionOnALayerDropsTheFrameWhateverTheRulesSay() {
         let window = CGRect(x: 0, y: 0, width: 100, height: 200)
-        var box = ViewNode(className: "UIView", frameInWindow: window)
-        box.transitioning = true
-        let planner = RedactionPlanner()
-        #expect(planner.areas(for: ViewNode(className: "UIWindow", frameInWindow: window, children: [box]), window: window) == nil)
-        box.frameInWindow.origin.x = 100
-        #expect(planner.areas(for: box, window: window) == [], "not on the screen")
-        box.frameInWindow.origin.x = 0
-        box.maskOverride = .unmask
-        #expect(planner.areas(for: box, window: window) == [], "the app says it is no secret")
-        box.maskOverride = nil
-        #expect(RedactionPlanner(rules: RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)).areas(for: box, window: window) == [])
+        var strict = RedactionRules(maskText: false, maskInputs: false, maskImages: false, maskWebViews: false)
+        strict.strict = true
+        for planner in [RedactionPlanner(), RedactionPlanner(rules: strict)] {
+            var box = ViewNode(className: "UIView", frameInWindow: window)
+            box.transitioning = true
+            #expect(planner.areas(for: ViewNode(className: "UIWindow", frameInWindow: window, children: [box]), window: window) == nil)
+            box.maskOverride = .unmask
+            #expect(planner.areas(for: box, window: window) == nil, "a password field in it was masked")
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, children: [box], maskOverride: .unmask), window: window) == nil || !planner.rules.strict)
+            box.hidden = true
+            #expect(planner.areas(for: box, window: window) == nil, "it fades out")
+            #expect(planner.areas(for: ViewNode(className: "UIView", frameInWindow: window, hidden: true, children: [box]), window: window) == [], "in something hidden")
+            box.frameInWindow.origin.x = 100
+            #expect(planner.areas(for: box, window: window) == [], "not on the screen")
+        }
     }
 }

@@ -198,6 +198,15 @@ public struct RedactionPlanner: Sendable {
 
     /// False when a masked rectangle is moving, or the screen may still show one that is gone.
     private func visit(_ node: ViewNode, window: CGRect, masked: Set<String>, moving: Bool, unmasked: Bool, bar: Bar, into out: inout [Area]) -> Bool {
+        let clipped = node.frameInWindow.intersection(window)
+        // UIKit does not clip subviews to their parent's bounds by default, so a zero-sized or
+        // off-screen node can still have visible children (React Native paragraph views in
+        // navigation bars report an empty frame while their text child draws). Only a node with a
+        // visible rectangle of its own can cover its subtree; otherwise keep walking.
+        let visible = !(clipped.isNull || clipped.isEmpty)
+        // Before every rule and override: what the screen still shows may have been a password or marked to be
+        // masked, and it is not in the tree any more. Before `hidden` too: hiding may be what it shows.
+        if node.transitioning, visible || node.frameInWindow.isEmpty { return false }
         // Hidden or transparent views hide their whole subtree, unless still fading out.
         if node.hidden || (node.alpha <= 0.01 && !node.animating) { return true }
         let forced = node.accessibilityIdentifier == RedactionRules.maskIdentifier || node.maskOverride == .mask
@@ -207,13 +216,6 @@ public struct RedactionPlanner: Sendable {
         if unmaskHere, !rules.strict { return true }
         let unmasked = unmasked || unmaskHere
         let moving = moving || node.moving
-        let clipped = node.frameInWindow.intersection(window)
-        // UIKit does not clip subviews to their parent's bounds by default, so a zero-sized or
-        // off-screen node can still have visible children (React Native paragraph views in
-        // navigation bars report an empty frame while their text child draws). Only a node with a
-        // visible rectangle of its own can cover its subtree; otherwise keep walking.
-        let visible = !(clipped.isNull || clipped.isEmpty)
-        if node.transitioning, !unmasked, !masked.isEmpty, visible || node.frameInWindow.isEmpty { return false }
         // A subtree the walk did not finish may hold anything: masked like a matched view.
         var bar = bar
         if bar == .none, Self.isKind(node, RedactionRules.barClasses) { bar = .bar }
