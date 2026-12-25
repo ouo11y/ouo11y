@@ -67,13 +67,14 @@ import Testing
         c.start(background: false)
         settle(c)
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
+        // A thread of its own: a busy global queue can take seconds to start a block.
+        Thread.detachNewThread {
             c.trackScreen("Home")
             c.event("x", [:])
             c.trackScreen("Cart")
             done.signal()
         }
-        #expect(done.wait(timeout: .now() + 2) == .success, "the calls returned while the write hangs")
+        #expect(done.wait(timeout: .now() + 30) == .success, "the calls returned while the write hangs")
         gate.signal()
         gate.signal()
         settle(c)

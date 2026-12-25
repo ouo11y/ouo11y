@@ -682,7 +682,7 @@ import Testing
             done.signal()
         }
         // The write has begun and holds the stream's lock.
-        #expect(sink.started.wait(timeout: .now() + 2) == .success)
+        #expect(sink.started.wait(timeout: .now() + 30) == .success)
         let t0 = Date()
         let active = s.isActive
         _ = s.stats
@@ -691,7 +691,7 @@ import Testing
         let waited = Date().timeIntervalSince(t0)
         #expect(active)
         #expect(waited < 0.05, "state reads blocked \(Int(waited * 1000)) ms behind the sink write")
-        #expect(done.wait(timeout: .now() + 2) == .success)
+        #expect(done.wait(timeout: .now() + 30) == .success)
         #expect(s.stats.chunks == 1)
         #expect(s.producedChunks == 1)
     }

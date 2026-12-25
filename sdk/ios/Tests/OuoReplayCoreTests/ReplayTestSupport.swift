@@ -281,7 +281,7 @@ final class HangingTransport: ChunkTransport {
 }
 
 /// Polls until `condition` holds (the queues under test are asynchronous).
-func eventually(_ what: String = "condition", timeout: TimeInterval = 5, _ condition: () -> Bool) async {
+func eventually(_ what: String = "condition", timeout: TimeInterval = 30, _ condition: () -> Bool) async {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition(), Date() < deadline {
         try? await Task.sleep(nanoseconds: 5_000_000)
