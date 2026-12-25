@@ -35,7 +35,7 @@ internal class PictureAdapter(private val jpeg: (Picture, PixelRect?) -> ByteArr
     val event = when (val d = differ.diff(p.pixels, p.width, p.height, p.width * 4, 4, false)) {
       TileDiffer.Decision.Unchanged -> return emptyList()
       TileDiffer.Decision.Full -> full(p, t)
-      is TileDiffer.Decision.Patches -> PixelFrames.event(Frame.patches(t, d.rects.map { Patch(it, encoded(p, it)) }, FrameReason.of(p.reason)), p.width, p.height, p.scale)
+      is TileDiffer.Decision.Patches -> PixelFrames.event(Frame.patches(t, d.rects.map { Patch(it, encoded(p, it)) }, FrameReason.entries.firstOrNull { it.wire == p.reason } ?: FrameReason.TIMER), p.width, p.height, p.scale)
     }
     differ.commit()
     return listOf(event)

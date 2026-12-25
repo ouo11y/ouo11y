@@ -101,7 +101,7 @@ internal class ReplayFeed(
         note(parsed.problems)
         return false
       }
-      ReplayOTLPOptions.Parsed.Legacy -> return false
+      else -> return false
     }
 
     val authorization = basicAuthorization(project, token)

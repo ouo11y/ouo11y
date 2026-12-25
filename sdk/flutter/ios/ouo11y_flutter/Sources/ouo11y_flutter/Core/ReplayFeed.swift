@@ -96,7 +96,7 @@ final class ReplayFeed {
         case .off(let problems):
             note(problems)
             return false
-        case .legacy:
+        default:
             return false
         }
 
