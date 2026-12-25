@@ -15,5 +15,7 @@ Swift Testing runs every test of a target at once. On GitHub's 3-core `macos-lat
 - Wait on the condition (`eventually`, a semaphore the code signals), not a sleep. A bound on a wait only ends a deadlock: make it generous (30 s).
 - Do not run the code under test on `DispatchQueue.global()` when the test measures that it does not block: use a `Thread`.
 - Asynchronous callbacks (`onLoss`, `Sink` completions, `Exporter` timers) can land between any two lines of the test. Before asserting on what a callback changes, wait until every callback that was started has run (count them).
+- A test that holds `Core.io` (it blocks in `beforeSend` or in the launch read) must not `await` before it lets go. `settle` waits for that queue on a cooperative thread, and there are as many of those as cores: on the runner the whole suite stood still for 34 minutes (2026-12-25). Do what happens meanwhile on a `Thread`.
+- When every test "started" and none passed, run with `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` (one cooperative thread) and `sample` the `swiftpm-testing-helper` process: it hung on the first try and named both tests.
 
 Reproduce: `cd sdk/ios && sh test.sh --skip-build` in a loop after one build (`swift build --build-tests`).

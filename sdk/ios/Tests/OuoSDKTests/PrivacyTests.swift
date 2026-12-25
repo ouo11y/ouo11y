@@ -107,11 +107,17 @@ import Testing
         } }
         c.start(background: false) { read.wait(); return nil }
         c.trackScreen("Cart")
+        let done = DispatchSemaphore(value: 0)
+        // A thread of its own: `Core.io` is held until `leave`, and other tests hold the cooperative threads waiting for it.
+        Thread.detachNewThread {
+            entered.wait()
+            _ = c.feedback(message: "slow", contact: nil, screenshot: false)
+            c.event("after", [:])
+            leave.signal()
+            done.signal()
+        }
         read.signal()
-        await wait(entered)
-        _ = c.feedback(message: "slow", contact: nil, screenshot: false)
-        c.event("after", [:])
-        leave.signal()
+        await wait(done)
         await flush(c)
         let f = try #require(h.sink.events("feedback").first)
         let last = try JSONDecoder().decode([RecentEvent].self, from: Data(try #require(f.s("ouo.last_events")).utf8))
