@@ -85,8 +85,12 @@ class MovedViewsTest {
   @Test fun overlayView() = screen { a ->
     val t = a.secret()
     ins.runOnMainSync { a.root.addView(t, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) }
+    val lab = ReplayLab()
+    lab.start(a)
+    Thread.sleep(600)
     ins.runOnMainSync { a.root.overlay.add(t) }
-    assertHidden(ReplayLab().record(a, 1_000))
+    Thread.sleep(1_000)
+    assertHidden(lab.finish())
   }
 
   /** Android 12 stretches a list pulled past its end. */

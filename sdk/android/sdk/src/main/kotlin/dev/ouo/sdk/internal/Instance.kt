@@ -553,12 +553,17 @@ internal class Instance(
   /** The SDK turned itself off (ERR-6): nothing it holds is sent, nothing it hooked stays. */
   private fun teardown() {
     if (!stopped.compareAndSet(false, true)) return
+    abandon()
+    onStopped(this)
+  }
+
+  /** Nothing goes on, also when [shutdown] failed half way: the next run waits for this one's end. */
+  fun abandon() {
     pipeline.open = false
     runCatching { recorder?.stop(false) }
     runCatching { unhook() }
     worker.close()
     if (booted.get()) runCatching { pipeline.outbox.close() }
-    onStopped(this)
   }
 
   private fun unhook() {
@@ -593,6 +598,6 @@ internal class Instance(
     const val EARLY_CRASH_MS = 10_000L
     const val FLUSH_MS = 10_000L
     const val EXIT_RECORD_MS = 1_000L
-    const val ENDED_MS = 30_000L
+    const val ENDED_MS = 10_000L
   }
 }

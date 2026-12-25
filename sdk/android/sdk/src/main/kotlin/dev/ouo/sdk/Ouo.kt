@@ -264,7 +264,10 @@ object Ouo {
     val i = synchronized(this) { current.also { current = null } }
     val done = { completion?.let { runCatching { it.run() } }; Unit }
     if (i == null) return done()
-    if (i.guard.host("shutdown") { i.shutdown(done) } == null) done()
+    if (i.guard.host("shutdown") { i.shutdown(done) } == null) {
+      i.abandon()
+      done()
+    }
   }
 }
 

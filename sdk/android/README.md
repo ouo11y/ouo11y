@@ -119,7 +119,7 @@ It is never made global. Another OpenTelemetry SDK in the same app keeps working
   | Never record a screen | `replayExcludeScreens = setOf("Payment*")` | the same |
   | Stop for a moment | `Ouo.replay.hideScreen()`, `showScreen()` | the same |
 
-  Not covered, because the SDK cannot see it: what a view that *contains* other views draws itself, a custom `Drawable` set as a background, and the picture of a leaving screen that some transitions fade out (`androidx.transition`, `MaterialContainerTransform`, shared elements). Use `mask` or `hideScreen()` there.
+  Not covered, because the SDK cannot see it: what a view that *contains* other views draws itself, a custom `Drawable` set as a background, a view that was already in a `ViewOverlay` when recording began, and the picture of a leaving screen that some transitions fade out (`androidx.transition`, `MaterialContainerTransform`, shared elements). Use `mask` or `hideScreen()` there.
 
 - **URLs** lose credentials, fragments and every query value before they are recorded. Keep some with `urlQueryAllow`.
 - **Consent**: with `consentRequired = true` nothing is written or sent until `Ouo.setConsent(true)`. `setConsent(false)` deletes what was not sent.
