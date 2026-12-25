@@ -20,7 +20,7 @@ import { parseArgs } from "node:util";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({ options: {
   platform: { type: "string" }, device: { type: "string" }, only: { type: "string" }, check: { type: "string" }, out: { type: "string" }, run: { type: "string" },
-  build: { type: "boolean" }, "build-only": { type: "boolean" }, shared: { type: "string", default: path.join(here, "..") }, port: { type: "string", default: "18328" }, ndk: { type: "string" },
+  build: { type: "boolean" }, "build-only": { type: "boolean" }, shared: { type: "string", default: path.join(here, "..") }, port: { type: "string", default: String(20000 + (randomBytes(2).readUInt16BE() % 10000)) }, ndk: { type: "string" },
 } });
 const ios = args.platform === "ios";
 if (!ios && args.platform !== "android") throw new Error("--platform is ios or android");

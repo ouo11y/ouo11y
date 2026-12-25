@@ -56,11 +56,11 @@ Goal: nothing in the tree, CI or releases that the beta stack does not use. Deci
 
 Every SDK follows the client SDK spec and the golden rule (the app never pays for the SDK's failures, `project/kb/client-sdk-safety/`). Shared first:
 
-- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85).
+- [ ] N101 Mobile conformance suite on the beta stack: the React Native, native iOS and Android suites were deleted with GC1 because they read rum-api; rewrite the checks against Loki, Tempo and Muninn, then run them in CI (was N78, N85). Flutter's driver is in `tests/e2e/mobile-conformance/flutter/` (2026-12-25, by hand).
 - [ ] N105 Native replay uploaders in `sdk/ios` (`OuoReplayCore/ChunkUploader.swift`) and `sdk/android` (`replay-core/ChunkUploader.kt`) still post to `:4319/v1/replay/chunks`, which GC1 removes: move them to OTLP `/v1/logs` (`ouo.replay.chunk`, as React Native 0.4 does). Blocks the iOS and Android releases.
 - [ ] B3 Device-cost benchmark ouo vs latest stable Sentry per SDK release, regression blocks the release (`docs/benchmarks.md`, `benchmark.yml`; #206 measures ouo replay over OTLP). **[founder]** approve the gate thresholds. Phone time stays within the budget in `docs/benchmarks.md`.
 - [ ] N50 Mobile replay bytes about 2× Sentry's at matched quality (JPEG frames): compare with `pixel/video` (React Native 0.4) and decide the default per platform.
-- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts).
+- [ ] N94 User and session attributes (`setUser({ id, attributes })`, `setAttributes`, `removeAttribute`) and OTA bundle identity in every SDK (from #166, minus its rum-api and plugin parts). Flutter has it (`ouo.attr.<key>`, `ouo.app.bundle.*`).
 
 ### Browser (`@ouo11y/browser` 0.4.1, npm)
 

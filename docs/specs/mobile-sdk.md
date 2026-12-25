@@ -162,20 +162,22 @@ React Native iOS is measured by the suite (CI, job `examples`). Native iOS and R
 
 | Capability | React Native iOS | Native iOS (Swift) | React Native Android | Native Android | Flutter |
 |---|---|---|---|---|---|
-| C1 Sessions and lifecycle | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C2 Errors and crashes | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C3 Hangs and terminations | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C4 Vitals | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C5 Network | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C6 Interactions | L2 | L2 (native suite; test ids only, SwiftUI controls by `trackTap`) | L2 (Android suite) | L0 | L0 |
-| C7 Screens and navigation | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C8 Replay | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C9 Span and log API | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C10 Feedback | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C11 Delivery | L2 | L2 (native suite) | L2 (Android suite) | L0 | L0 |
-| C12 Cost | L1 (B3 simulator cells, gate proposed) | L1 (B3 simulator cells, gate not applied) | L0 | L0 | L0 |
+| C1 Sessions and lifecycle | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C2 Errors and crashes | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C3 Hangs and terminations | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C4 Vitals | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C5 Network | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C6 Interactions | L2 | L2 (native suite; test ids only, SwiftUI controls by `trackTap`) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C7 Screens and navigation | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C8 Replay | L2 | L2 (native suite) | L2 (Android suite) | L0 | Android L2, iOS L1 (Flutter suite; C8.3 fails on iOS) |
+| C9 Span and log API | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C10 Feedback | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C11 Delivery | L2 | L2 (native suite) | L2 (Android suite) | L0 | L2 (Flutter suite) |
+| C12 Cost | L1 (B3 simulator cells, gate proposed) | L1 (B3 simulator cells, gate not applied) | L0 | L0 | L1 (emulator numbers, no gate) |
 
 React Native Android (W9 parts 1 and 2): the JavaScript half is the iOS code; the Expo module's Android side adds replay, gzip delivery and the native signals of `sdk/android` (crashes, hangs, terminations, `FrameMetrics` frames, the app start; ADR-0017). Its C2 cells cover JVM crashes (C2.2 and C2.3 crash with a Kotlin exception); NDK (C/C++) crashes are not captured yet (C3 Android rules above). The package that changes a cell updates this table in the same PR.
+
+Flutter (ADR-0032, 2026-12-25): "L2 (Flutter suite)" means every check of the capability passed in `tests/e2e/mobile-conformance/flutter` on an Android emulator (release build) and an iOS simulator (debug build, the only kind Flutter has there), run by hand against an env, with the shared checker of `tests/e2e/mobile-conformance/`. What a cell does not say: C2 on Android is JVM crashes only; C8.3 on iOS waits for the replay core to keep the open chunk on disk; the numbers are in [the report](../../project/agents/sdk-flutter/reports/flutter-sdk.html).
 
 ## 5. The conformance suite
 

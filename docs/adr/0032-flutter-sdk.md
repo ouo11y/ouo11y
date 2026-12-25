@@ -34,6 +34,7 @@ Research is in the kb: [Flutter platform facts](../../project/kb/client-sdk-flut
 - One more place implements the session and outbox rules. The Dart tests repeat the cases of the React Native tests so a difference shows up as a failing case.
 - A native fix in `sdk/ios` or `sdk/android` reaches Flutter at the next build, without a copy to edit.
 - `ouo.stall` (React Native's JavaScript thread stalls) is not sent: finding a stall below the 2 s hang needs a timer that wakes the isolate all the time. Frozen frames and hangs cover the ground.
+- A crash loses at most the replay since the last chunk (5 s). On Android the plugin closes the open chunk while the process dies (500 ms at most). On iOS that needs the replay core to keep the open chunk on disk, which is work on `sdk/ios`; the plugin gets it with the next sync.
 - Replay needs `OuoRoot`. Without it everything else works and one diagnostic says why replay is off.
 - Dart debug symbols (`--split-debug-info`) are not yet resolved on read: `libs/ouo-go/symbolicate` knows JavaScript maps and dSYMs. The records carry what it needs; the resolver is a follow-up.
 - A crash inside C or C++ code on Android is reported at the next launch from the system's exit record, without frames, because `sdk/android` has no NDK handler.
