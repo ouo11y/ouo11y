@@ -21,10 +21,28 @@ void main() {
   startSdk(launch);
   init.stop();
   runApp(wrap(const Bench()));
+  if (launch['soak'] == true) unawaited(_soak());
   if (launch['scroll'] == true) unawaited(_measure(dir, init.elapsedMicroseconds));
 }
 
 final _scroll = ScrollController();
+final _navigator = GlobalKey<NavigatorState>();
+
+/// Scrolls until it is killed, with a request, an error and a screen change in every round.
+Future<void> _soak() async {
+  await Future<void>.delayed(const Duration(seconds: 3));
+  for (var i = 0; ; i++) {
+    await _scroll.animateTo(i.isEven ? 3000 : 0, duration: const Duration(seconds: 1), curve: Curves.easeInOut);
+    try {
+      await (await (await HttpClient().getUrl(Uri.parse('${launch['endpoint']}/api/$i'))).close()).drain<void>();
+    } on Object catch (_) {}
+    unawaited(Future<void>.error(StateError('soak ${i % 50}')));
+    unawaited(_navigator.currentState!.push(MaterialPageRoute<void>(settings: const RouteSettings(name: '/detail'), builder: (_) => const Scaffold(body: Text('Detail')))));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    _navigator.currentState!.pop();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+}
 
 Future<void> _measure(String dir, int initMicros) async {
   await Future<void>.delayed(const Duration(seconds: 3));
@@ -54,6 +72,7 @@ class Bench extends StatelessWidget {
   const Bench({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: _navigator,
     navigatorObservers: observers(),
     home: Scaffold(
       appBar: AppBar(title: const Text('Bench')),

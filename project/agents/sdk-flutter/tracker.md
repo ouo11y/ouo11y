@@ -9,7 +9,8 @@ cd sdk/flutter
 dart run tool/sync_native.dart          # copies sdk/ios and sdk/android; --check in CI
 flutter analyze && flutter test
 swift test --package-path ios/unit_tests
-(cd example && flutter build web)       # compiles where the SDK does nothing
+# compiles where the SDK does nothing, in a copy of example/:
+flutter create --platforms web . && flutter build web
 ```
 
 Device runs need an own simulator or emulator and an `ouo-env`:
