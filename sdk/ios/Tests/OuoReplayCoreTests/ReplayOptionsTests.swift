@@ -82,10 +82,17 @@ import Testing
 
     @Test func ModeIsOneStringWithNoShorthand() throws {
         #expect(ReplayRecorderMode.allCases.map(\.rawValue) == ["pixel/frames", "pixel/video", "structure/wireframe"])
+        #if canImport(UIKit)
+        #expect(ReplayRecorderMode.supported == [.pixelFrames, .pixelVideo])
+        #expect(try parsed(["otlp": otlp, "mode": "pixel/video"]).0.recorder == .pixelVideo)
+        let unsupported = ["structure/wireframe"]
+        #else
         #expect(ReplayRecorderMode.supported == [.pixelFrames])
+        let unsupported = ["pixel/video", "structure/wireframe"]
+        #endif
         // Modes this build does not record leave replay off; so does anything that is not a mode,
         // the shorthands and the legacy cadence values included. Nothing throws.
-        for mode in ["pixel/video", "structure/wireframe"] {
+        for mode in unsupported {
             #expect(offProblems(["otlp": otlp, "mode": mode]) == ["mode \(mode) is not supported by this build"])
         }
         for mode: Any in ["pixel", "structure", "frames", "PIXEL/FRAMES", "pixel/frames ", "structure/dom", "auto", "session", "navigation", "buffer", "", 3, true, ["pixel/frames"]] {

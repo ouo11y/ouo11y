@@ -17,20 +17,21 @@ func jsonObject(_ data: Data) throws -> [String: Any] {
 final class FakeTransport: ChunkTransport {
     struct Sent { let request: URLRequest; let body: Data }
     private let lock = NSLock()
-    private(set) var sent: [Sent] = []
+    private var stored: [Sent] = []
+    var sent: [Sent] { lock.withLock { stored } }
     var responses: [Result<ChunkResponse, Error>] = []
     var onSend: (() -> Void)?
 
     func send(_ request: URLRequest, completion: @escaping (Result<ChunkResponse, Error>) -> Void) {
         lock.lock()
-        sent.append(Sent(request: request, body: request.httpBody ?? Data()))
+        stored.append(Sent(request: request, body: request.httpBody ?? Data()))
         let result = responses.isEmpty ? Result<ChunkResponse, Error>.success(202) : responses.removeFirst()
         lock.unlock()
         onSend?()
         DispatchQueue.global().async { completion(result) }
     }
 
-    var count: Int { lock.lock(); defer { lock.unlock() }; return sent.count }
+    var count: Int { sent.count }
 }
 
 struct TransportError: Error {}

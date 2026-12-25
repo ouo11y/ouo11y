@@ -9,8 +9,17 @@ import OuoReplayObjC
 /// Never called while a lock of the SDK is held: an exception would leave it locked.
 final class Guard: @unchecked Sendable {
     static let defaultThreshold = 20
-    /// Fault injection: called with the seam's name before its body. Tests only.
-    nonisolated(unsafe) static var inject: ((String) -> Void)?
+    /// Fault injection: called with the seam's name before its body. For the tests, which build Debug.
+    #if DEBUG
+    private static let injectLock = NSLock()
+    nonisolated(unsafe) private static var injected: ((String) -> Void)?
+    static var inject: ((String) -> Void)? {
+        get { injectLock.withLock { injected } }
+        set { injectLock.withLock { injected = newValue } }
+    }
+    #else
+    static let inject: ((String) -> Void)? = nil
+    #endif
 
     private let threshold: Int
     private let log: Log
