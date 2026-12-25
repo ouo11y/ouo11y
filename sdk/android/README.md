@@ -129,6 +129,7 @@ It is never made global. Another OpenTelemetry SDK in the same app keeps working
 
 - Every call and callback runs behind one guard. An internal error is swallowed and counted; after 20 the SDK removes its hooks and stays off.
 - Your thread only takes the time and hands the record over. Files, encoding and sending happen on background threads.
+- A session starts when the app comes to the front. What is recorded before that in a process a push or a job started, or after the session ended, is dropped and counted. Unhandled errors are kept.
 - Memory and disk are bounded: 2,048 queued records, 5 MB and 500 requests on disk, the oldest dropped first and unhandled errors last. What is dropped is counted and reported.
 - Other crash reporters and window callbacks keep their place in the chain, before and after `shutdown`.
 - Each process of a multi-process app has its own session and files.

@@ -7,7 +7,7 @@ A 20 minute soak ended with an ANR one minute in, on an API 35 emulator (softwar
 
 Six minutes per variant were too short to mean anything. The fifth soak had the same ANR again, so the control ran longer: the soak's own rounds, in turns, 36 minutes per variant.
 
-- Without the SDK: 6 ANRs in 587 rounds, one with the same stacks as the soaks'. With the SDK and replay: 5 in 579.
+- Without the SDK: 6 ANRs in 587 rounds, at least three with the same stacks as the soaks'. With the SDK and replay: 5 in 579.
 - Frames over 3 s: 10 without, 21 with. 10 of the 21 came in one stretch when the launcher and system UI hung too.
 
 So the emulator does this without the SDK. A small effect of replay on a starved graphics stack is not ruled out; a phone has to settle it.
