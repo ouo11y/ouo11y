@@ -7,7 +7,7 @@
 | Hooks: errors, crashes, hangs, vitals, screens, taps, `URLSession` | done | `OuoSDKTests`, `OuoCrashTests`, `OuoVitalsTests`; C1 to C11 |
 | Replay: OTLP only, survives a crash, SwiftUI layers masked | done | `OuoReplayCoreTests`, `OuoReplayUIKitTests`, C8, OCR |
 | Host safety: faults, sanitizers, coexistence, leaks | done | [report](reports/ios-sdk.html) |
-| Conformance against an env | done, by hand | UIKit and SwiftUI, iOS 27.0 simulator; CI is open (N101) |
+| Conformance against an env | done, by hand | UIKit and SwiftUI, 21 of 21 each, iOS 27.0 simulator; CI is open (N101) |
 | Overhead against a build without the SDK, soak | done on a simulator | [report](reports/ios-sdk.html); no phone (N51) |
 | Release 0.4.0 | open | the founder's (N107) |
 
@@ -17,7 +17,7 @@
 cd sdk/ios
 sh test.sh                                   # macOS, every bundle but the UIKit one
 sh test.sh --uikit "$UDID"                   # masking tests on a simulator
-sh test.sh --swift6                         # an app in Swift 6 language mode compiles against it
+sh test.sh --swift6                          # an app in Swift 6 language mode compiles against it
 swift build --build-tests --sanitize=thread --scratch-path .build/san-thread
 M=../../project/agents/sdk-ios/measure
 $M/masking/run.sh "$PWD/.build/masking" build && $M/masking/run.sh "$PWD/.build/masking" "$UDID" /tmp/masking
